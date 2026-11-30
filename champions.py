@@ -453,6 +453,37 @@ def prep_corner(cv):
     phase("s", float(cv.get("flat_s", 1.2)), False)             # back flat against the wall/corner
 
 
+def play_timed(keys):
+    """Speedrun: play a recorded part exactly: [[seconds from the start, key, held], ...]. Every key down/up is timed
+    from the part's start (keys may overlap: W held while Q is tapped, W+D at once). F7 releases everything."""
+    events = []
+    for at, key, held in keys:
+        scan = scan_code(key)
+        events.append((float(at), 0, scan))
+        events.append((float(at) + float(held), 1, scan))
+    events.sort(key=lambda e: (e[0], -e[1]))   # (at the same moment: let go first, then press)
+    down = set()
+    t0 = time.perf_counter()
+    try:
+        for at, up, scan in events:
+            while True:
+                check_stop()
+                left = t0 + at - time.perf_counter()
+                if left <= 0:
+                    break
+                time.sleep(min(0.004, left))
+            if up:
+                if scan in down:
+                    _send(_key_input(scan, KEYEVENTF_KEYUP))
+                    down.discard(scan)
+            else:
+                _send(_key_input(scan, 0))
+                down.add(scan)
+    finally:
+        for scan in down:
+            _send(_key_input(scan, KEYEVENTF_KEYUP))
+
+
 def tap_key(key):
     check_stop()
     hold_key(key, 0.08)
@@ -524,10 +555,12 @@ def right_click_at(x, y, quick=False):
         _mouse_to(saved.x, saved.y)
         raise
     _mouse(0, 0, MOUSEEVENTF_RIGHTDOWN)
+    clicked = time.monotonic()
     time.sleep(0.1)    # (0.1s worked every time; much shorter wasn't picked up, much longer isn't either)
     _mouse(0, 0, MOUSEEVENTF_RIGHTUP)
     time.sleep(0.2)
     _mouse_to(saved.x, saved.y)
+    return clicked     # (when the button went down: recordings timed from the click start here)
 
 
 def find_castle_banners(img):
@@ -982,6 +1015,43 @@ def cannon_click(cfg, rect):
     return True, False
 
 
+def castle_arrival(cfg, rect, clicked, start_y=None):
+    """Speedrun: watch until you're up at the castle (the banners sit still, high on the screen) so the recording
+    starts from the right spot even when something slowed you down on the way. Returns when (monotonic), or None."""
+    last, still, seen, gone = None, 0, None, 0
+    limit = clicked + cfg.get("arrive_max", 5.5)
+    h = rect["height"]
+    while time.monotonic() < limit:
+        with mss.MSS() as s:
+            point = find_castle_banners(grab(s, rect))
+        if point is not None:
+            seen = point
+            gone = 0
+        else:
+            gone += 1
+        # gone over the top of the screen (the top band isn't searched) a while after the click: you're up there
+        if (gone >= 3 and seen is not None and seen[1] <= 0.16 * h and time.monotonic() - clicked >= 3.0):
+            at = time.monotonic()
+            log(f"Marines: up at the castle ({at - clicked:.1f}s after the click, banners above the screen)")
+            return at
+        # up at the castle: the banners sit still, high on the screen (or well above where they were at the click:
+        # the camera tilt differs from stage to stage)
+        high = point is not None and (point[1] <= cfg.get("arrive_y", 0.20) * h
+                                      or (start_y is not None and point[1] <= start_y - 0.03 * h))
+        if high and last is not None and abs(point[0] - last[0]) + abs(point[1] - last[1]) <= 0.006 * rect["width"]:
+            still += 1
+            if still >= 3:
+                at = time.monotonic()
+                log(f"Marines: up at the castle ({at - clicked:.1f}s after the click)")
+                return at
+        else:
+            still = 0
+        last = point
+        pause(0.08)
+    log(f"Marines: didn't see you arrive at the castle (banners last seen at {seen}): starting the recording")
+    return None
+
+
 def castle_click(cfg, rect):
     """Marines stage start: right-click the top of the arch between the castle banners, wherever they are on screen
     (Click to Move then walks the party up to the castle). The banners can be hidden for a moment (skill effects,
@@ -992,14 +1062,25 @@ def castle_click(cfg, rect):
         point = find_castle_banners(img)
         if point is not None:
             log(f"Marines: castle banners found, right-clicking the arch between them {point}")
-            right_click_at(rect["left"] + point[0], rect["top"] + point[1])
+            clicked = right_click_at(rect["left"] + point[0], rect["top"] + point[1])
+            cfg["clicked_at"] = clicked
+            qs = cfg.get("click_qs") or []
+            # Speedrun: your Qs (dashes) at the times you pressed them after the click, as [seconds after, held]
+            for after, held in qs:
+                pause(max(0.0, clicked + after - time.monotonic()))
+                hold_key("q", held)
             # backup: still in the same place on screen 2s later = you didn't move (click ignored): once more
-            pause(2.0)
+            if qs:
+                pause(max(0.0, clicked + 2.3 - time.monotonic()))
+            else:
+                pause(2.0)
             with mss.MSS() as s2:
                 again = find_castle_banners(grab(s2, rect))
             if again is not None and abs(again[0] - point[0]) + abs(again[1] - point[1]) < 0.015 * rect["width"]:
                 log(f"Marines: not moving yet, right-clicking the castle again {again}")
                 right_click_at(rect["left"] + again[0], rect["top"] + again[1], quick=True)
+            if cfg.get("arrive_check"):
+                cfg["arrived_at"] = castle_arrival(cfg, rect, clicked, start_y=point[1])
             return True
         pause(0.6)
     log("!! Marines: can't see the castle banners: not clicking (will look again)")
@@ -1611,6 +1692,8 @@ class Runner:
                 for key, seconds in action[1]:
                     hold_key(key, seconds)
                     pause(0.05)
+            elif kind == "timed":
+                play_timed(action[1])
             elif kind == "press":
                 tap_key(action[1])
             elif kind == "prep":
@@ -1643,6 +1726,9 @@ def save_shot(img, obs, lines, hud_lines):
     return f"debug/shot_{stamp}.png"
 
 
+LAST_FULL_READ = [0.0]
+
+
 def look(sct, runner, brain, cfg, shot=False):
     """One look at the window: reading only, no clicks. Returns the Observation (or None)."""
     hwnd = runner.window()
@@ -1655,7 +1741,12 @@ def look(sct, runner, brain, cfg, shot=False):
         return None, None, None, None
     time.sleep(0.02)
     img = grab(sct, rect)
-    lines = read_lines(img)
+    if getattr(brain, "fast_gate", None) and time.monotonic() - LAST_FULL_READ[0] < 1.5:
+        lines = []   # (Speedrun, waiting for the area counter: only the top bar, read quickly; the whole screen
+                     #  is still read every 1.5s so a results / defeat screen is never missed)
+    else:
+        lines = read_lines(img)
+        LAST_FULL_READ[0] = time.monotonic()
     hud, hud_lines = read_hud(img)
     h, w = img.shape[:2]
     obs = logic.Observation(lines, hud, (w, h), time.monotonic(),
@@ -2043,7 +2134,7 @@ def main():
                 if time.monotonic() < next_tick:
                     time.sleep(0.03)
                     continue
-                next_tick = time.monotonic() + cfg["tick"]
+                next_tick = time.monotonic() + (0.1 if getattr(brain, "fast_gate", None) else cfg["tick"])
 
                 obs, rect, img, both = look(sct, runner, brain, cfg)
                 if obs is None:

@@ -12,6 +12,7 @@ The Brain answers each look with a list of actions:
     ("walk", [("w", 2.9), ...], "what")   hold each key for that many seconds, one after the other
     ("press", "e", "what")         tap a key
 """
+import copy
 import random
 import re
 from difflib import SequenceMatcher
@@ -125,6 +126,46 @@ DEFAULT_CONFIG = {
         # wait before the piece still plays out (measured: area 2 opens ~1s after piece 3, before piece 4 is due)
         "gates": {"4": 2},
     },
+}
+
+
+# SPEEDRUN: a second set of routes, picked with "route": "speedrun" (the window's Route switch). Nothing here is
+# shared with the Consistent routes above: these are separate copies, changed only on purpose.
+DEFAULT_CONFIG["route"] = "consistent"
+DEFAULT_CONFIG["speedrun"] = {
+    # Marines: the same castle-banner click, then your speedrun recording right away (no walk-up wait: your Qs are
+    # in the recording). The boss part is an exact copy of the Consistent one (its own copy, changed separately).
+    "marines": dict(copy.deepcopy(DEFAULT_CONFIG["marines"]), arrive_wait=0, push=[], gates={},
+                    # right after the castle click: your 3 Qs, as [seconds after the click, held]
+                    click_qs=[[0.793, 0.136], [1.304, 0.156], [1.735, 0.126]],
+                    after_click=3.745,    # seconds from the click to your first recorded movement...
+                    arrive_check=True,    # ...but never before you're up at the castle (banners still, high up),
+                    arrive_settle=0.4,    # plus this (your recording: seen arriving ~0.4s before the first W)
+                    arrive_y=0.20, arrive_max=5.5,   # (not seen arriving by 5.5s after the click: go anyway)
+                    scripts={},
+                    # stages 1-3 (the same recording each), played as exact timelines: each part is
+                    # {"gate": wait for this area to open first, "gap": at least this long after the part before,
+                    #  "keys": [[seconds from the part's start, key, held], ...]}
+                    timeline={str(n): [
+                        # area 1: from the castle click (+after_click) up through the gate to area 2's spot
+                        {"gate": None, "gap": 0, "keys": [
+                            [0.0, "w", 0.463], [0.539, "d", 0.471], [1.378, "s", 0.279], [2.109, "a", 0.695],
+                            [3.967, "a", 0.161], [4.457, "w", 2.714], [7.358, "d", 0.399]]},
+                        # 5s after part 1: the single D step (closer to area 3)
+                        {"gate": None, "gap": 5.0, "keys": [
+                            [0.0, "d", 0.868]]},
+                        # area 2 cleared (3/4): into area 3 (D held, 4 dashes), then two small D steps
+                        {"gate": 3, "gap": 0, "keys": [
+                            [0.0, "d", 2.236], [0.139, "q", 0.116], [0.649, "q", 0.118], [1.139, "q", 0.112],
+                            [1.653, "q", 0.127], [8.402, "d", 0.585], [11.966, "d", 0.128],
+                            [12.194, "a", 0.25]]},   # (added: a slight A, 0.1s after the last D)
+                        # area 3 cleared (4/4): into area 4 (W held, 4 dashes), then the cards come
+                        {"gate": 4, "gap": 0, "keys": [
+                            [0.0, "w", 2.205], [0.203, "q", 0.194], [0.662, "q", 0.163], [1.165, "q", 0.159],
+                            [1.696, "q", 0.146], [7.973, "a", 0.565], [12.533, "w", 0.77], [13.889, "d", 0.589]]},
+                    ] for n in (1, 2, 3)}),
+    # Curse City: the whole route is re-recorded (stages and boss); the back-corner walk is kept until then
+    "curse": dict(copy.deepcopy(DEFAULT_CONFIG["curse"]), scripts={}, boss=[], gates={}),
 }
 
 
@@ -306,6 +347,25 @@ class Brain:
         self.cont_spot = None
         self.reset_run()
 
+    # -- which routes: Consistent or Speedrun --
+    def section(self, name):
+        """The "marines" / "curse" settings of the route this raid uses. The choice is taken when a raid starts, so
+        switching while a raid runs only changes the next raid."""
+        if self.route_mode is None:
+            self.route_mode = self.cfg.get("route", "consistent")
+        if self.route_mode == "speedrun":
+            return (self.cfg.get("speedrun") or {}).get(name) or {}
+        return self.cfg.get(name) or {}
+
+    def unrecorded(self, kind):
+        """Speedrun only: this stage has no recording yet (then the bot doesn't move: never half a route)."""
+        if self.route_mode != "speedrun" or self.raid_total not in (3, 4):
+            return False
+        sec = self.section("marines" if self.raid_total == 4 else "curse")
+        if kind == "boss":
+            return not sec.get("boss")
+        return not (sec.get("scripts", {}).get(str(kind)) or sec.get("timeline", {}).get(str(kind)))
+
     # -- bookkeeping --
     def note(self, text):
         self.log.append(text)
@@ -323,6 +383,8 @@ class Brain:
         self.area_seen = None
         self.gate_wait = self.gate_open = self.gate_seen = None
         self.gate_held = False
+        self.timeline = None       # Speedrun: this stage's parts (exact timelines), see on_timeline
+        self.tl_i, self.tl_end = 0, None
         self.seen_cards = []
         self.boss_steps = []
         self.boss_next = 0.0
@@ -347,6 +409,7 @@ class Brain:
         self.last_click = {}
         self.retry_at = None
         self.results_seen = None
+        self.route_mode = None     # "consistent" / "speedrun": taken from the config when the raid starts
         self.count_seen = None     # last enemy count and when it last changed (to spot a stuck character)
         self.count_at = None
         self.nudges = 0
@@ -380,6 +443,7 @@ class Brain:
     def tick(self, obs):
         """What to do now: a list of actions (maybe empty)."""
         lines, now = obs.lines, obs.now
+        self.fast_gate = None   # (set while a Speedrun part waits for the area counter: then it's watched quickly)
         if self.known_at is None:
             self.known_at = now
         if obs.hud.get("title") or has_phrase(lines, "choose a card", 0.75) or has_phrase(lines, "raid completed", 0.8):
@@ -444,6 +508,17 @@ class Brain:
             self.victory_at = now - (self.cfg.get("chest_wait", 6) if chest else 0)  # chest is there: no waiting
             self.note("Chest is there: the boss is down" if chest else "VICTORY: the boss is down, the chest comes next")
         title = obs.hud.get("title")
+        area = obs.hud.get("area")
+        if (self.expect in (1, 2, 3) and self.stage is None and self.expect_since is not None
+                and now - self.expect_since >= (20.0 if self.expect == 1 else 8.0)):   # (after Retry: loading)
+            hud = obs.hud
+            self._warn_once(f"slow-{self.expect}", f"Stage {self.expect} isn't recognised yet: the top bar reads "
+                            f"title {hud.get('title')}, area {hud.get('area')}, enemies {hud.get('enemies')}")
+            if not title and area and area[0] == 1 and area[1] > 1:
+                # the "Raid - Stage N" title can't be read, but the area counter is back at 1: the new stage is on
+                self._warn_once(f"notitle-{self.expect}", f"Can't read the stage title, but the area counter "
+                                f"restarted: this is stage {self.expect}")
+                title = ("stage", self.expect)
         if title:
             return self.on_raid(obs, title)
         if self.stage == "boss" and self.victory_at is not None:
@@ -554,7 +629,7 @@ class Brain:
                 self.note("Card chosen: clicking Next Stage (found by its colour)")
                 return self.after_next(obs, spot)
             return []
-        if not self._cool("card", now, 2.5):
+        if not self._cool("card", now, 1.6):
             return []
         w, h = obs.size
         elapsed = now - self.cards_seen_at
@@ -562,7 +637,7 @@ class Brain:
         best = choose_card(cards, self.cfg["cards"], self.rng) if len(cards) >= 2 else None
         wanted = best is not None and card_rank(best[0], self.cfg["cards"]) is not None
         # let the cards finish appearing (and the floating "+XP" text go away) before choosing
-        if elapsed < 0.8 or (noisy and elapsed < 4.0) or (not wanted and elapsed < 2.5):
+        if elapsed < 0.6 or (noisy and elapsed < 3.0) or (not wanted and elapsed < 1.2):
             self._warn_once("cards-wait", "Card screen: waiting for the cards to be fully readable")
             self.last_click.pop("card", None)
             return []
@@ -632,7 +707,15 @@ class Brain:
         else:
             self.kind_seen = None
         if self.expect is not None and kind != self.expect:
-            if self.expect_since is not None and now - self.expect_since < self.expect_for:
+            area = obs.hud.get("area")
+            if (self.expect in (1, 2, 3) and title[0] == "stage" and self.expect_since is not None
+                    and now - self.expect_since >= 4.0 and area and area[0] == 1 and area[1] > 1):
+                # the number reads wrong, but the area counter is back at 1: that's the new stage (the old stage's
+                # bar ended on its last area)
+                self._warn_once(f"misread-{self.expect}", f"Stage number read as {kind}, but the area counter "
+                                f"restarted: this is stage {self.expect}")
+                kind = self.expect
+            elif self.expect_since is not None and now - self.expect_since < self.expect_for:
                 return []  # still the old stage's bar while the next one loads
             self.expect = None
         if self.stage != kind:
@@ -654,6 +737,11 @@ class Brain:
                 self.note(f"Area {area[0]}/{area[1]} opened {now - self.stage_since:.1f}s into stage {kind}, "
                           f"after recorded piece {getattr(self, 'script_i', 0)}/{len(getattr(self, 'script_steps', []) or [])}")
             self.area_seen = area
+        if self.unrecorded(kind):
+            name = "the boss" if kind == "boss" else f"stage {kind}"
+            self._warn_once(f"speed-none-{kind}", f"Speedrun: {name} of this raid isn't recorded yet, so the bot "
+                            "doesn't move (switch Route to Consistent)")
+            return []
         if kind == "boss":
             return self.on_boss(obs)
         return self.on_area(obs, kind)
@@ -684,6 +772,7 @@ class Brain:
         self.gate_wait = self.gate_open = self.gate_seen = None
         self.gate_held = False
         self.kind_seen = None
+        self.timeline = None
         area = obs.hud.get("area")
         if self.run_started is None:
             self.run_started = obs.now
@@ -692,7 +781,7 @@ class Brain:
             self.walks = area[0]
             self.last_walk = obs.now
             self.joined_area, self.join_count = area[0], None
-        curse = self.cfg.get("curse") or {}
+        curse = self.section("curse")
         self.prep_pending = False
         self.castle = None
         self.boss_steps = []
@@ -704,15 +793,54 @@ class Brain:
             self.script_on = True
             self.prep_pending = True
             self.note("Curse City: first walking into the back corner, then your recorded movements")
-        marines = self.cfg.get("marines")
+        marines = self.section("marines")
         if kind != "boss" and not self.walks and self.raid_total == 4 and marines:
             stage_moves = marines.get("scripts", {}).get(str(kind), [])
             self.script_steps = list(marines.get("push", [])) + list(stage_moves)
+            self.timeline = marines.get("timeline", {}).get(str(kind)) or None
+            self.tl_i, self.tl_end = 0, None
             self.script_on = True
             self.prep_pending = "marines"
             self.note("Marines: right-clicking the castle, then " + ("your W/D push and recorded stage"
-                      if self.script_steps else "waiting (the push and stage recordings aren't in yet)"))
+                      if self.script_steps or self.timeline else "waiting (the push and stage recordings aren't in yet)"))
         self.note(f"Stage {'4 (boss)' if kind == 'boss' else kind} started" + (f", already in area {area[0]}" if self.walks else ""))
+
+    def on_timeline(self, obs, stage):
+        """Speedrun: play the stage's parts as exact timelines (every key timed from the part's start, no looking
+        in between). A part with a gate first waits for that area to open; the first starts from the castle click."""
+        now = obs.now
+        parts = self.timeline
+        if self.tl_i >= len(parts):
+            return []   # all played: the units fight, the cards come
+        part = parts[self.tl_i]
+        ready = self.script_next if self.tl_i == 0 else self.tl_end + part.get("gap", 0)
+        if ready is None:
+            return []
+        need = part.get("gate")
+        if need and self.cfg.get("sections", True):
+            if self.gate_wait is None:
+                self.gate_wait = now
+            area = obs.hud.get("area")
+            have = area[0] if area and area[1] == self.raid_total else None
+            if have is not None:
+                self.gate_seen = now
+            if have is None or have < need:
+                blind = now - (self.gate_seen or self.gate_wait) >= self.cfg.get("gate_blind", 15)
+                if not blind and now - self.gate_wait < self.cfg.get("area_timeout", 150):
+                    self._warn_once(f"tl-gate-{stage}-{need}", f"Stage {stage}: waiting for area {need} to open")
+                    self.fast_gate = need
+                    return []
+                self._warn_once(f"tl-late-{stage}-{need}", f"Stage {stage}: can't see area {need} opening: going on")
+        if now < ready:
+            return []
+        keys = part["keys"]
+        self.tl_end = now + max(t + held for t, _, held in keys)
+        self.tl_i += 1
+        self.gate_wait = self.gate_open = self.gate_seen = None
+        self.last_walk = now
+        self.note(f"Stage {stage}: speedrun part {self.tl_i}/{len(parts)} ("
+                  + " ".join(f"{k}{held:g}" for _, k, held in keys) + ")")
+        return [("timed", keys, f"speedrun part {self.tl_i}")]
 
     def route(self, stage):
         return self.cfg["routes"][str(stage)]
@@ -736,32 +864,51 @@ class Brain:
         now = obs.now
         route = self.route(stage)
         enemies = obs.hud.get("enemies")
+        if self.route_mode == "speedrun" and not self.script_on and self.timeline is None:
+            # (e.g. the bot was started in the middle of a stage: no recording fits here, the old walks don't belong
+            # to Speedrun) stand still, the units fight; the next stage starts the recording again
+            self._warn_once(f"speed-idle-{stage}", f"Stage {stage}: started mid-stage, so the speedrun recording "
+                            "can't be played from here: waiting for the next stage")
+            return []
         if self.script_on:
             steps = self.script_steps
             if self.castle is not None and self.castle.get("found") is False:
                 # the last look didn't find the banners (nothing was clicked): try again, the recording waits
-                if self.castle["tries"] >= self.cfg["marines"].get("retries", 4):
+                if self.castle["tries"] >= self.section("marines").get("retries", 4):
                     self._warn_once(f"castle-{stage}", f"Stage {stage}: never found the castle banners: not playing "
                                     "the recording from a wrong spot, just letting the units fight")
                     self.castle = None
                     steps = self.script_steps = []
+                    self.timeline = None
                     self.script_i = 0
                 else:
                     self.castle["found"] = None
                     self.castle["tries"] += 1
-                    self.script_next = now + self.cfg["marines"].get("arrive_wait", 12)
+                    self.script_next = now + self.section("marines").get("arrive_wait", 12)
                     return [("castle", self.castle, "castle click again")]
+            if (self.castle is not None and self.castle.get("found") and self.castle.get("clicked_at")
+                    and "after_click" in self.castle and not self.castle.get("synced")):
+                # Speedrun: your recording is timed from the castle click itself
+                self.castle["synced"] = True
+                self.script_next = self.castle["clicked_at"] + self.castle["after_click"]
+                if self.castle.get("arrive_check"):
+                    # not before you're up at the castle (something on the way can slow you down)
+                    arrived = self.castle.get("arrived_at")
+                    self.script_next = max(self.script_next, (arrived or now) + self.castle.get("arrive_settle", 0.7))
             if self.prep_pending == "marines":
-                mv = self.cfg["marines"]
+                mv = self.section("marines")
                 if now - self.stage_since < mv.get("prep_wait", 4.5):
                     return []
                 self.prep_pending = False
                 self.script_next = now + mv.get("arrive_wait", 12)
                 self.castle = dict(mv, found=None, tries=0)
-                self.note(f"Stage {stage}: right-clicking the castle, then {mv.get('arrive_wait', 12)}s to walk up")
+                self.note(f"Stage {stage}: right-clicking the castle, then " + ("your Qs and speedrun recording"
+                          if "after_click" in mv else f"{mv.get('arrive_wait', 12)}s to walk up"))
                 return [("castle", self.castle, "castle click")]
+            if self.timeline is not None:
+                return self.on_timeline(obs, stage)
             if self.prep_pending:
-                cv = self.cfg["curse"]
+                cv = self.section("curse")
                 if now - self.stage_since < cv.get("prep_wait", 4.5):
                     return []
                 self.prep_pending = False
@@ -771,8 +918,8 @@ class Brain:
             if self.script_i < len(steps):
                 if self.script_next is None:
                     self.script_next = self.stage_since + self.cfg.get("stage_settle", 1.5)
-                gates = ((self.cfg.get("marines") or {}).get("gates", {}) if self.raid_total == 4 else
-                         (self.cfg.get("curse") or {}).get("gates", {}) if self.raid_total == 3 else {})
+                gates = (self.section("marines").get("gates", {}) if self.raid_total == 4 else
+                         self.section("curse").get("gates", {}) if self.raid_total == 3 else {})
                 need = gates.get(str(self.script_i + 1))
                 area = obs.hud.get("area")
                 if need and self.cfg.get("sections", True) and (self.raid_total != 3 or now >= self.script_next):
@@ -972,11 +1119,11 @@ class Brain:
     # -- the boss --
     def on_boss(self, obs):
         now = obs.now
-        marines = self.cfg.get("marines") if self.raid_total == 4 else None
+        marines = (self.section("marines") or None) if self.raid_total == 4 else None
         if marines and (not self.boss_walked or self.boss_steps):
             return self.marines_boss(obs, marines)
         if not self.boss_walked:
-            cv = self.cfg.get("curse") if self.raid_total == 3 else None
+            cv = (self.section("curse") or None) if self.raid_total == 3 else None
             bp = (cv or {}).get("boss_prep")
             if now - self.stage_since < (cv.get("prep_wait", 4.5) if bp else self.cfg.get("stage_settle", 1.5)):
                 return []
@@ -1013,8 +1160,8 @@ class Brain:
         if not self.chest_stepped:
             self.chest_stepped = True
             step = self.cfg["routes"].get("boss_chest") or []
-            if self.raid_total == 3 and self.cfg.get("curse") and "boss_chest" in self.cfg["curse"]:
-                step = self.cfg["curse"]["boss_chest"]
+            if self.raid_total == 3 and "boss_chest" in self.section("curse"):
+                step = self.section("curse")["boss_chest"]
             if step:
                 actions.append(("walk", self.scaled(step), "towards the chest"))
         # two chests (a big and a small one): "E  Chest / Open" shows when you stand next to one of them.

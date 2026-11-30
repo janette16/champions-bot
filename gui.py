@@ -627,8 +627,28 @@ def main():
                  "3.  Press it again, or F7, to stop at once. While it is ON it uses your keyboard and mouse: leave the PC alone.\n\n"
                  "4.  F6 starts and stops the gem farm (Tune picks which one).\n\n"
                  "5.  Ctrl+K (change it in Tune) turns the auto clicker on/off (clicks where your mouse is, only in Roblox).\n\n"
+                 "6.  Route: Consistent = the safest routes, best for AFK. Speedrun = faster routes (needs strong "
+                 "units). Click it to switch; it applies from the next raid.\n\n"
                  "If something goes wrong, send the lines in the log (or champions.log) to XinRosa.")
         tk.Label(win, text=steps, bg=BG, fg=TEXT, font=f_base, wraplength=320, justify="left").pack(anchor="w", padx=16, pady=16)
+
+    # Route: Consistent (the safe routes) or Speedrun (the faster ones). Applies from the next raid.
+    def route_text():
+        cfg = C.SHARED.get("cfg") or {}
+        return "⚡ Speedrun" if cfg.get("route") == "speedrun" else "✓ Consistent"
+
+    def toggle_route():
+        cfg = C.SHARED.get("cfg")
+        if cfg is None:
+            return
+        cfg["route"] = "consistent" if cfg.get("route") == "speedrun" else "speedrun"
+        C.save_user_config({"route": cfg["route"]})
+        route_chip.config(text=route_text())
+        C.log("Route: " + ("Speedrun (faster routes; parts not recorded yet don't move)" if cfg["route"] == "speedrun"
+                           else "Consistent (the safe routes)") + (": from the next raid" if C.ENABLED else ""))
+
+    route_chip = pill(chips, route_text(), toggle_route, ACCENT)
+    route_chip.pack(side="left", padx=(8, 0))
 
     pill(chips, "⚙ Tune", open_settings, ACCENT).pack(side="right")
     pill(chips, "★ Cards", open_cards, ACCENT2).pack(side="right", padx=(8, 0))
@@ -652,6 +672,8 @@ def main():
         else:
             caption.config(text="RUNNING  -  click to stop" if on else "READY  -  click to start", fg=GREEN if on else TEXT)
         farm_chip.config(fg=GREEN if getattr(C, "FARMING", False) else TEXT)
+        if route_chip.cget("text") != route_text():
+            route_chip.config(text=route_text())
         current, now_text = None, "off"
         if brain is not None:
             stage = brain.stage

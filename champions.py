@@ -1624,7 +1624,7 @@ def main():
             # half a second (a unit just running past the roof to another camp flashes much shorter). Backups:
             # the "Leaving combat" ring, and a camp that never starts a fight (not respawned) is left after a while.
             scale = (1920 * 1010) / max(1, rect["width"] * rect["height"])
-            hi_since, fought, gone = None, False, False
+            hi_since, fought, gone, recent = None, False, False, []
             while True:
                 pause(0.05)
                 g = units_home(s4, rect) * scale
@@ -1637,10 +1637,15 @@ def main():
                     farm["pill_seen"] = True       # (the "In combat" pill can be read on this screen)
                 if fighting and not leaving and el > 0.5:
                     fought = True                  # a fight at this camp has started
-                hi_since = (hi_since or now) if g >= 60 else None
+                recent.append((now, g))
+                while recent and now - recent[0][0] > 0.6:
+                    recent.pop(0)
+                strong = [v for _, v in recent if v >= 150]
+                # all the units landing = a big, lasting jump. One unit that stayed on the roof (or a skill flash
+                # going past) is much smaller or shorter, so it doesn't count.
+                hi_since = (hi_since or now) if (len(recent) >= 6 and len(strong) >= 0.7 * len(recent)) else None
                 # (only after a fight at THIS camp: units running across the roof to it don't count)
-                if gone and (fought or not farm.get("pill_seen")) and el > 3.0 and hi_since is not None \
-                        and now - hi_since >= 0.5:
+                if gone and (fought or not farm.get("pill_seen")) and el > 3.0 and hi_since is not None:
                     farm["fast"].append(el)        # units are back: next camp now
                     break
                 if fought and leaving and el > 6.0:

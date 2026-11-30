@@ -59,6 +59,7 @@ user32 = ctypes.windll.user32
 kernel32 = ctypes.windll.kernel32
 ROBLOX_PROCESS = "RobloxPlayerBeta.exe"
 VK_F7 = 0x76
+VK_F8 = 0x77
 VK_F6 = 0x75
 
 # --- Win32 plumbing ---------------------------------------------------------------------------------------------
@@ -201,6 +202,7 @@ F7_PRESSED = threading.Event()
 ENABLED = False
 FARMING = False                      # F6: the gem-farm sway (left, wait, right), a separate mode from the raid bot
 FARM_PRESSED = threading.Event()
+CAMP_SETUP = {"i": None, "order": None}             # setting the rooftop camp spots: which camp F8 saves next (None = not setting)
 DEBUG = [False]
 GUI_LOG = queue.Queue(maxsize=1000)   # log lines for the optional window (gui.py)
 SHARED = {}                          # what the window shows: brain, cfg, stats, last HUD read, ready
@@ -223,7 +225,7 @@ def pause(seconds):
 
 
 def watch_f7():
-    was_down = was_down6 = False
+    was_down = was_down6 = was_down8 = False
     while True:
         down = bool(user32.GetAsyncKeyState(VK_F7) & 0x8000)
         if down and not was_down:
@@ -237,6 +239,10 @@ def watch_f7():
                 STOP.set()
             FARM_PRESSED.set()
         was_down6 = down6
+        down8 = bool(user32.GetAsyncKeyState(VK_F8) & 0x8000)
+        if down8 and not was_down8 and CAMP_SETUP["i"] is not None:
+            save_camp_spot()
+        was_down8 = down8
         time.sleep(0.015)
 
 
@@ -797,6 +803,99 @@ def castle_click(cfg, rect):
         pause(0.6)
     log("!! Marines: can't see the castle banners: not clicking (will look again)")
     return False
+
+
+# --- rooftop gem farm (F6 with a "camps" mode): left-click the mob camps around the building one after another ---
+
+CAMP_NAMES = ["top-left", "top-right", "right (single mob)", "bottom-right"]
+DEFAULT_CAMPS = [[0.151, 0.362], [0.656, 0.085], [0.740, 0.325], [0.893, 0.818]]  # (from your recording)
+
+
+def start_camp_setup():
+    """Window button / command: save the camp spots one by one (mouse over the camp, F8). Only the camps the chosen
+    mode uses: 3 camps = top-left, top-right, bottom-right; 4 camps (or not chosen yet) = all 4."""
+    mode = (SHARED.get("cfg") or {}).get("farm_mode", "sway")
+    CAMP_SETUP["order"] = [0, 1, 3] if mode == "camps3" else [0, 1, 2, 3]
+    CAMP_SETUP["i"] = 0
+    first = CAMP_SETUP["order"][0]
+    log(f"Setting the camp spots ({len(CAMP_SETUP['order'])}): put the mouse on the {CAMP_NAMES[first]} camp in "
+        "Roblox and press F8.")
+
+
+def save_camp_spot():
+    order = CAMP_SETUP.get("order") or [0, 1, 2, 3]
+    step = CAMP_SETUP["i"]
+    i = order[step]
+    hwnd = foreground_roblox() or find_roblox_window()
+    rect = client_rect(hwnd) if hwnd else None
+    if rect is None:
+        log("!! Camp spots: can't see the Roblox window")
+        return
+    p = wintypes.POINT()
+    user32.GetCursorPos(ctypes.byref(p))
+    fx, fy = (p.x - rect["left"]) / rect["width"], (p.y - rect["top"]) / rect["height"]
+    if not (0 <= fx <= 1 and 0 <= fy <= 1):
+        log("!! Camp spots: the mouse isn't over the Roblox window. Put it on the camp and press F8 again.")
+        return
+    camps = list((load_user_config() or {}).get("camps") or [list(c) for c in DEFAULT_CAMPS])
+    camps[i] = [round(fx, 4), round(fy, 4)]
+    save_user_config({"camps": camps})
+    if SHARED.get("cfg") is not None:
+        SHARED["cfg"]["camps"] = camps
+    log(f"{CAMP_NAMES[i].capitalize()} camp saved ({step + 1}/{len(order)}).")
+    if step + 1 < len(order):
+        CAMP_SETUP["i"] = step + 1
+        log(f"Now the {CAMP_NAMES[order[step + 1]]} camp: mouse on it, F8.")
+    else:
+        CAMP_SETUP["i"] = None
+        log("All camp spots saved. Stand on the roof, camera all the way out, then F6.")
+
+
+def el_since(t):
+    return time.monotonic() - t
+
+
+def quick_click(x, y):
+    """A fast left click on the game world (no slow hover like for buttons)."""
+    check_stop()
+    _mouse_to(x, y)
+    pause(0.04)
+    _mouse(1, 0, MOUSEEVENTF_MOVE)
+    pause(0.03)
+    _mouse(-1, 0, MOUSEEVENTF_MOVE)
+    pause(0.03)
+    _mouse(0, 0, MOUSEEVENTF_LEFTDOWN)
+    time.sleep(0.05)
+    _mouse(0, 0, MOUSEEVENTF_LEFTUP)
+
+
+def units_home(sct, rect):
+    """How much green (your units' health bars + their arrival flash) is around your character, in the middle of
+    the screen (the camera follows you). Near 0 while they're out fighting or idle; it jumps to hundreds the moment
+    they dash back from a dead camp (measured on your recordings: 1-13 out, 80-1500 coming back)."""
+    w, h = rect["width"], rect["height"]
+    box = {"left": rect["left"] + int(0.39 * w), "top": rect["top"] + int(0.33 * h),
+           "width": int(0.22 * w), "height": int(0.32 * h)}
+    img = grab(sct, box)
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    return int(cv2.countNonZero(cv2.inRange(hsv, (38, 110, 110), (90, 255, 255))))
+
+
+def combat_strip(sct, rect):
+    """(in_combat, leaving): the "In combat" pill at the top (pink outline) and the "Leaving combat" countdown
+    ring under it (yellow). On your recordings: pill ~750 pink pixels in combat, ~140 out; ring ~100 yellow."""
+    w, h = rect["width"], rect["height"]
+    box = {"left": rect["left"] + int(0.44 * w), "top": rect["top"] + int(0.005 * h),
+           "width": int(0.13 * w), "height": int(0.145 * h)}
+    hsv = cv2.cvtColor(grab(sct, box), cv2.COLOR_BGR2HSV)
+    bh, bw = hsv.shape[:2]
+    pill = hsv[:int(bh * 0.45), :int(bw * 0.92)]
+    pink = cv2.countNonZero(cv2.inRange(pill, (160, 120, 120), (179, 255, 255))) + \
+        cv2.countNonZero(cv2.inRange(pill, (0, 120, 120), (4, 255, 255)))
+    ring = hsv[int(bh * 0.45):, int(bw * 0.46):]
+    yellow = cv2.countNonZero(cv2.inRange(ring, (18, 140, 170), (35, 255, 255)))
+    scale = (1920 * 1010) / max(1, w * h)  # (the counts above were measured on a 1920x1010 window)
+    return pink * scale > 400, yellow * scale > 30
 
 
 def focus(hwnd):
@@ -1425,7 +1524,8 @@ def main():
             log("Bot is OFF.")
         set_title()
 
-    farm = {"net": 0.0, "rounds": 0, "told": 0.0, "eye": None, "pxps": 0.0, "bad": 0, "off_px": 0.0}
+    farm = {"net": 0.0, "rounds": 0, "told": 0.0, "eye": None, "pxps": 0.0, "bad": 0, "off_px": 0.0,
+            "home": None, "ci": 0, "fast": []}
 
     def farm_look(hwnd):
         """The Roblox window as a grey picture (None if it can't be captured)."""
@@ -1467,16 +1567,95 @@ def main():
         STOP.clear()
         if on:
             farm["net"], farm["rounds"], farm["eye"] = 0.0, 0, None
+            farm["home"], farm["ci"], farm["fast"] = None, 0, []
             mine = foreground_roblox()
             runner.hwnd = mine or None
+            mode = cfg.get("farm_mode", "sway")
+            if mode in ("camps3", "camps4"):
+                n = 4 if mode == "camps4" else 3
+                log(f"Rooftop farm is ON ({n} camps): clicking the next camp as soon as your units come back. "
+                    "Stay on the roof, camera all the way out. F6 turns it off.")
+                if not (load_user_config() or {}).get("camps"):
+                    log("!! The camp spots were never set (Tune > Set camp spots): using rough default spots")
+                if not mine:
+                    log("!! No Roblox window was in front: click the Roblox window and press F6 instead.")
+                set_title()
+                return
             log(f"Farm sway is ON (A {cfg.get('farm_hold', 1.0):g}s, wait {cfg.get('farm_wait', 3.0):g}s, D the same time, "
                 f"wait {cfg.get('farm_wait', 3.0):g}s). It takes over the keyboard: leave the PC alone. F6 turns it off.")
             if not mine:
                 log("!! No Roblox window was in front: using the first one it found. Click the farm window and press F6 "
                     "instead, so it knows which one.")
         else:
-            log(f"Farm sway is OFF after {farm['rounds']} rounds.")
+            if cfg.get("farm_mode", "sway") in ("camps3", "camps4"):
+                log(f"Rooftop farm is OFF after {farm.get('ci', 0)} camps.")
+            else:
+                log(f"Farm sway is OFF after {farm['rounds']} rounds.")
         set_title()
+
+    def camps_cycle():
+        """One camp: click it, then the moment the units dash back to the roof (the camp is dead) go on to the next
+        one. If they never come back (camp not there), it moves on after camp_max seconds."""
+        hwnd = runner.window()
+        if hwnd is None:
+            if time.monotonic() - farm["told"] > 30:
+                farm["told"] = time.monotonic()
+                log("!! Can't see the Roblox window (closed or minimized)")
+            time.sleep(1)
+            return
+        check_stop()
+        if not focus(hwnd):
+            log("!! Couldn't bring the Roblox window to the front")
+            time.sleep(1)
+            return
+        rect = client_rect(hwnd)
+        if rect is None:
+            time.sleep(1)
+            return
+        camps = cfg.get("camps") or DEFAULT_CAMPS
+        order = [0, 1, 2, 3] if cfg.get("farm_mode") == "camps4" else [0, 1, 3]
+        with mss.MSS() as s4:
+            i = order[farm["ci"] % len(order)]
+            fx, fy = camps[i]
+            t0 = time.monotonic()
+            quick_click(rect["left"] + int(fx * rect["width"]), rect["top"] + int(fy * rect["height"]))
+            farm["ci"] += 1
+            # The camp is dead the moment the units dash back to the roof: lots of green around your character for
+            # half a second (a unit just running past the roof to another camp flashes much shorter). Backups:
+            # the "Leaving combat" ring, and a camp that never starts a fight (not respawned) is left after a while.
+            scale = (1920 * 1010) / max(1, rect["width"] * rect["height"])
+            hi_since, fought, gone = None, False, False
+            while True:
+                pause(0.05)
+                g = units_home(s4, rect) * scale
+                if g < 30 and el_since(t0) > 0.3:
+                    gone = True                    # the units really left the roof for this camp
+                fighting, leaving = combat_strip(s4, rect)
+                now = time.monotonic()
+                el = now - t0
+                if fighting:
+                    farm["pill_seen"] = True       # (the "In combat" pill can be read on this screen)
+                if fighting and not leaving and el > 0.5:
+                    fought = True                  # a fight at this camp has started
+                hi_since = (hi_since or now) if g >= 60 else None
+                # (only after a fight at THIS camp: units running across the roof to it don't count)
+                if gone and (fought or not farm.get("pill_seen")) and el > 3.0 and hi_since is not None \
+                        and now - hi_since >= 0.5:
+                    farm["fast"].append(el)        # units are back: next camp now
+                    break
+                if fought and leaving and el > 6.0:
+                    farm["fast"].append(el)        # (backup) "Leaving combat" after this camp's fight
+                    break
+                if not fought and el > float(cfg.get("camp_idle", 9.0)):
+                    farm["skips"] = farm.get("skips", 0) + 1
+                    log(f"Rooftop farm: no fight at the {CAMP_NAMES[i]} camp (not respawned yet?): next camp"
+                        + ("" if gone else " (the units never left the roof)"))
+                    break                          # no fight here: camp not there yet, try the next one
+                if el > float(cfg.get("camp_max", 40.0)):
+                    break
+        if farm["ci"] % 20 == 0 and farm["fast"]:
+            avg = sum(farm["fast"][-20:]) / len(farm["fast"][-20:])
+            log(f"Rooftop farm: {farm['ci']} camps, about {avg:.1f}s each lately")
 
     def farm_cycle():
         """One round: A for `hold`, wait, D for exactly as long as A really lasted (plus any leftover from earlier
@@ -1618,7 +1797,10 @@ def main():
                     else:
                         farm_switch(not FARMING)
                 if FARMING:
-                    farm_cycle()
+                    if cfg.get("farm_mode", "sway") in ("camps3", "camps4"):
+                        camps_cycle()
+                    else:
+                        farm_cycle()
                     continue
                 if not ENABLED:
                     time.sleep(0.05)

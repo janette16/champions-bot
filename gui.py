@@ -236,7 +236,7 @@ def main():
         return win
 
     def open_settings():
-        win = popup("Tune", 200)
+        win = popup("Tune", 420)
         tk.Label(win, text="WALKING SPEED", bg=BG, fg=ACCENT, font=f_bold).pack(anchor="w", padx=16, pady=(16, 2))
         tk.Label(win, text="1.0 = as recorded.  1.1 = walks 10% longer (slow character).  0.9 = shorter.",
                  bg=BG, fg=MUTED, font=f_base, wraplength=320, justify="left").pack(anchor="w", padx=16)
@@ -268,6 +268,35 @@ def main():
         tk.Button(row, text="Apply", command=apply_speed, bg=ACCENT, fg=BG, relief="flat", bd=0, padx=12,
                   font=f_bold, cursor="hand2").pack(side="left", padx=8)
         note.pack(side="left")
+
+        # which gem farm F6 runs
+        tk.Label(win, text="GEM FARM (F6)", bg=BG, fg=ACCENT, font=f_bold).pack(anchor="w", padx=16, pady=(16, 2))
+        mode = tk.StringVar(value=(C.SHARED.get("cfg") or {}).get("farm_mode", "sway"))
+
+        def set_mode():
+            cfg_ = C.SHARED.get("cfg")
+            if cfg_ is None:
+                return
+            if C.FARMING:
+                mode.set(cfg_.get("farm_mode", "sway"))
+                C.log("Stop the farm (F6) before changing the farm mode")
+                return
+            cfg_["farm_mode"] = mode.get()
+            C.save_user_config({"farm_mode": mode.get()})
+            C.log("F6 now runs: " + {"sway": "the sway farm", "camps3": "the rooftop farm, 3 camps",
+                                     "camps4": "the rooftop farm, all 4 camps"}[mode.get()])
+
+        for value, text in (("sway", "Sway (A / D side to side)"), ("camps3", "Rooftop: 3 camps (no single mob)"),
+                            ("camps4", "Rooftop: all 4 camps")):
+            tk.Radiobutton(win, text=text, variable=mode, value=value, command=set_mode, bg=BG, fg=TEXT,
+                           selectcolor=PANEL, activebackground=BG, activeforeground=TEXT, font=f_base,
+                           anchor="w").pack(anchor="w", padx=12)
+        camprow = tk.Frame(win, bg=BG)
+        camprow.pack(fill="x", padx=16, pady=(6, 0))
+        pill(camprow, "Set camp spots", C.start_camp_setup, ACCENT).pack(side="left")
+        tk.Label(win, text="Choose the farm above first. Then click it, and in Roblox put the mouse on each camp "
+                 "the log asks for and press F8. Stand on the roof with the camera all the way out first.",
+                 bg=BG, fg=MUTED, font=f_base, wraplength=320, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
 
     def open_cards():
         win = popup("Card priority", 600)

@@ -52,7 +52,7 @@ except Exception:
 BG, PANEL, EDGE, TEXT, MUTED = "#0f0e0d", "#1a1816", "#2e2a26", "#f5efe6", "#9a9086"
 ACCENT, ACCENT2, GREEN, RED, CYAN = "#ffb020", "#ff4d6d", "#7ee081", "#ff6b6b", "#ffd27a"
 FONT = "Segoe UI"
-W, H = 660, 540
+W, H = 660, 610
 
 
 def rounded(cv, x0, y0, x1, y1, r, **kw):
@@ -176,6 +176,93 @@ def main():
     tile(1, 0, "RUNTIME", ACCENT2)
     tile(1, 1, "LAST RAID", ACCENT)
     run_since = [None]
+
+    # --- win / loss: this session (big) and all time (small, under it) ---
+    wl = tk.Frame(root, bg=PANEL, highlightbackground=EDGE, highlightthickness=1)
+    wl.pack(fill="x", padx=18, pady=(10, 0))
+    tk.Frame(wl, bg=GREEN, width=4).pack(side="left", fill="y")
+    f_mid = tkfont.Font(family=FONT, size=15, weight="bold")
+    wl_vals = {}
+    reset_lbl = tk.Label(wl, text="↺ Reset", bg=PANEL, fg=MUTED, font=f_small, cursor="hand2", padx=10)
+    reset_lbl.pack(side="right", anchor="n", pady=6)  # (packed first so the five cells leave room for it)
+    for i, (name, col) in enumerate((("WINS", GREEN), ("LOSSES", RED), ("WIN %", TEXT),
+                                     ("RAIDS / HOUR", TEXT), ("AVG RAID", TEXT))):
+        cell = tk.Frame(wl, bg=PANEL)
+        cell.pack(side="left", fill="x", expand=True, padx=(10, 4), pady=6)
+        tk.Label(cell, text=name, bg=PANEL, fg=MUTED, font=f_small).pack(anchor="w")
+        big = tk.Label(cell, text="-", bg=PANEL, fg=col, font=f_mid)
+        big.pack(anchor="w")
+        small = tk.Label(cell, text="all time -", bg=PANEL, fg=MUTED, font=f_small)
+        small.pack(anchor="w")
+        wl_vals[name] = (big, small)
+
+    WL_KEYS = ("wins", "losses", "timeouts", "raid_secs", "timed", "cycle_secs", "cycles")
+    reset_armed = [0.0]
+
+    def reset_wl(_e=None):
+        """Clears every number in the window except the ALL TIME raid count. Two clicks: the first asks."""
+        if time.time() - reset_armed[0] > 4:
+            reset_armed[0] = time.time()
+            reset_lbl.config(text="Click again to clear", fg=RED)
+            root.after(4000, lambda: reset_lbl.config(text="↺ Reset", fg=MUTED))
+            return
+        reset_armed[0] = 0.0
+        brain, stats = C.SHARED.get("brain"), C.SHARED.get("stats")
+        if brain is not None:
+            for k in brain.session:
+                brain.session[k] = 0
+            brain.last_results_at = None
+            brain.runs = 0
+            brain.last_run_seconds = None
+        run_since[0] = time.time() if C.ENABLED else None
+        if stats is not None:
+            for k in WL_KEYS:
+                stats.pop(k, None)
+            try:
+                C.STATS_FILE.write_text(json.dumps(stats), encoding="utf-8")
+            except OSError:
+                pass
+        reset_lbl.config(text="Cleared", fg=GREEN)
+        root.after(2000, lambda: reset_lbl.config(text="↺ Reset", fg=MUTED))
+        C.log("Stats cleared (the ALL TIME raid count is kept).")
+
+    reset_lbl.bind("<Button-1>", reset_wl)
+
+    # a small clear button of its own on the ALL TIME tile (top right): the total raid count
+    all_box = values["ALL TIME"].master.master
+    all_lbl = tk.Label(all_box, text="↺", bg=PANEL, fg=MUTED, font=f_small, cursor="hand2", padx=8)
+    all_lbl.pack(side="right", anchor="n", pady=4)
+    all_armed = [0.0]
+
+    def reset_all(_e=None):
+        """Sets the ALL TIME raid count back to 0. Two clicks: the first asks."""
+        if time.time() - all_armed[0] > 4:
+            all_armed[0] = time.time()
+            all_lbl.config(text="Click again", fg=RED)
+            root.after(4000, lambda: all_lbl.config(text="↺", fg=MUTED))
+            return
+        all_armed[0] = 0.0
+        stats = C.SHARED.get("stats")
+        if stats is not None:
+            stats["raids"] = 0
+            try:
+                C.STATS_FILE.write_text(json.dumps(stats), encoding="utf-8")
+            except OSError:
+                pass
+        all_lbl.config(text="Cleared", fg=GREEN)
+        root.after(2000, lambda: all_lbl.config(text="↺", fg=MUTED))
+        C.log("ALL TIME raid count set back to 0.")
+
+    all_lbl.bind("<Button-1>", reset_all)
+
+    def wl_numbers(d):
+        """(wins, losses, win %, raids per hour, average raid) as text, from session or all-time counts."""
+        wins, losses = d.get("wins", 0), d.get("losses", 0)
+        pct = f"{round(100 * wins / (wins + losses))}%" if wins + losses else "-"
+        rph = f"{3600 * d['cycles'] / d['cycle_secs']:.1f}" if d.get("cycles") and d.get("cycle_secs") else "-"
+        avg = d.get("raid_secs", 0) / d["timed"] if d.get("timed") else None
+        avg = f"{int(avg // 60)}:{int(avg % 60):02d}" if avg else "-"
+        return str(wins), str(losses), pct, rph, avg
 
     # --- chips row: gem farm, settings, guide ---
     chips = tk.Frame(root, bg=BG)
@@ -528,7 +615,7 @@ def main():
         entry.bind("<Return>", add_by_name)
         pill(addrow, "Add", add_by_name, ACCENT).pack(side="left", padx=8)
         pill(addrow, "Delete", delete_custom).pack(side="left")
-        tk.Label(win, text="Type it exactly like the card shows it, e.g. Double Dose. Added cards go to the bottom "
+        tk.Label(win, text="Type it exactly like the card shows it, e.g. Giant Slayer. Added cards go to the bottom "
                  "of the priority list.", bg=BG, fg=MUTED, font=f_base, wraplength=400, justify="left").pack(
                  anchor="w", padx=16, pady=(4, 0))
         fill()
@@ -586,6 +673,10 @@ def main():
                 run_since[0] = None
             last = brain.last_run_seconds
             values["LAST RAID"].config(text=f"{int(last // 60)}m{int(last % 60):02d}s" if last else "-")
+            now_v, all_v = wl_numbers(brain.session), wl_numbers(stats)
+            for name, a, b in zip(("WINS", "LOSSES", "WIN %", "RAIDS / HOUR", "AVG RAID"), now_v, all_v):
+                wl_vals[name][0].config(text=a)
+                wl_vals[name][1].config(text=f"all time {b}")
         total = getattr(brain, "raid_total", None) if brain is not None else None
         raid_label.config(text=f"  v{VERSION}  ·  " + (RAIDS.get(total, "Curse City / Marines") if on else
                                                        "Curse City / Marines"))

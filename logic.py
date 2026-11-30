@@ -121,6 +121,9 @@ DEFAULT_CONFIG = {
         "boss_prep": {"s": 7.5, "sway_every": 0.55, "jump_every": 99},
         "boss": [["a", 4.3], ["d", 0.96], ["w", 2.64], ["d", 0.15], ["w", 1.7]],
         "boss_chest": [],
+        # sections: piece N only plays once the area counter shows that area open. Unlike Marines, your recorded
+        # wait before the piece still plays out (measured: area 2 opens ~1s after piece 3, before piece 4 is due)
+        "gates": {"4": 2},
     },
 }
 
@@ -291,6 +294,13 @@ class Brain:
         self.runs = 0
         self.run_started = None
         self.last_run_seconds = None
+        self.last_result = None    # how the last counted raid ended: "win", "lost", "timeout" (None: unknown)
+        self.session = {"wins": 0, "losses": 0, "timeouts": 0, "raid_secs": 0.0, "timed": 0,
+                        "cycle_secs": 0.0, "cycles": 0}   # since the window opened (the WIN / LOSS panel)
+        self.last_results_at = None  # when the previous raid was counted (raids per hour: time between two)
+        self.full_run = False      # this raid was followed from its first stage (its time counts for the average)
+        self.last_cycle = None     # seconds since the raid before (None: not a back-to-back raid)
+        self.last_timed = False    # the last counted raid was followed from its first stage
         self.log = []  # notes for the window: what it decided and why
         self.known_at = None  # when a raid screen was last recognized
         self.cont_spot = None
@@ -312,6 +322,7 @@ class Brain:
         self.total_wait = None
         self.area_seen = None
         self.gate_wait = self.gate_open = self.gate_seen = None
+        self.gate_held = False
         self.seen_cards = []
         self.boss_steps = []
         self.boss_next = 0.0
@@ -335,6 +346,7 @@ class Brain:
         self.picked_at = None
         self.last_click = {}
         self.retry_at = None
+        self.results_seen = None
         self.count_seen = None     # last enemy count and when it last changed (to spot a stuck character)
         self.count_at = None
         self.nudges = 0
@@ -463,12 +475,45 @@ class Brain:
             self.retry_at = now
             self.note("Retry did not take: clicking it again")
             return [("click", spot, "Retry")]
+        # how did it end? The results panel's title: "Raid Completed", "Raid Lost" (DEFEAT) or "Out of Time"
+        lines = obs.lines
+        result = ("timeout" if has_phrase(lines, "out of time", 0.8) else
+                  "lost" if has_phrase(lines, "raid lost", 0.85) else
+                  "win" if has_phrase(lines, "raid completed", 0.8) else None)
+        if self.results_seen is None:
+            self.results_seen = now
+        if result is None and now - self.results_seen < 3.0:
+            return []  # the title wasn't read yet: look again before clicking Retry
+        if result is None:  # still not read: go by what the raid showed
+            result = "win" if self.victory_at is not None else "lost" if self.stage is not None else None
         self.retry_at = now
+        seen = self.stage is not None   # the bot followed this raid (not just started on its results screen)
+        timed = self.run_started is not None and self.full_run
         if self.run_started is not None:
             self.last_run_seconds = now - self.run_started
+        self.run_started = None   # the next raid's clock starts at its first stage
         self.runs += 1
+        self.last_result = result if seen else None   # (only raids it saw count as a win or a loss)
+        result = self.last_result
+        ses = self.session
+        if result == "win":
+            ses["wins"] += 1
+        elif result in ("lost", "timeout"):
+            ses["losses"] += 1
+            ses["timeouts"] += result == "timeout"
+        if timed:
+            ses["raid_secs"] += self.last_run_seconds
+            ses["timed"] += 1
+        self.last_cycle = None
+        if timed and self.last_results_at is not None and now - self.last_results_at < 1800:
+            self.last_cycle = now - self.last_results_at
+            ses["cycle_secs"] += self.last_cycle
+            ses["cycles"] += 1
+        self.last_results_at = now
+        self.last_timed = timed
         took = f" ({int(self.last_run_seconds // 60)}m{int(self.last_run_seconds % 60):02d}s)" if self.last_run_seconds else ""
-        self.note(f"Raid #{self.runs} done{took}: clicking Retry")
+        how = {"win": "won", "lost": "lost (defeat)", "timeout": "lost (out of time)"}.get(result, "done")
+        self.note(f"Raid #{self.runs} {how}{took}: clicking Retry")
         self.reset_run()
         self.retry_at = now
         self.expect, self.expect_since, self.expect_for = 1, now, 90  # loading + the countdown: ignore old bars
@@ -637,10 +682,12 @@ class Brain:
         self.cards_seen_at = None
         self.script_i, self.script_next, self.script_on = 0, None, False
         self.gate_wait = self.gate_open = self.gate_seen = None
+        self.gate_held = False
         self.kind_seen = None
+        area = obs.hud.get("area")
         if self.run_started is None:
             self.run_started = obs.now
-        area = obs.hud.get("area")
+            self.full_run = kind == 1 and not (area and area[0] >= 2)
         if kind != "boss" and area and area[0] >= 2:  # joined mid-stage: carry on from the area we're in
             self.walks = area[0]
             self.last_walk = obs.now
@@ -724,11 +771,13 @@ class Brain:
             if self.script_i < len(steps):
                 if self.script_next is None:
                     self.script_next = self.stage_since + self.cfg.get("stage_settle", 1.5)
-                gates = (self.cfg.get("marines") or {}).get("gates", {}) if self.raid_total == 4 else {}
+                gates = ((self.cfg.get("marines") or {}).get("gates", {}) if self.raid_total == 4 else
+                         (self.cfg.get("curse") or {}).get("gates", {}) if self.raid_total == 3 else {})
                 need = gates.get(str(self.script_i + 1))
                 area = obs.hud.get("area")
-                if need and self.cfg.get("sections", True):
+                if need and self.cfg.get("sections", True) and (self.raid_total != 3 or now >= self.script_next):
                     # this piece walks into area `need`: only once the counter says that area is open
+                    # (Curse City: checked once your recorded wait is over, so that wait plays out as recorded)
                     if self.gate_wait is None:
                         self.gate_wait = now
                     have = area[0] if area and area[1] == self.raid_total else None
@@ -742,15 +791,19 @@ class Brain:
                             if now >= self.script_next:
                                 self._warn_once(f"gate-{stage}-{need}", f"Stage {stage}: waiting for area {need} to open "
                                                 f"before the next recorded movement")
+                            self.gate_held = True
                             return []
                         self._warn_once(f"gate-late-{stage}-{need}", f"Stage {stage}: can't see area {need} opening: going on")
                     elif self.gate_open is None:
-                        self.gate_open = now
+                        # (Curse City: already open when the piece was due, nothing to let settle: go now)
+                        self.gate_open = now if self.raid_total != 3 or self.gate_held else now - 99
                     if have is not None and have >= need:
                         if now - self.gate_open < self.cfg.get("gate_delay", 0.5):
                             return []
-                    self.script_next = now      # (open: go now, no need to sit out the recorded wait)
+                    if self.raid_total == 4:
+                        self.script_next = now  # Marines (open: go now, no need to sit out the recorded wait)
                     self.gate_wait = self.gate_open = self.gate_seen = None
+                    self.gate_held = False
                 if now < self.script_next:
                     return []
                 wait_s, segs = steps[self.script_i]

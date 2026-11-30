@@ -1453,8 +1453,6 @@ KNOWN_CARDS = [  # (name, words the card screen shows, what it does): numbers in
     ("Showdown", ["showdown"], "Champions are energized for the entire boss fight."),
     ("Grievous Wounds", ["grievous wound"], "Enemies cannot heal."),
     ("Overload", ["overload"], "Deal 50% more damage."),
-    ("Overdose", ["overdose"], "(effect not known yet)"),
-    ("Double Dose", ["double dose"], "(effect not known yet)"),
     ("No Respite", ["no respite"], "Debuffs on enemies never expire (except stun)."),
     ("Quickcast", ["quickcast", "quick cast"], "50% faster ultimate."),
     ("Behind the Shield", ["behind the shield"], "Your Shielded champions deal 50% more damage."),
@@ -1727,6 +1725,7 @@ def main():
         if on:
             brain.reset_run()
             brain.run_started = None
+            brain.last_results_at = None  # (time spent OFF isn't part of raids per hour)
             brain.known_at = None
             mine = foreground_roblox()
             if mine:
@@ -2065,8 +2064,21 @@ def main():
                         log(f"(couldn't check the cards for new ones: {e})")
                 if DEBUG[0]:
                     log("   " + describe(obs) + f"; {len(obs.lines)} lines; action: {actions[0][2] if actions else 'none'}")
-                if brain.runs != before:
+                if brain.runs > before:   # (the Reset button can set it back to 0)
                     stats["raids"] = stats.get("raids", 0) + 1
+                    result = brain.last_result
+                    if result == "win":
+                        stats["wins"] = stats.get("wins", 0) + 1
+                    elif result in ("lost", "timeout"):
+                        stats["losses"] = stats.get("losses", 0) + 1
+                        if result == "timeout":
+                            stats["timeouts"] = stats.get("timeouts", 0) + 1
+                    if brain.last_timed and brain.last_run_seconds:
+                        stats["raid_secs"] = round(stats.get("raid_secs", 0) + brain.last_run_seconds, 1)
+                        stats["timed"] = stats.get("timed", 0) + 1
+                    if brain.last_cycle:
+                        stats["cycle_secs"] = round(stats.get("cycle_secs", 0) + brain.last_cycle, 1)
+                        stats["cycles"] = stats.get("cycles", 0) + 1
                     try:
                         STATS_FILE.write_text(json.dumps(stats), encoding="utf-8")
                     except OSError:

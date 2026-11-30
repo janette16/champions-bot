@@ -1,0 +1,992 @@
+"""The thinking part of the Anime Champions raid bot: reads what's on the screen (as text lines + a few numbers)
+and says what to do next. No Windows, no screen, no mouse in here, so it can be tested on its own.
+
+A screen is described by an Observation:
+    lines   the text found on the whole window: [(text, (x0, y0, x1, y1)), ...]
+    hud     what the top bar says (see parse_hud): title, enemies left, area counter
+    size    (width, height) of the window's picture
+    green() / yellow()   find the green "Next Stage" / yellow "Retry" button by its colour: (x, y) or None
+
+The Brain answers each look with a list of actions:
+    ("click", (x, y), "what")      click there
+    ("walk", [("w", 2.9), ...], "what")   hold each key for that many seconds, one after the other
+    ("press", "e", "what")         tap a key
+"""
+import random
+import re
+from difflib import SequenceMatcher
+
+DEFAULT_CONFIG = {
+    "tick": 0.7,                  # seconds between looks at the screen
+    "walk_scale": 1.0,            # 1.1 = walk 10% longer everywhere (a slower character), 0.9 = shorter
+    "stage_settle": 1.5,          # seconds after a stage shows up before the first walk
+    "spawn_grace": 8,             # an area with no enemies seen counts as clear after this many seconds
+    "zero_hold": 4,               # enemy count must stay 0 this many seconds (reinforcements) before moving on
+    "min_fight": 3,               # least seconds in an area before moving on
+    "area_timeout": 150,          # an area that still has enemies after this long: move on anyway (the next area only opens when this one is clear)
+    "last_area_timeout": 150,     # the last area of a stage: warn after this long
+    "fallback_waits": [45, 50, 50, 50],   # if the enemy count can't be read: seconds to wait in each area (the area counter normally ends the wait sooner)
+    "boss_timeout": 240,          # no VICTORY seen this long after the boss stage began: try the chest anyway
+    "chest_wait": 6,              # seconds after VICTORY before pressing E (the chest takes a few seconds to appear)
+    "stuck_after": 15,            # enemy count unchanged this long: take a small step sideways
+    "boss_nudge_after": 12,       # boss stage: enemy count unchanged this long -> one small step forward
+    "boss_nudges": 0,             # ...at most this many steps (your units chase the mini boss anyway: keep it low)
+    "unit_names": ["Soulbreaker", "Lightning Assassin", "Medical Ninja", "Water Goddess", "Cursed Vessel"],  # your team: the chests spawn by them
+    "red_limit": 0.15,            # share of the arena floor tinted red = enemies still left in the area (never move on)
+    "big_chest_wait": 45,         # seconds to try for the big chest (it needs a key) before retrying anyway
+    "max_e": 60,                  # stop pressing E after this many tries
+    "cards": [                    # first match wins; none of these: a random card
+        {"name": "Elemental Fury (super effective x4)", "words": ["elemental fury", "super effective"]},
+        {"name": "Killer Instinct (crit x6)", "words": ["killer instinct", "critical hits"]},
+        {"name": "Giant Slayer (+50% boss damage)", "words": ["giant slayer", "damage to bosses"]},
+        {"name": "Mend (healing doubled)", "words": ["mend", "healing on your", "is doubled"]},
+    ],
+    # one walk per area, as [key, seconds] steps (from a recorded run: W/A/S/D only, the camera never turns)
+    "routes": {
+        # recorded run (W/A/S/D only). Area 3 is walked right in three pieces with a short pause in between.
+        "1": [[["w", 2.5]], [["w", 0.85], ["a", 0.75], ["w", 3.67]], [["d", 1.28]], [["w", 4.8]]],
+        "2": [[["w", 2.5]], [["w", 0.85], ["a", 0.75], ["w", 3.67]], [["d", 1.28]], [["w", 4.8]]],
+        "3": [[["w", 2.5]], [["w", 0.85], ["a", 0.75], ["w", 3.67]], [["d", 1.28]], [["w", 4.8]]],
+        # after walking into area N (key = N), more pieces: [seconds to wait after the previous piece, steps]
+        "extra": {"3": [[7.0, [["d", 4.7]]], [7.0, [["d", 1.0]]]]},
+        "boss": [["w", 2.86], ["d", 0.1]],
+        "boss_chest": [],
+    },
+    "scripts": {},                # (the old Marines recording: replaced by "marines" below)
+    # MARINES (area counter x/4). Random spawn at every stage: right-click between the two castle banners (Click to
+    # Move walks the party up the stairs to the castle), wait to arrive, then your W/D push into the corner by the door,
+    # then your recorded stage. "push" and "scripts" stay empty until those are recorded.
+    "marines": {
+        "prep_wait": 4.5,         # seconds after the stage shows up before the click (the 3-2-1 countdown)
+        "arrive_wait": 10,        # seconds to let Click to Move walk up to the castle (your recording: 6.6, far spawns take longer)
+        "retries": 4,             # banners not found: look again this many times (a few seconds apart), never click blind
+        # your W then D into the corner (recorded W 0.73s, a 1s pause, D 0.96s; held twice as long so it always ends
+        # pressed into the corner: the walls stop it), as [wait after the previous group, steps]
+        "push": [[0, [["w", 1.46]]], [1.0, [["d", 1.92]]]],
+        # your recorded stage from the corner (the same for stages 1-3; your card/Next Stage clicks left out)
+        "scripts": {
+            "1": [[1.58, [["s", 2.31], ["a", 0.56], ["w", 1.06], ["a", 0.38], ["w", 3.8]]],
+                  [2.58, [["d", 0.86]]], [9.4, [["d", 5.43]]], [6.15, [["d", 0.6]]], [3.9, [["d", 0.12]]],
+                  [2.89, [["w", 4.36]]], [6.08, [["w", 0.61]]], [2.2, [["a", 0.5]]], [3.0, [["s", 0.55]]]],
+            "2": [[1.58, [["s", 2.31], ["a", 0.56], ["w", 1.06], ["a", 0.38], ["w", 3.8]]],
+                  [2.58, [["d", 0.86]]], [9.4, [["d", 5.43]]], [6.15, [["d", 0.6]]], [3.9, [["d", 0.12]]],
+                  [2.89, [["w", 4.36]]], [6.08, [["w", 0.61]]], [2.2, [["a", 0.5]]], [3.0, [["s", 0.55]]]],
+            "3": [[1.58, [["s", 2.31], ["a", 0.56], ["w", 1.06], ["a", 0.38], ["w", 3.8]]],
+                  [2.58, [["d", 0.86]]], [9.4, [["d", 5.43]]], [6.15, [["d", 0.6]]], [3.9, [["d", 0.12]]],
+                  [2.89, [["w", 4.36]]], [6.08, [["w", 0.61]]], [2.2, [["a", 0.5]]], [3.0, [["s", 0.55]]]],
+        },
+        # boss: random spawn. Right-click the middle ball of the big cannon, wait to walk there, then your boss
+        # recording (moves around so the bosses stay in range, ends at the chests' spot and taps E)
+        "boss_prep_wait": 1.0,    # seconds after the boss stage shows before looking for the cannon (click early)
+        "boss_arrive_wait": 10,   # seconds from the moment of the cannon click (your recording: 4.6; far spawns more)
+        "boss": [[0, [["s", 1.18], ["d", 2.64]]], [2.21, [["w", 1.69]]], [1.43, [["a", 0.97], ["s", 0.8]]],
+                 [1.49, [["d", 0.09]]], [2.33, "eeee"]],
+        # after VICTORY wait this long, then tap E to open both chests (you end at the chests' spot)
+        "chest_wait": 5,
+    },
+    # CURSE CITY (area counter x/3). The party spawns at a random spot at the start of every stage, so the bot first
+    # walks itself into the back corner (hold S into the back wall while jumping and swaying, then D along it, then S),
+    # then walks from there to the corner your recording starts in, then your recorded movements (minus the corner part).
+    "curse": {
+        "prep_wait": 4.5,         # seconds after the stage shows up before it starts walking (the 3-2-1 countdown)
+        "back_s": 4.0,            # hold S (jumping, swaying left/right) this long: into the back wall
+        "side_d": 2.0,            # hold D (with S) this long: along the back wall (it catches on the shutter)
+        "up_w": 0.3,              # then a slight W: a step off the wall, past the shutter
+        "side_d2": 3.0,           # then D this long: into the corner
+        "flat_s": 1.2,            # hold S this long: flat against the corner
+        "jump_every": 0.8,        # a jump this often while holding (gets over small obstacles)
+        "sway_every": 0.4,        # during the S hold: D for this long, then A, then D...
+        # stages 1 and 2 use the stage 1 recording, stage 3 its own (from the back corner: to the old corner, into it, then the moves)
+        "scripts": {
+            "1": [[0, [["a", 0.65], ["w", 1.09], ["a", 1.22], ["w", 1.35]]],
+                  [1.0, [["d", 0.79], ["w", 2.59], ["a", 2.6]]],
+                  [10.56, [["a", 0.94], ["w", 4.3]]],
+                  [8.54, [["a", 0.14], ["w", 1.95], ["d", 1.87], ["w", 1.07], ["a", 0.95], ["w", 1.62]]]],
+            "2": [[0, [["a", 0.65], ["w", 1.09], ["a", 1.22], ["w", 1.35]]],
+                  [1.0, [["d", 0.79], ["w", 2.59], ["a", 2.6]]],
+                  [10.56, [["a", 0.94], ["w", 4.3]]],
+                  [8.54, [["a", 0.14], ["w", 1.95], ["d", 1.87], ["w", 1.07], ["a", 0.95], ["w", 1.62]]]],
+            "3": [[0, [["a", 0.65], ["w", 1.09], ["a", 1.22], ["w", 1.35]]],
+                  [1.0, [["d", 0.73], ["w", 2.62], ["a", 2.52]]],
+                  [15.39, [["a", 0.98], ["w", 3.35]]],
+                  [12.54, [["a", 0.36], ["w", 2.78], ["d", 1.94], ["w", 1.06], ["a", 0.91], ["w", 1.65]]]],
+        },
+        # the boss stage spawns randomly too: S into the back (swaying), A into the left wall, then your recorded moves
+        # (D to line up with the boss/chests, W up the road). Then it waits for VICTORY and taps E.
+        "boss_prep": {"s": 7.5, "sway_every": 0.55, "jump_every": 99},
+        "boss": [["a", 4.3], ["d", 0.96], ["w", 2.64], ["d", 0.15], ["w", 1.7]],
+        "boss_chest": [],
+    },
+}
+
+
+def merged_config(user):
+    """DEFAULT_CONFIG with the user's config.json on top (a section they leave out keeps its default)."""
+    cfg = {k: (dict(v) if isinstance(v, dict) else list(v) if isinstance(v, list) else v) for k, v in DEFAULT_CONFIG.items()}
+    for key, value in (user or {}).items():
+        if isinstance(value, dict) and isinstance(cfg.get(key), dict):
+            cfg[key].update(value)
+        else:
+            cfg[key] = value
+    return cfg
+
+
+# ---- text helpers -----------------------------------------------------------------------------------------------
+
+
+def normalize(text):
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def phrase_score(phrase, text):
+    """Best fuzzy similarity (0..1) between `phrase` and any same-length stretch of `text` (both normalized)."""
+    n = len(phrase)
+    if not phrase or not text:
+        return 0.0
+    if len(text) <= n:
+        return SequenceMatcher(None, phrase, text).ratio()
+    return max(SequenceMatcher(None, phrase, text[i:i + n]).ratio() for i in range(len(text) - n + 1))
+
+
+def has_phrase(lines, phrase, threshold=0.8):
+    """The line (text, rect) that best shows `phrase`, if any is good enough."""
+    want = normalize(phrase)
+    best, best_score = None, 0.0
+    for text, rect in lines:
+        score = phrase_score(want, normalize(text))
+        if score > best_score:
+            best, best_score = (text, rect), score
+    return best if best_score >= threshold else None
+
+
+def center(rect):
+    x0, y0, x1, y1 = rect
+    return ((x0 + x1) // 2, (y0 + y1) // 2)
+
+
+# ---- the top bar ------------------------------------------------------------------------------------------------
+
+def parse_hud(lines):
+    """From the text lines of the top-centre band: {"title": ("stage", n) | ("boss",) | None,
+    "area": (current, total) | None, "enemies": int | None, "timer": "4:53" | None}.
+    The bar shows "Raid - Stage 1", then three pills: skull + enemies left, stopwatch + time, pin + area x/4."""
+    hud = {"title": None, "area": None, "enemies": None, "timer": None}
+    timer_x = None
+    for text, rect in lines:
+        norm = normalize(text)
+        if hud["title"] is None and len(norm) <= 14:
+            if phrase_score("raidstage", norm) >= 0.78 and "boss" not in norm:
+                digits = re.findall(r"\d", text)
+                hud["title"] = ("stage", int(digits[-1])) if digits else ("stage", None)
+            elif phrase_score("raidboss", norm) >= 0.78 or (norm.endswith("boss") and "raid" in norm):
+                hud["title"] = ("boss",)
+        m = re.search(r"(\d):(\d\d)", text)
+        if m and hud["timer"] is None:
+            hud["timer"] = f"{m.group(1)}:{m.group(2)}"
+            timer_x = center(rect)[0]
+        m = re.search(r"(\d)\s*[/\\|]\s*(\d)\b", text)
+        if m and ":" not in text and hud["area"] is None:
+            hud["area"] = (int(m.group(1)), int(m.group(2)))
+    # the enemies pill: a short text that is just a number (the skull may read as a stray letter), left of the timer
+    for text, rect in lines:
+        if ":" in text or "/" in text:
+            continue
+        m = re.fullmatch(r"\W{0,3}[A-Za-z]{0,2}\W{0,3}(\d{1,2})\W{0,2}", text.strip())
+        if not m:
+            continue
+        x = center(rect)[0]
+        if timer_x is not None and x >= timer_x:
+            continue
+        hud["enemies"] = int(m.group(1))
+        break
+    return hud
+
+
+def enemies_from_lines(lines):
+    """A second, looser try at the enemy number: from a read of just the skull pill (any short text with digits)."""
+    for text, rect in lines:
+        if ":" in text or "/" in text:
+            continue
+        runs = re.findall(r"\d+", text)
+        if runs and len(text.strip()) <= 6:
+            return int(runs[-1][-2:])
+    return None
+
+
+# ---- the card screen --------------------------------------------------------------------------------------------
+
+def find_cards(lines, size):
+    """The cards on a 'Choose a card' screen, as [{"text": all its words, "point": (x, y) of its title}], left to
+    right. Cards are columns of centred text, so lines are grouped by how far apart they are sideways."""
+    w, h = size
+    body = [(t, r) for t, r in lines if 0.38 * h <= center(r)[1] <= 0.88 * h and t.strip()]
+    body.sort(key=lambda tr: center(tr[1])[0])
+    groups = []
+    for text, rect in body:
+        x = center(rect)[0]
+        if groups and abs(x - groups[-1]["x"]) <= 0.11 * w:
+            g = groups[-1]
+            g["lines"].append((text, rect))
+            g["x"] = sum(center(r)[0] for _, r in g["lines"]) / len(g["lines"])
+        else:
+            groups.append({"x": x, "lines": [(text, rect)]})
+    cards = []
+    for g in groups:
+        ordered = sorted(g["lines"], key=lambda tr: center(tr[1])[1])
+        title_rect = ordered[0][1]
+        cards.append({"text": " ".join(t for t, _ in ordered), "point": (int(g["x"]), center(title_rect)[1])})
+    return cards
+
+
+def card_rank(card, priorities):
+    """Index in the priority list of the first entry that this card matches, or None."""
+    text = normalize(card["text"])
+    for index, entry in enumerate(priorities):
+        for word in entry["words"]:
+            want = normalize(word)
+            if want and phrase_score(want, text) >= (0.9 if len(want) <= 5 else 0.82):
+                return index
+    return None
+
+
+def choose_card(cards, priorities, rng=random):
+    """(card, why): the best card by priority, else a random one."""
+    ranked = [(card_rank(c, priorities), i, c) for i, c in enumerate(cards)]
+    wanted = [r for r in ranked if r[0] is not None]
+    if wanted:
+        rank, _, card = min(wanted, key=lambda r: (r[0], r[1]))
+        return card, f"#{rank + 1} on the list: {priorities[rank]['name']}"
+    return rng.choice(cards), "none of the wanted cards: random"
+
+
+# ---- the brain --------------------------------------------------------------------------------------------------
+
+class Observation:
+    def __init__(self, lines, hud, size, now, green=None, yellow=None, red=None):
+        self.lines, self.hud, self.size, self.now = lines, hud, size, now
+        self._green, self._yellow, self._red = green, yellow, red
+
+    def red(self):
+        """Share (0..1) of the arena floor that is tinted red: the area still has enemies to kill."""
+        return self._red() if self._red else 0.0
+
+    def green(self):
+        return self._green() if self._green else None
+
+    def yellow(self):
+        return self._yellow() if self._yellow else None
+
+
+class Brain:
+    """Follows a raid: four stages of four areas, a card after each of the first three stages, then the boss, the
+    chest, and Retry. `cfg` is the config dict (routes, waits, cards)."""
+
+    def __init__(self, cfg, rng=random):
+        self.cfg, self.rng = cfg, rng
+        self.runs = 0
+        self.run_started = None
+        self.last_run_seconds = None
+        self.log = []  # notes for the window: what it decided and why
+        self.known_at = None  # when a raid screen was last recognized
+        self.cont_spot = None
+        self.reset_run()
+
+    # -- bookkeeping --
+    def note(self, text):
+        self.log.append(text)
+
+    def take_notes(self):
+        notes, self.log = self.log, []
+        return notes
+
+    def reset_run(self):
+        self.stage = None          # 1, 2, 3, "boss"
+        self.raid_total = None     # areas per stage from the HUD counter: 3 = Curse City, 4 = Marines
+        self.prep_pending = False
+        self.castle = None
+        self.seen_cards = []
+        self.boss_steps = []
+        self.boss_next = 0.0
+        self.script_steps = []
+        self.expect = 1            # the stage we are waiting to see next (None: any)
+        self.expect_since = None
+        self.expect_for = 25       # ...for this many seconds (then any bar is believed)
+        self.walks = 0
+        self.last_walk = None
+        self.seen_enemies = False
+        self.zero_ticks = 0
+        self.stage_since = None
+        self.warned = set()
+        self.victory_at = None
+        self.chest_stepped = False
+        self.e_presses = 0
+        self.last_e = 0.0
+        self.boss_walked = False
+        self.cards_seen_at = None
+        self.card_clicks = 0
+        self.picked_at = None
+        self.last_click = {}
+        self.retry_at = None
+        self.count_seen = None     # last enemy count and when it last changed (to spot a stuck character)
+        self.count_at = None
+        self.nudges = 0
+        self.search_i = 0          # how far the chest search has got
+        self.claims = 0            # chests opened (one items screen each)
+        self.big_since = None
+        self.drift = 0.0
+        self.sub_i = 0
+        self.approaches = 0
+        self.joined_area = None    # started mid-stage in this area: check that enemies are really being fought
+        self.join_count = None
+        self.burst_done = False
+        self.cont_seen = None
+        self.last_near = -1e9
+        self.last_search = 0.0
+
+    def _cool(self, key, now, seconds):
+        """True (and starts the cooldown) if `key` hasn't been done in the last `seconds`."""
+        if now - self.last_click.get(key, -1e9) < seconds:
+            return False
+        self.last_click[key] = now
+        return True
+
+    def _warn_once(self, key, text):
+        if key not in self.warned:
+            self.warned.add(key)
+            self.note(text)
+
+    # -- the screens --
+    def tick(self, obs):
+        """What to do now: a list of actions (maybe empty)."""
+        lines, now = obs.lines, obs.now
+        if self.known_at is None:
+            self.known_at = now
+        if obs.hud.get("title") or has_phrase(lines, "choose a card", 0.75) or has_phrase(lines, "raid completed", 0.8):
+            self.known_at = now
+        if (has_phrase(lines, "retry raid", 0.85) or has_phrase(lines, "restart from the first stage", 0.8)):
+            return self.on_confirm(obs)  # the "Retry Raid?" question: the results screen is still behind it
+        if has_phrase(lines, "choose a card", 0.75):
+            return self.on_cards(obs)
+        nxt = has_phrase(lines, "next stage", 0.8)
+        if nxt:
+            return self.on_next(obs, center(nxt[1]))
+        cont = has_phrase(lines, "click to continue", 0.8)
+        items = has_phrase(lines, "items obtained", 0.85)
+        if cont:
+            self.cont_spot = center(cont[1])
+        if not cont and items and self.cont_seen is not None and now - self.cont_seen < 6.0:
+            # the pulsing "Click to continue..." text was not read this time, but the Items Obtained popup is still up
+            cont = ("Click to continue", (0, 0, 0, 0))
+        if cont:
+            if self.stage == "boss" and (self.cont_seen is None or now - self.cont_seen > 2.5):
+                self.claims += 1  # a new items screen = one more chest opened
+                self.note(f"Chest {self.claims} opened")
+                self.search_i, self.last_search, self.e_presses, self.last_near = 0, now, 0, -1e9
+            self.cont_seen = now
+            if self._cool("continue", now, 1.2):
+                self.note("Items screen: clicking to continue")
+                spot = self.cont_spot if cont[1] == (0, 0, 0, 0) and self.cont_spot else center(cont[1])
+                return [("click", spot, "Click to continue")]
+            return []
+        if has_phrase(lines, "raid completed", 0.8) or (has_phrase(lines, "return", 0.9) and has_phrase(lines, "retry", 0.8)):
+            # "RAID COMPLETED - Your Big Chest is waiting": Retry now would throw the big chest away. Go and open it
+            # first (it takes a key); once it is open the banner says "Retry, or regroup in Champion City".
+            waiting = has_phrase(lines, "your big chest is waiting", 0.8) or has_phrase(lines, "chest is waiting", 0.85)
+            if waiting and self.stage == "boss" and self.victory_at is not None:
+                if self.big_since is None:
+                    self.big_since = now
+                    self.note("The big chest is still waiting: going to open it before Retry")
+                if now - self.big_since < self.cfg.get("big_chest_wait", 45):
+                    return self.on_boss(obs)
+                self._warn_once("big-gave-up", "The big chest did not open in time (no key?): retrying anyway")
+            return self.on_results(obs)
+        if has_phrase(lines, "stage completed", 0.85):
+            return []
+        # after picking a card the Next Stage button can be there without its text being read
+        if self.picked_at is not None and now - self.picked_at < 20:
+            spot = obs.green()
+            if spot and self._cool("next", now, 2.0):
+                self.note("Next Stage button (found by its colour): clicking it")
+                return self.after_next(obs, spot)
+        chest = self.stage == "boss" and bool(self.chest_prompt(lines))  # "E  Chest / Open" appears next to you
+        if (has_phrase(lines, "victory", 0.85) or chest) and self.victory_at is None and self.stage == "boss":
+            self.victory_at = now - (self.cfg.get("chest_wait", 6) if chest else 0)  # chest is there: no waiting
+            self.note("Chest is there: the boss is down" if chest else "VICTORY: the boss is down, the chest comes next")
+        title = obs.hud.get("title")
+        if title:
+            return self.on_raid(obs, title)
+        if self.stage == "boss" and self.victory_at is not None:
+            return self.on_boss(obs)  # the top bar may be gone after VICTORY: the chest part goes on anyway
+        return self.on_other(obs)
+
+    # -- results / retry --
+    def on_results(self, obs):
+        now = obs.now
+        if self.retry_at is not None and now - self.retry_at < 2.0:
+            return []
+        if self.cont_seen is not None and now - self.cont_seen < 1.0 and self.cont_spot and self._cool("continue", now, 1.2):
+            self.note("Items screen still up: clicking to continue before Retry")
+            return [("click", self.cont_spot, "Click to continue")]
+        if self.cont_seen is not None and now - self.cont_seen < 1.0:
+            return []
+        again = self.retry_at is not None and now - self.retry_at < 20  # the first Retry click did not take
+        retry = None
+        for text, rect in obs.lines:  # the button says just "Retry"; the banner under it is longer
+            norm = normalize(text)
+            if 0 < len(norm) <= 8 and phrase_score("retry", norm) >= 0.85:
+                retry = (text, rect)
+        spot = center(retry[1]) if retry else obs.yellow()
+        if spot is None:
+            w, h = obs.size
+            spot = (int(0.664 * w), int(0.764 * h))
+            self._warn_once("retry-guess", "Retry button not found by text or colour: clicking where it normally is")
+        if again:
+            self.retry_at = now
+            self.note("Retry did not take: clicking it again")
+            return [("click", spot, "Retry")]
+        self.retry_at = now
+        if self.run_started is not None:
+            self.last_run_seconds = now - self.run_started
+        self.runs += 1
+        took = f" ({int(self.last_run_seconds // 60)}m{int(self.last_run_seconds % 60):02d}s)" if self.last_run_seconds else ""
+        self.note(f"Raid #{self.runs} done{took}: clicking Retry")
+        self.reset_run()
+        self.retry_at = now
+        self.expect, self.expect_since, self.expect_for = 1, now, 90  # loading + the countdown: ignore old bars
+        return [("click", spot, "Retry")]
+
+    def on_confirm(self, obs):
+        """"Retry Raid? You will restart from the first stage." with Cancel and a green Retry: click the green one."""
+        now = obs.now
+        if not self._cool("confirm", now, 2.5):
+            return []
+        w, h = obs.size
+        spot = None
+        for text, rect in obs.lines:  # the short "Retry" text above the middle of the screen (not the yellow one below)
+            norm = normalize(text)
+            if 0 < len(norm) <= 7 and phrase_score("retry", norm) >= 0.85 and center(rect)[1] < 0.62 * h:
+                spot = center(rect)
+        if spot is None:
+            spot = (int(0.454 * w), int(0.455 * h))
+            self._warn_once("confirm-guess", "Green Retry not found by text: clicking where it normally is")
+        self.retry_at = now  # (don't count this raid twice or click the yellow Retry again)
+        self.note("Retry Raid? question: clicking the green Retry to confirm")
+        return [("click", spot, "Confirm Retry")]
+
+    # -- cards --
+    def on_cards(self, obs):
+        now = obs.now
+        if self.cards_seen_at is None:
+            self.cards_seen_at = now
+        # a card is already chosen (it says CHOSEN) or the Next Stage button is up: the pick is done, go on
+        nxt = has_phrase(obs.lines, "next stage", 0.8)
+        if nxt:
+            return self.on_next(obs, center(nxt[1]))
+        cards = find_cards(obs.lines, obs.size)
+        if any("chosen" in normalize(c["text"]) for c in cards):
+            self.picked_at = self.picked_at or now
+            spot = obs.green()
+            if spot and self._cool("next", now, 2.0):
+                self.note("Card chosen: clicking Next Stage (found by its colour)")
+                return self.after_next(obs, spot)
+            return []
+        if not self._cool("card", now, 2.5):
+            return []
+        w, h = obs.size
+        elapsed = now - self.cards_seen_at
+        noisy = len(cards) < 3 or any(re.search(r"\d\s*xp", c["text"].lower()) for c in cards)
+        best = choose_card(cards, self.cfg["cards"], self.rng) if len(cards) >= 2 else None
+        wanted = best is not None and card_rank(best[0], self.cfg["cards"]) is not None
+        # let the cards finish appearing (and the floating "+XP" text go away) before choosing
+        if elapsed < 0.8 or (noisy and elapsed < 4.0) or (not wanted and elapsed < 2.5):
+            self._warn_once("cards-wait", "Card screen: waiting for the cards to be fully readable")
+            self.last_click.pop("card", None)
+            return []
+        self.card_clicks += 1
+        if len(cards) < 2:
+            x = self.rng.choice([0.24, 0.5, 0.75])
+            point, why = (int(x * w), int(0.54 * h)), "couldn't read the cards: picking one at random"
+        else:
+            ranked = sorted(cards, key=lambda c: (card_rank(c, self.cfg["cards"]) is None,
+                                                  card_rank(c, self.cfg["cards"]) or 0))
+            if self.card_clicks > 1:  # the click did not take: the same card again first, then the next best
+                idx = min((self.card_clicks - 1) // 2, len(ranked) - 1)
+                card, why = ranked[idx], f"click {self.card_clicks}: again"
+            else:
+                card, why = best
+            point = card["point"]
+            self.seen_cards = [c["text"] for c in cards]   # (champions.py writes unknown ones to new_cards.txt)
+            self.note("Cards: " + " | ".join(c["text"][:60] for c in cards))
+        self.note(f"Card picked: {why}")
+        self.picked_at = now
+        return [("click", point, "card")]
+
+    # -- next stage --
+    def on_next(self, obs, spot):
+        if not self._cool("next", obs.now, 2.0):
+            return []
+        self.note("Next Stage: clicking it")
+        return self.after_next(obs, spot)
+
+    def after_next(self, obs, spot):
+        self.picked_at = None
+        self.cards_seen_at = None
+        self.card_clicks = 0
+        coming = None
+        if isinstance(self.stage, int):
+            coming = self.stage + 1 if self.stage < 3 else "boss"
+        self.expect, self.expect_since, self.expect_for = coming, obs.now, 25
+        self.stage = None
+        self.walks = 0
+        self.seen_enemies = False
+        return [("click", spot, "Next Stage")]
+
+    # -- inside a raid --
+    def on_raid(self, obs, title):
+        now = obs.now
+        if obs.hud.get("area") and obs.hud["area"][1] > 1 and title[0] != "boss":
+            self.raid_total = obs.hud["area"][1]   # (the boss stage says 1/1: that must not replace the raid's 3 or 4)
+        kind = "boss" if title[0] == "boss" else title[1]
+        if kind not in (1, 2, 3, "boss"):
+            # the stage number was not readable this time ("Stage ?"): carry on with the stage we are in
+            if self.stage is None:
+                # just clicked Next Stage / Retry and the new bar's number can't be read: after the loading time
+                # it can only be the stage we are waiting for
+                if (self.expect in (1, 2, 3) and self.expect_since is not None and now - self.expect_since >= 6.0
+                        and title[0] == "stage"):
+                    kind = self.expect
+                    self._warn_once(f"infer-{kind}", f"Can't read the stage number: going by the order, this is stage {kind}")
+                else:
+                    return []
+            else:
+                kind = self.stage
+        elif (self.stage is not None and kind != self.stage and self.expect is None):
+            # a different stage number out of nowhere is most likely a misread: wait until it is seen a few times
+            self.kind_seen = (kind, (self.kind_seen[1] + 1) if self.kind_seen and self.kind_seen[0] == kind else 1)
+            if self.kind_seen[1] < 4:
+                kind = self.stage
+        else:
+            self.kind_seen = None
+        if self.expect is not None and kind != self.expect:
+            if self.expect_since is not None and now - self.expect_since < self.expect_for:
+                return []  # still the old stage's bar while the next one loads
+            self.expect = None
+        if self.stage != kind:
+            self.start_stage(obs, kind)
+        if kind == "boss":
+            return self.on_boss(obs)
+        return self.on_area(obs, kind)
+
+    def start_stage(self, obs, kind):
+        self.stage, self.stage_since = kind, obs.now
+        self.expect = None
+        self.walks = 0
+        self.last_walk = None
+        self.joined_area = None
+        self.seen_enemies = False
+        self.zero_ticks = 0
+        self.victory_at = None
+        self.chest_stepped = False
+        self.e_presses = 0
+        self.search_i = 0
+        self.last_search = 0.0
+        self.claims = 0
+        self.big_since = None
+        self.approaches = 0
+        self.burst_done = False
+        self.cont_seen = None
+        self.last_near = -1e9
+        self.boss_walked = False
+        self.count_seen, self.count_at, self.nudges = None, obs.now, 0
+        self.cards_seen_at = None
+        self.script_i, self.script_next, self.script_on = 0, None, False
+        self.kind_seen = None
+        if self.run_started is None:
+            self.run_started = obs.now
+        area = obs.hud.get("area")
+        if kind != "boss" and area and area[0] >= 2:  # joined mid-stage: carry on from the area we're in
+            self.walks = area[0]
+            self.last_walk = obs.now
+            self.joined_area, self.join_count = area[0], None
+        curse = self.cfg.get("curse") or {}
+        self.prep_pending = False
+        self.castle = None
+        self.boss_steps = []
+        self.boss_next = 0.0
+        self.script_steps = self.cfg.get("scripts", {}).get(str(kind), [])
+        self.script_on = kind != "boss" and not self.walks and str(kind) in self.cfg.get("scripts", {})
+        if kind != "boss" and not self.walks and self.raid_total == 3 and str(kind) in curse.get("scripts", {}):
+            self.script_steps = curse["scripts"][str(kind)]
+            self.script_on = True
+            self.prep_pending = True
+            self.note("Curse City: first walking into the back corner, then your recorded movements")
+        marines = self.cfg.get("marines")
+        if kind != "boss" and not self.walks and self.raid_total == 4 and marines:
+            stage_moves = marines.get("scripts", {}).get(str(kind), [])
+            self.script_steps = list(marines.get("push", [])) + list(stage_moves)
+            self.script_on = True
+            self.prep_pending = "marines"
+            self.note("Marines: right-clicking the castle, then " + ("your W/D push and recorded stage"
+                      if self.script_steps else "waiting (the push and stage recordings aren't in yet)"))
+        self.note(f"Stage {'4 (boss)' if kind == 'boss' else kind} started" + (f", already in area {area[0]}" if self.walks else ""))
+
+    def route(self, stage):
+        return self.cfg["routes"][str(stage)]
+
+    def scaled(self, segments):
+        k = float(self.cfg.get("walk_scale", 1.0))
+        return [(key, round(sec * k, 3)) for key, sec in segments]
+
+    # what the recording did after a wait in the last area: small corrections (a = left)
+    NUDGES = [[("a", 0.6)], [("s", 0.75), ("a", 0.6), ("w", 0.65)], [("w", 0.5), ("a", 0.6), ("s", 0.55)]]
+
+    def nudge(self, enemies, stuck_after):
+        """The enemy count has not moved: do one of the recorded small corrections, in case the character is
+        stuck on something or stopped short of the enemies (units only hit what is inside their circle)."""
+        steps = self.NUDGES[self.nudges % len(self.NUDGES)]
+        self.nudges += 1
+        self.note(f"Enemy count stuck at {enemies} for {int(stuck_after)}s: small correction ({'+'.join(k for k, _ in steps)})")
+        return [("walk", self.scaled(steps), "unstick")]
+
+    def on_area(self, obs, stage):
+        now = obs.now
+        route = self.route(stage)
+        enemies = obs.hud.get("enemies")
+        if self.script_on:
+            steps = self.script_steps
+            if self.castle is not None and self.castle.get("found") is False:
+                # the last look didn't find the banners (nothing was clicked): try again, the recording waits
+                if self.castle["tries"] >= self.cfg["marines"].get("retries", 4):
+                    self._warn_once(f"castle-{stage}", f"Stage {stage}: never found the castle banners: not playing "
+                                    "the recording from a wrong spot, just letting the units fight")
+                    self.castle = None
+                    steps = self.script_steps = []
+                    self.script_i = 0
+                else:
+                    self.castle["found"] = None
+                    self.castle["tries"] += 1
+                    self.script_next = now + self.cfg["marines"].get("arrive_wait", 12)
+                    return [("castle", self.castle, "castle click again")]
+            if self.prep_pending == "marines":
+                mv = self.cfg["marines"]
+                if now - self.stage_since < mv.get("prep_wait", 4.5):
+                    return []
+                self.prep_pending = False
+                self.script_next = now + mv.get("arrive_wait", 12)
+                self.castle = dict(mv, found=None, tries=0)
+                self.note(f"Stage {stage}: right-clicking the castle, then {mv.get('arrive_wait', 12)}s to walk up")
+                return [("castle", self.castle, "castle click")]
+            if self.prep_pending:
+                cv = self.cfg["curse"]
+                if now - self.stage_since < cv.get("prep_wait", 4.5):
+                    return []
+                self.prep_pending = False
+                self.script_next = now + cv.get("back_s", 4.0) + cv.get("side_d", 2.0) + cv.get("up_w", 0.3) + cv.get("side_d2", 3.0) + cv.get("flat_s", 1.2)
+                self.note(f"Stage {stage}: walking into the back corner (S, D, S)")
+                return [("prep", dict(cv), "back corner")]
+            if self.script_i < len(steps):
+                if self.script_next is None:
+                    self.script_next = self.stage_since + self.cfg.get("stage_settle", 1.5)
+                if now < self.script_next:
+                    return []
+                wait_s, segs = steps[self.script_i]
+                self.script_i += 1
+                hold = sum(s for _, s in segs) * float(self.cfg.get("walk_scale", 1.0))
+                nxt = steps[self.script_i][0] if self.script_i < len(steps) else 0
+                self.script_next = now + hold + nxt
+                self.note(f"Stage {stage}: your recorded movement {self.script_i}/{len(steps)} "
+                          f"({' '.join(k + str(s) for k, s in segs)})")
+                return [("walk", self.scaled(segs), f"recorded {self.script_i}")]
+            # all recorded movements done: now just wait for the stage to finish (the last-area nudges are the fallback)
+            self.script_on = False
+            self.walks = len(route)
+            self.last_walk = now
+            self.count_seen, self.count_at, self.nudges = None, now, 0
+        if self.walks == 0:
+            if now - self.stage_since < self.cfg.get("stage_settle", 1.5):
+                return []
+            return self.walk(obs, route, f"stage {stage}, area 1")
+        # started the bot in the middle of a stage: the character may be nowhere near the enemies. If the count is
+        # not dropping a few seconds after joining, do the walk into this area once.
+        if self.joined_area:
+            if enemies is None or enemies == 0:
+                if enemies == 0:
+                    self.joined_area = None
+            else:
+                if self.join_count is None:
+                    self.join_count, self.count_seen, self.count_at = enemies, enemies, now
+                elif enemies != self.join_count:
+                    self.joined_area = None  # the count is moving: the fight is going fine
+                elif now - self.count_at >= self.cfg.get("join_check", 8):
+                    k = self.joined_area
+                    self.joined_area = None
+                    self.note(f"Started mid-stage and nothing is dying: walking into area {k}")
+                    self.count_seen, self.count_at, self.nudges = None, now, 0
+                    self.last_walk = now
+                    return [("walk", self.scaled(route[k - 1]), f"into area {k}")]
+        if self.walks >= len(route):
+            waited = now - (self.last_walk or now)
+            if enemies != self.count_seen:
+                self.count_seen, self.count_at = enemies, now
+            stuck_after = self.cfg.get("stuck_after", 20)
+            # the last area: the enemy count not moving for a while means the character is probably stuck
+            if (enemies and enemies > 0 and now - self.count_at >= stuck_after and self.nudges < 8
+                    and waited >= stuck_after):
+                self.count_at = now
+                return self.nudge(enemies, stuck_after)
+            if waited > self.cfg.get("last_area_timeout", 150):
+                self._warn_once(f"last-{stage}", f"Stage {stage}: still no 'stage completed' after {int(waited)}s: waiting on")
+            return []
+        # recorded extra pieces of this area (area 3: three hops to the right, a pause after each)
+        extras = self.cfg["routes"].get("extra", {}).get(str(self.walks), [])
+        if self.sub_i < len(extras):
+            wait_s, segs = extras[self.sub_i]
+            if now - self.last_walk >= wait_s:
+                self.sub_i += 1
+                self.last_walk = now
+                self.count_seen, self.count_at = None, now
+                self.note(f"Stage {stage}, area {self.walks}: next step of the walk (piece {self.sub_i + 1})")
+                return [("walk", self.scaled(segs), "area walk")]
+            return []
+        # in an area: wait for its enemies to be gone, then go on to the next
+        if enemies is not None and enemies > 0:
+            self.seen_enemies = True
+            self.zero_ticks = 0
+        waited = now - self.last_walk
+        if enemies != self.count_seen:
+            self.count_seen, self.count_at = enemies, now
+        cleared = False
+        # the count has not moved for a long while with enemies left: the character may be stuck on something
+        # (a pillar, a wall): a small step sideways, alternating right and left
+        stuck_after = self.cfg.get("stuck_after", 20)
+        area = obs.hud.get("area")
+        moved_on = bool(area and area[1] == 4 and self.walks < area[0] <= 4)
+        # (in areas 1-3 a step FORWARD would walk into the next area while enemies are still alive here, so only
+        # small sideways steps, and none at all while the arena is tinted red = enemies are left right here)
+        if (((enemies and enemies > 0) or (enemies is None and self.red_wall(obs))) and not moved_on
+                and now - self.count_at >= max(stuck_after, 25) and self.nudges < 4 and waited >= stuck_after):
+            self.count_at = now
+            # the leftover enemies are sometimes far left, sometimes far right (outside your units' circle): sweep
+            # left then back, right then back. Every sweep ends where it started, so the stairs pillar is still missed.
+            sweep = [[["a", 3.0], ["d", 3.0]], [["d", 3.0], ["a", 3.0]]][self.nudges % 2]
+            self.nudges += 1
+            self.note(f"Enemy count stuck at {enemies} for {int(max(stuck_after, 25))}s: sweeping "
+                      f"{'left then back' if sweep[0][0] == 'a' else 'right then back'} to reach them")
+            return [("walk", self.scaled(sweep), "sweep")]
+        if moved_on:
+            # the game moved its area counter on (and the next wave is already there): this area is done
+            self._warn_once(f"moved-{stage}-{self.walks}", f"Area counter says area {area[0]}: stage {stage}, area {self.walks} is cleared")
+            cleared = True
+        elif self.red_wall(obs):
+            self._warn_once(f"red-{stage}-{self.walks}", "The arena is tinted red: enemies are left in this area, waiting")
+            self.zero_ticks = 0
+        elif enemies == 0:
+            self.zero_ticks += 1
+            hold = max(2, int(self.cfg.get("zero_hold", 4) / max(self.cfg.get("tick", 0.7), 0.1)) + 1)
+            if self.zero_ticks >= hold and (self.seen_enemies or waited >= self.cfg.get("spawn_grace", 8)):
+                cleared = True
+        elif enemies is None:
+            fallback = self.cfg["fallback_waits"][min(self.walks - 1, len(self.cfg["fallback_waits"]) - 1)]
+            if waited >= fallback and not self.red_wall(obs):
+                self._warn_once(f"noread-{stage}-{self.walks}", "Can't read the enemy count: using the timed wait instead")
+                cleared = True
+        if cleared is False and enemies is None and self.red_wall(obs):
+            pass  # (count unreadable but the red tint says enemies are left: the timed wait must not end it)
+        if waited >= self.cfg.get("area_timeout", 75) and not cleared:
+            self.note(f"Stage {stage}, area {self.walks}: {int(waited)}s and still not clear: moving on anyway")
+            cleared = True
+        if cleared and waited >= self.cfg.get("min_fight", 3):
+            return self.walk(obs, route, f"stage {stage}, area {self.walks + 1}")
+        return []
+
+    @staticmethod
+    def chest_prompt(lines):
+        """The short "Chest" line of the "E  Chest / Open" prompt (not the long banner "Your Big Chest is waiting")."""
+        for text, rect in lines:
+            norm = normalize(text)
+            if 0 < len(norm) <= 14 and "waiting" not in norm and phrase_score("chest", norm) >= 0.9:
+                return (text, rect)
+        return None
+
+    def red_wall(self, obs):
+        return obs.red() >= self.cfg.get("red_limit", 0.15)
+
+    def walk(self, obs, route, what):
+        segments = self.scaled(route[self.walks])
+        if self.drift > 0.05:  # undo the sideways steps taken while fighting, so the stairs pillar is still missed
+            segments = self.scaled([["a", round(self.drift, 2)]]) + segments
+        self.drift = 0.0
+        self.sub_i = 0
+        self.walks += 1
+        self.last_walk = obs.now
+        self.seen_enemies = False
+        self.zero_ticks = 0
+        self.count_seen, self.count_at, self.nudges = None, obs.now, 0
+        self.note(f"Walking to {what}")
+        return [("walk", segments, what)]
+
+    # -- the boss --
+    def on_boss(self, obs):
+        now = obs.now
+        marines = self.cfg.get("marines") if self.raid_total == 4 else None
+        if marines and (not self.boss_walked or self.boss_steps):
+            return self.marines_boss(obs, marines)
+        if not self.boss_walked:
+            cv = self.cfg.get("curse") if self.raid_total == 3 else None
+            bp = (cv or {}).get("boss_prep")
+            if now - self.stage_since < (cv.get("prep_wait", 4.5) if bp else self.cfg.get("stage_settle", 1.5)):
+                return []
+            self.boss_walked = True
+            self.last_walk = now
+            self.note("Boss stage: walking to the fight spot")
+            boss = cv.get("boss") if cv else None
+            walk = ("walk", self.scaled(boss or self.cfg["routes"]["boss"]), "boss spot")
+            if bp:
+                self.note("Boss stage: first S into the back and A into the left wall, then your recorded walk")
+                return [("prep", dict(bp, mode="boss"), "boss back"), walk]
+            return [walk]
+        start = self.victory_at
+        # the (ranged) mini boss can wander out of your units' circle: the count stops dropping, so step forward
+        enemies = obs.hud.get("enemies")
+        if start is None:
+            # always take the one small step forward, a while after arriving at the fight spot (it kept the
+            # character close to where the boss falls, so the chests end up near)
+            after = self.cfg.get("boss_nudge_after", 12)
+            if (now - (self.last_walk or now) >= after and self.nudges < self.cfg.get("boss_nudges", 1)):
+                self.nudges += 1
+                self.count_at = now
+                self.last_walk = now
+                self.note("Boss: taking the usual small step forward to stay in range")
+                key = ("w", "d", "w", "a")[(self.nudges - 1) % 4]
+                return [("walk", self.scaled([[key, 0.6]]), "step toward the boss")]
+        if start is None and now - self.stage_since > self.cfg.get("boss_timeout", 240):
+            self._warn_once("boss-timeout", "Boss: no VICTORY seen: trying the chest anyway")
+            start = now - self.cfg.get("chest_wait", 6)
+        chest_wait = marines.get("chest_wait", 5) if marines else self.cfg.get("chest_wait", 6)
+        if start is None or now - start < chest_wait:
+            return []
+        actions = []
+        if not self.chest_stepped:
+            self.chest_stepped = True
+            step = self.cfg["routes"].get("boss_chest") or []
+            if self.raid_total == 3 and self.cfg.get("curse") and "boss_chest" in self.cfg["curse"]:
+                step = self.cfg["curse"]["boss_chest"]
+            if step:
+                actions.append(("walk", self.scaled(step), "towards the chest"))
+        # two chests (a big and a small one): "E  Chest / Open" shows when you stand next to one of them.
+        # Press E while it shows; otherwise take SHORT steps (looking after each) to find the next one.
+        if self.claims >= 2:
+            return actions  # both opened: the raid-completed screen follows
+        near = self.chest_prompt(obs.lines)
+        if near:
+            self.last_near = now
+        if self.claims == 0 and not self.burst_done:
+            # like your recording: stand where the boss walk ended and tap E four times (both chests are in reach)
+            self.burst_done = True
+            self.last_e = now
+            self.e_presses += 8
+            self.note("At the chests' spot: tapping E several times to open both")
+            return [("press", "e", "open chest") for _ in range(8)]
+        # the chests are always in the same place and the recorded walk ends right next to them: no searching,
+        # just keep tapping E from this spot (each opened chest brings its own "Click to continue" popup)
+        boss_done_at = self.victory_at if self.victory_at is not None else now
+        if self.claims == 0 and now - boss_done_at > 45 and self._cool("results", now, 8.0):
+            # still nothing opened long after the boss died: don't hang. The "Results" button (bottom-left) opens
+            # the Raid Completed window, from where Retry works.
+            res = has_phrase(obs.lines, "results", 0.85)
+            w, h = obs.size
+            spot = center(res[1]) if res else (int(0.036 * w), int(0.53 * h))
+            self.note("No chest opened: opening the Results window to carry on (the chests are skipped this raid)")
+            return [("click", spot, "Results")]
+        if now - self.last_e >= 0.8:
+            if self.e_presses >= self.cfg.get("max_e", 60) * 2:
+                self._warn_once("e-max", "Pressed E many times and the chest never opened: check the position")
+                return actions
+            self.last_e = now
+            self.e_presses += 2
+            if self.e_presses <= 10:
+                self.note("Chests: tapping E from the boss spot")
+            actions += [("press", "e", "open the chest"), ("press", "e", "open the chest")]
+        return actions
+
+    def marines_boss(self, obs, mv):
+        """Marines boss start: right-click the cannon's middle ball (wherever it is: random spawn), wait to walk
+        there, then play your boss recording piece by piece. Never plays it from a wrong spot."""
+        now = obs.now
+        if not self.boss_walked:
+            if now - self.stage_since < mv.get("boss_prep_wait", 1.0):
+                return []
+            self.boss_walked = True
+            self.last_walk = now
+            self.castle = dict(found=None, tries=0, armed=False)
+            self.boss_steps = list(mv.get("boss", []))
+            self.boss_next = float("inf")   # (the walk-there time starts when the click has actually happened)
+            self.note("Marines boss: right-clicking the cannon's middle ball, then your boss recording")
+            return [("cannon", self.castle, "cannon click")]
+        if self.castle is not None and self.castle.get("found") is False:
+            if self.castle["tries"] >= mv.get("retries", 4):
+                self._warn_once("cannon", "Marines boss: never found the cannon: not playing the boss recording "
+                                "from a wrong spot (the units still fight; E for the chests after VICTORY)")
+                self.castle = None
+                self.boss_steps = []
+                return []
+            self.castle["found"] = None
+            self.castle["tries"] += 1
+            if self.castle["tries"] == 1:
+                # your units can stand in front of the cannon: step forward once so it shows, then look again
+                self.note("Marines boss: cannon hidden: holding W for half a second, then looking again")
+                return [("walk", [["w", 0.5]], "uncover the cannon"), ("cannon", self.castle, "cannon click again")]
+            return [("cannon", self.castle, "cannon click again")]
+        if self.castle is not None and self.castle.get("found") is True and not self.castle.get("armed"):
+            # the click just happened (the look itself can take a few seconds): give the full time to walk there
+            self.castle["armed"] = True
+            self.boss_next = now + mv.get("boss_arrive_wait", 10)
+            self.note(f"Marines boss: clicked the cannon, {mv.get('boss_arrive_wait', 10)}s to walk there")
+            return []
+        if not self.boss_steps or now < self.boss_next or self.castle is None or self.castle.get("found") is not True:
+            return []
+        wait, steps = self.boss_steps[0]
+        self.boss_steps = self.boss_steps[1:]
+        n = len(mv.get("boss", [])) - len(self.boss_steps)
+        if self.boss_steps:
+            self.boss_next = now + (0 if isinstance(steps, str) else sum(s[1] for s in steps)) + self.boss_steps[0][0]
+        self.last_walk = now
+        if isinstance(steps, str):  # key taps, e.g. "eeee"
+            self.note(f"Marines boss: your recording {n}: tapping {steps.upper()}")
+            return [("press", k, "boss recording") for k in steps]
+        self.note(f"Marines boss: your recording {n}/{len(mv.get('boss', []))} (" +
+                  " ".join(f"{k}{t:g}" for k, t in steps) + ")")
+        return [("walk", self.scaled(steps), f"boss recording {n}")]
+
+    def toward_units(self, obs):
+        """(key, seconds) to walk toward the team's name tags, or None if they are not seen / already close."""
+        names = [normalize(n) for n in self.cfg.get("unit_names", []) if n]
+        w, h = obs.size
+        pts = []
+        for text, rect in obs.lines:
+            norm = normalize(text)
+            if len(norm) >= 5 and any(phrase_score(n, norm) >= 0.85 or phrase_score(norm, n) >= 0.9 for n in names):
+                pts.append(center(rect))
+        if not pts:
+            return None
+        cx = sum(p[0] for p in pts) / len(pts)
+        cy = sum(p[1] for p in pts) / len(pts)
+        dx, dy = (cx - 0.5 * w) / w, (cy - 0.58 * h) / h   # your character is about here on screen
+        if abs(dx) < 0.13 and abs(dy) < 0.15:
+            return None  # the units are right here: the chests should be within a few small steps
+        if abs(dx) >= abs(dy) * 1.2:
+            if dx > 0:
+                return None  # the chests were always to the LEFT of the units: never walk right after them
+            return ("a", round(min(1.5, max(0.3, 2.5 * abs(dx))), 2))
+        return ("w" if dy < 0 else "s", round(min(1.0, max(0.3, 3.0 * abs(dy))), 2))
+
+    # first chest: it is wherever the boss fell; short steps left, then right past the start, then wider, up/down
+    SEARCH = [("a", 0.6), ("a", 0.6), ("a", 0.6), ("d", 1.8), ("d", 0.6), ("d", 0.6), ("w", 0.5), ("s", 1.0),
+              ("a", 1.8), ("a", 0.6), ("a", 0.6), ("d", 3.6), ("s", 0.5), ("w", 1.5)]
+    # second chest: right next to the first one: small shuffles around that spot, pressing E at each
+    LOCAL = [("a", 0.6), ("a", 0.6), ("a", 0.6), ("a", 0.6), ("a", 0.6), ("a", 0.6), ("w", 0.4), ("s", 0.8),
+             ("a", 0.8), ("d", 3.6), ("w", 0.4), ("s", 0.8)]
+
+    # -- anything else (loading screens, the lobby, menus) --
+    def on_other(self, obs):
+        return []

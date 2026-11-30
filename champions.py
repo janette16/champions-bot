@@ -1,0 +1,1681 @@
+"""Anime Champions raid bot: runs the Marines raid over and over by reading the screen.
+
+You start a raid yourself; press F7 and the bot takes over: it walks each stage's four areas (waiting for the
+enemies to be gone, read from the top bar), picks the best card, clicks Next Stage, fights the boss, opens the
+chest with E, clicks through the item screens and clicks Retry. Then the same again, until you press F7.
+
+Usage:
+    python champions.py            # run (F7 turns it on/off, 'help' lists the commands)
+    python champions.py --look     # look at the Roblox window once and say what it sees (for checking)
+
+Everything it decides is in logic.py; the numbers (walking times, cards, waits) are in config.json.
+"""
+import argparse
+import collections
+import ctypes
+import json
+import msvcrt
+import base64
+import os
+import queue
+import random
+import re
+import subprocess
+import sys
+import threading
+import time
+from ctypes import wintypes
+from pathlib import Path
+
+if __name__ == "__main__" and not os.environ.get("CHAMPIONS_NO_UPDATE"):
+    # on start: look for a newer version of the bot's files (see updater.py); if installed, run the new one
+    try:
+        import updater
+        if updater.check(print):
+            sys.exit(subprocess.call([sys.executable, "-W", "ignore", "-u", str(Path(__file__).resolve())] + sys.argv[1:],
+                                     env=dict(os.environ, CHAMPIONS_NO_UPDATE="1")))
+    except SystemExit:
+        raise
+    except Exception as exc:  # never stop the bot from starting because of the updater
+        print(f"Update check skipped ({type(exc).__name__}).")
+
+import cv2
+import mss
+import numpy as np
+
+import logic
+
+try:
+    ctypes.windll.shcore.SetProcessDpiAwareness(2)  # real pixels for window coordinates
+except (AttributeError, OSError):
+    ctypes.windll.user32.SetProcessDPIAware()
+
+ROOT = Path(__file__).resolve().parent
+CONFIG_FILE = ROOT / "config.json"
+LOG_FILE = ROOT / "champions.log"
+STATS_FILE = ROOT / "stats.json"
+DEBUG_DIR = ROOT / "debug"
+user32 = ctypes.windll.user32
+kernel32 = ctypes.windll.kernel32
+ROBLOX_PROCESS = "RobloxPlayerBeta.exe"
+VK_F7 = 0x76
+VK_F6 = 0x75
+
+# --- Win32 plumbing ---------------------------------------------------------------------------------------------
+
+
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class MOUSEINPUT(ctypes.Structure):
+    _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
+                ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class _INPUTUNION(ctypes.Union):
+    _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT)]
+
+
+class INPUT(ctypes.Structure):
+    _fields_ = [("type", wintypes.DWORD), ("u", _INPUTUNION)]
+
+
+WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+user32.EnumWindows.argtypes = [WNDENUMPROC, wintypes.LPARAM]
+user32.IsWindowVisible.argtypes = [wintypes.HWND]
+user32.IsIconic.argtypes = [wintypes.HWND]
+user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+user32.WindowFromPoint.argtypes = [wintypes.POINT]
+user32.WindowFromPoint.restype = wintypes.HWND
+user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+user32.GetAncestor.restype = wintypes.HWND
+user32.GetForegroundWindow.restype = wintypes.HWND
+user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+user32.BringWindowToTop.argtypes = [wintypes.HWND]
+user32.SwitchToThisWindow.argtypes = [wintypes.HWND, wintypes.BOOL]
+user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+user32.GetAsyncKeyState.restype = ctypes.c_short
+user32.VkKeyScanW.argtypes = [wintypes.WCHAR]
+user32.VkKeyScanW.restype = ctypes.c_short
+user32.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
+user32.MapVirtualKeyW.restype = wintypes.UINT
+user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
+kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+kernel32.OpenProcess.restype = wintypes.HANDLE
+kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                ctypes.POINTER(wintypes.DWORD)]
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+kernel32.GetStdHandle.argtypes = [wintypes.DWORD]
+kernel32.GetStdHandle.restype = wintypes.HANDLE
+kernel32.GetConsoleMode.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+kernel32.SetConsoleMode.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+kernel32.SetConsoleTitleW.argtypes = [wintypes.LPCWSTR]
+
+INPUT_MOUSE, INPUT_KEYBOARD = 0, 1
+MOUSEEVENTF_MOVE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_VIRTUALDESK = 0x0001, 0x8000, 0x4000
+MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP = 0x0002, 0x0004
+KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE = 0x0002, 0x0008
+SW_RESTORE = 9
+
+
+def _process_name(hwnd):
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    handle = kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ""
+    try:
+        buf, size = ctypes.create_unicode_buffer(512), wintypes.DWORD(512)
+        ok = kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size))
+        return buf.value.rsplit("\\", 1)[-1] if ok else ""
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def find_roblox_windows():
+    """All visible Roblox player windows."""
+    found = []
+
+    def on_window(hwnd, _):
+        if user32.IsWindowVisible(hwnd):
+            title = ctypes.create_unicode_buffer(256)
+            user32.GetWindowTextW(hwnd, title, 256)
+            if title.value and _process_name(hwnd).lower() == ROBLOX_PROCESS.lower():
+                found.append(hwnd)
+        return True
+
+    user32.EnumWindows(WNDENUMPROC(on_window), 0)
+    return found
+
+
+def find_roblox_window():
+    found = find_roblox_windows()
+    return found[0] if found else None
+
+
+def foreground_roblox():
+    """The Roblox window that is in front right now, or None (if something else is)."""
+    fg = user32.GetForegroundWindow()
+    return fg if fg and fg in find_roblox_windows() else None
+
+
+def client_rect(hwnd):
+    """Screen rectangle of the window's client area (no title bar), as an mss monitor dict."""
+    rect = wintypes.RECT()
+    if user32.IsIconic(hwnd) or not user32.GetClientRect(hwnd, ctypes.byref(rect)):
+        return None
+    origin = wintypes.POINT(0, 0)
+    user32.ClientToScreen(hwnd, ctypes.byref(origin))
+    width, height = rect.right - rect.left, rect.bottom - rect.top
+    if width <= 0 or height <= 0:
+        return None
+    return {"left": origin.x, "top": origin.y, "width": width, "height": height}
+
+
+def is_uncovered(hwnd, rect):
+    """True if `rect` on screen actually shows this window (a screenshot only sees what's on top)."""
+    for fx in (0.05, 0.5, 0.95):
+        for fy in (0.05, 0.5, 0.95):
+            point = wintypes.POINT(rect["left"] + int(fx * rect["width"]), rect["top"] + int(fy * rect["height"]))
+            if user32.GetAncestor(user32.WindowFromPoint(point), 2) != hwnd:  # GA_ROOT
+                return False
+    return True
+
+
+# --- stopping (F7) -----------------------------------------------------------------------------------------------
+
+class Stopped(BaseException):
+    """F7 was pressed while ON: stop what's being done right away. (A BaseException so nothing swallows it.)"""
+
+
+STOP = threading.Event()
+F7_PRESSED = threading.Event()
+ENABLED = False
+FARMING = False                      # F6: the gem-farm sway (left, wait, right), a separate mode from the raid bot
+FARM_PRESSED = threading.Event()
+DEBUG = [False]
+GUI_LOG = queue.Queue(maxsize=1000)   # log lines for the optional window (gui.py)
+SHARED = {}                          # what the window shows: brain, cfg, stats, last HUD read, ready
+
+
+def check_stop():
+    if STOP.is_set():
+        raise Stopped()
+
+
+def pause(seconds):
+    """time.sleep that F7 cuts short."""
+    end = time.monotonic() + seconds
+    while True:
+        check_stop()
+        left = end - time.monotonic()
+        if left <= 0:
+            return
+        time.sleep(min(0.02, left))
+
+
+def watch_f7():
+    was_down = was_down6 = False
+    while True:
+        down = bool(user32.GetAsyncKeyState(VK_F7) & 0x8000)
+        if down and not was_down:
+            if ENABLED or FARMING:
+                STOP.set()
+            F7_PRESSED.set()
+        was_down = down
+        down6 = bool(user32.GetAsyncKeyState(VK_F6) & 0x8000)
+        if down6 and not was_down6:
+            if ENABLED or FARMING:
+                STOP.set()
+            FARM_PRESSED.set()
+        was_down6 = down6
+        time.sleep(0.015)
+
+
+# --- input -------------------------------------------------------------------------------------------------------
+
+NAMED_KEYS = {"space": 0x20, "enter": 0x0D, "esc": 0x1B}
+
+
+def scan_code(key):
+    key = key.lower()
+    if key in NAMED_KEYS:
+        vk = NAMED_KEYS[key]
+    elif len(key) == 1 and (vk := user32.VkKeyScanW(key) & 0xFF) != 0xFF:
+        pass
+    else:
+        raise ValueError(f"Unknown key {key!r}")
+    return user32.MapVirtualKeyW(vk, 0)  # MAPVK_VK_TO_VSC
+
+
+def _send(*inputs):
+    user32.SendInput(len(inputs), (INPUT * len(inputs))(*inputs), ctypes.sizeof(INPUT))
+
+
+def _key_input(scan, flags):
+    return INPUT(INPUT_KEYBOARD, _INPUTUNION(ki=KEYBDINPUT(0, scan, KEYEVENTF_SCANCODE | flags, 0, 0)))
+
+
+def hold_key(key, seconds):
+    """Hold a key down for `seconds` (Roblox reads scan codes). F7 releases it at once."""
+    scan = scan_code(key)
+    _send(_key_input(scan, 0))
+    try:
+        pause(seconds)
+    finally:
+        _send(_key_input(scan, KEYEVENTF_KEYUP))
+
+
+def hold_key_timed(key, seconds):
+    """Like hold_key, but returns how long the key was really down (key-down to key-up), in seconds."""
+    scan = scan_code(key)
+    _send(_key_input(scan, 0))
+    t0 = time.perf_counter()
+    try:
+        pause(seconds)
+    finally:
+        _send(_key_input(scan, KEYEVENTF_KEYUP))
+    return time.perf_counter() - t0
+
+
+def prep_corner(cv):
+    """Curse City, start of a stage: the spawn is random. Hold S into the back wall (jumping now and then, swaying
+    left/right so props don't hold the party), then D together with S (stays pinned to the wall) into the corner, then S to sit flat in it."""
+    jump_every = float(cv.get("jump_every", 0.8))
+    sway_every = float(cv.get("sway_every", 0.4))
+
+    def phase(main, seconds, sway, also=None):
+        scans = {k: scan_code(k) for k in ("w", "a", "s", "d", "space")}
+        down = set()
+
+        def press(k):
+            if k not in down:
+                down.add(k)
+                _send(_key_input(scans[k], 0))
+
+        def release(k):
+            if k in down:
+                down.discard(k)
+                _send(_key_input(scans[k], KEYEVENTF_KEYUP))
+
+        press(main)
+        if also:
+            press(also)
+        t0 = time.perf_counter()
+        next_jump, next_sway, side = jump_every, sway_every, "d"
+        try:
+            if sway:
+                press(side)
+            while True:
+                t = time.perf_counter() - t0
+                if t >= seconds:
+                    break
+                if t >= next_jump:
+                    next_jump += jump_every
+                    press("space")
+                    pause(0.06)
+                    release("space")
+                if sway and t >= next_sway:
+                    next_sway += sway_every
+                    release(side)
+                    side = "a" if side == "d" else "d"
+                    press(side)
+                pause(0.05)
+        finally:
+            for k in list(down):
+                release(k)
+
+    if cv.get("mode") == "boss":   # boss stage: only the S hold with sway (the rest is a normal recorded walk)
+        phase("s", float(cv.get("s", 7.5)), True)
+        return
+    phase("s", float(cv.get("back_s", 4.0)), True)
+    phase("d", float(cv.get("side_d", 2.0)), False, also="s")   # along the back wall (it catches on the shutter)
+    phase("w", float(cv.get("up_w", 0.3)), False)               # a slight step away from the wall, past the shutter
+    phase("d", float(cv.get("side_d2", 3.0)), False)            # on into the corner
+    phase("s", float(cv.get("flat_s", 1.2)), False)             # back flat against the wall/corner
+
+
+def tap_key(key):
+    check_stop()
+    hold_key(key, 0.08)
+
+
+def _mouse(dx, dy, flags):
+    _send(INPUT(INPUT_MOUSE, _INPUTUNION(mi=MOUSEINPUT(dx, dy, 0, flags, 0, 0))))
+
+
+def _mouse_to(x, y):
+    """Move the mouse with a real input event (SetCursorPos doesn't reach Roblox)."""
+    left, top, width, height = (user32.GetSystemMetrics(i) for i in (76, 77, 78, 79))  # the whole virtual desktop
+    _mouse(round((x - left) * 65535 / (width - 1)), round((y - top) * 65535 / (height - 1)),
+           MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK)
+
+
+def click_at(x, y):
+    """Left-click a screen point, then put the mouse back. Roblox only takes a click once the mouse has been seen
+    over the button: come in from just outside, rest on it, wiggle, click."""
+    check_stop()
+    saved = wintypes.POINT()
+    user32.GetCursorPos(ctypes.byref(saved))
+    try:
+        _mouse_to(x - 30, y + 20)
+        pause(0.15)
+        _mouse_to(x, y)
+        pause(0.3)
+        _mouse(2, 0, MOUSEEVENTF_MOVE)
+        pause(0.1)
+        _mouse(-2, 0, MOUSEEVENTF_MOVE)
+        pause(0.25)
+    except Stopped:
+        _mouse_to(saved.x, saved.y)
+        raise
+    _mouse(0, 0, MOUSEEVENTF_LEFTDOWN)
+    time.sleep(0.1)
+    _mouse(0, 0, MOUSEEVENTF_LEFTUP)
+    time.sleep(0.2)
+    _mouse_to(saved.x, saved.y)
+
+
+MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP = 0x0008, 0x0010
+
+
+def right_click_at(x, y):
+    """Right-click a screen point (Click to Move walks there), then put the mouse back. Same approach as click_at."""
+    check_stop()
+    saved = wintypes.POINT()
+    user32.GetCursorPos(ctypes.byref(saved))
+    try:
+        _mouse_to(x - 30, y + 20)
+        pause(0.15)
+        _mouse_to(x, y)
+        pause(0.3)
+        _mouse(2, 0, MOUSEEVENTF_MOVE)
+        pause(0.1)
+        _mouse(-2, 0, MOUSEEVENTF_MOVE)
+        pause(0.25)
+    except Stopped:
+        _mouse_to(saved.x, saved.y)
+        raise
+    _mouse(0, 0, MOUSEEVENTF_RIGHTDOWN)
+    time.sleep(0.1)
+    _mouse(0, 0, MOUSEEVENTF_RIGHTUP)
+    time.sleep(0.2)
+    _mouse_to(saved.x, saved.y)
+
+
+def find_castle_banners(img):
+    """Marines: the two dark-blue banners on the castle above the stairs. Returns the top of the arch between them
+    (window pixels), or None. Picks the biggest pair of tall blue blocks side by side at the same height."""
+    h, w = img.shape[:2]
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    mask = cv2.inRange(hsv, (108, 110, 80), (126, 230, 190))
+    mask[:int(0.10 * h)] = 0          # (the top bar's blue pills)
+    mask[int(0.75 * h):] = 0          # (the unit cards)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    n, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+    blocks = []
+    for i in range(1, n):
+        x, y, bw, bh, area = stats[i]
+        if 0.025 * h <= bh <= 0.35 * h and 1.3 <= bh / max(bw, 1) <= 4.0 and area >= 0.45 * bw * bh:
+            blocks.append((x, y, bw, bh))
+    best = None
+    for a in blocks:
+        for b in blocks:
+            if a[0] >= b[0]:
+                continue
+            size = (a[3] + b[3]) / 2
+            gap = (b[0] + b[2] / 2) - (a[0] + a[2] / 2)
+            if abs(a[3] - b[3]) > 0.3 * size or abs(a[1] - b[1]) > 0.3 * size or not 1.0 * size <= gap <= 3.5 * size:
+                continue
+            if best is None or size > best[0]:
+                best = (size, a, b)
+    if best is None:
+        return None
+    _, a, b = best
+    # x: halfway between them. y: a quarter down from their tops = the top of the arch between them (where you click)
+    top, height = (a[1] + b[1]) / 2, (a[3] + b[3]) / 2
+    return int((a[0] + a[2] / 2 + b[0] + b[2] / 2) / 2), int(top + 0.25 * height)
+
+
+# Marines boss: the big cannon by the fence (cut from your screenshot, grey). Found by its shape wherever it is.
+CANNON_PNG = (
+    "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"
+)
+CANNON_MID = (193, 72)  # the middle ball, in the picture above
+_CANNON = None
+
+
+def find_cannon_ball(img):
+    """Marines boss: the middle of the three round barrel ends on the cannon (window pixels), or None. Looks for
+    the cannon's shape at many sizes (near or far spawns); 'not sure' counts as not found."""
+    global _CANNON
+    if _CANNON is None:
+        _CANNON = cv2.imdecode(np.frombuffer(base64.b64decode("".join(CANNON_PNG)), np.uint8), cv2.IMREAD_GRAYSCALE)
+    h, w = img.shape[:2]
+    k = 1280 / w
+    g = cv2.cvtColor(cv2.resize(img, (1280, int(h * k))), cv2.COLOR_BGR2GRAY)[:int(0.75 * h * k)]
+    best = (0.0, None, None)
+    for s in np.geomspace(0.3, 2.5, 36):
+        t = cv2.resize(_CANNON, None, fx=s, fy=s)
+        if t.shape[0] >= g.shape[0] or t.shape[1] >= g.shape[1]:
+            continue
+        _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(g, t, cv2.TM_CCOEFF_NORMED))
+        if score > best[0]:
+            best = (score, loc, s)
+    score, loc, s = best
+    if loc is None or score < 0.54:    # (on your pictures: the cannon 0.58-0.94, no cannon at most 0.50)
+        return None
+    return int((loc[0] + CANNON_MID[0] * s) / k), int((loc[1] + CANNON_MID[1] * s) / k)
+
+
+def target_click(cfg, rect, finder, what):
+    """Right-click what `finder` sees (Click to Move walks there). It can be hidden for a moment (effects, the
+    countdown): look again for a few seconds. Never clicks blind: True if it clicked, False if not found."""
+    for attempt in range(8):
+        with mss.MSS() as s:
+            img = grab(s, rect)
+        point = finder(img)
+        if point is not None:
+            log(f"Marines: {what} found, right-clicking it {point}")
+            right_click_at(rect["left"] + point[0], rect["top"] + point[1])
+            return True
+        pause(0.6)
+    log(f"!! Marines: can't see the {what}: not clicking (will look again)")
+    return False
+
+
+def castle_click(cfg, rect):
+    """Marines stage start: right-click the top of the arch between the castle banners, wherever they are on screen
+    (Click to Move then walks the party up to the castle). The banners can be hidden for a moment (skill effects,
+    the countdown): look again for a few seconds. Never clicks blind: True if it clicked, False if not found."""
+    for attempt in range(8):
+        with mss.MSS() as s:
+            img = grab(s, rect)
+        point = find_castle_banners(img)
+        if point is not None:
+            log(f"Marines: castle banners found, right-clicking the arch between them {point}")
+            right_click_at(rect["left"] + point[0], rect["top"] + point[1])
+            return True
+        pause(0.6)
+    log("!! Marines: can't see the castle banners: not clicking (will look again)")
+    return False
+
+
+def focus(hwnd):
+    """Bring the Roblox window to the front (Windows only lets the foreground process do that: a synthetic Alt
+    tap lifts the lock). True once it is in front."""
+    check_stop()
+    if user32.GetForegroundWindow() == hwnd:
+        return True
+    if user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, SW_RESTORE)
+
+    def took():
+        for _ in range(15):
+            if user32.GetForegroundWindow() == hwnd:
+                return True
+            time.sleep(0.01)
+        return False
+
+    alt = 0x38  # the Alt key's scan code
+    for attempt in range(3):
+        if attempt < 2:
+            _send(_key_input(alt, 0), _key_input(alt, KEYEVENTF_KEYUP))
+            user32.SetForegroundWindow(hwnd)
+        else:
+            fg_thread = user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), None)
+            me = kernel32.GetCurrentThreadId()
+            attached = fg_thread and fg_thread != me and user32.AttachThreadInput(me, fg_thread, True)
+            user32.BringWindowToTop(hwnd)
+            user32.SetForegroundWindow(hwnd)
+            if attached:
+                user32.AttachThreadInput(me, fg_thread, False)
+            if not took():
+                user32.SwitchToThisWindow(hwnd, True)
+        if took():
+            return True
+    return False
+
+
+# --- reading the screen ------------------------------------------------------------------------------------------
+
+OCR_DET_MAX_SIDE = 960
+OCR_MAX_BOX_RATIO = 14
+_ocr = None
+
+
+def ocr_engine():
+    global _ocr
+    if _ocr is None:
+        from rapidocr_onnxruntime import RapidOCR
+        _ocr = RapidOCR(det_limit_type="max", intra_op_num_threads=2, inter_op_num_threads=1)
+    return _ocr
+
+
+def read_lines(img):
+    """OCR an image; returns the short text lines found as (text, (x0, y0, x1, y1)), in reading order."""
+    engine = ocr_engine()
+    scale = min(1.0, OCR_DET_MAX_SIDE / max(img.shape[:2]))
+    small = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else img
+    boxes, _ = engine(small, use_cls=False, use_rec=False)
+    crops, rects = [], []
+    for box in boxes or []:
+        pts = np.asarray(box, dtype=np.float32) / scale
+        x0, y0 = (int(v) for v in np.maximum(np.floor(pts.min(0)).astype(int) - 2, 0))
+        x1, y1 = (int(v) for v in np.ceil(pts.max(0)).astype(int) + 2)
+        crop = img[y0:y1, x0:x1]  # read from the full-size picture: sharper than the shrunken copy
+        if crop.size and crop.shape[1] / crop.shape[0] <= OCR_MAX_BOX_RATIO:
+            crops.append(crop)
+            rects.append((x0, y0, x1, y1))
+    if not crops:
+        return []
+    results, _ = engine.text_rec(crops)
+    return [(text, rect) for (text, conf, *_), rect in zip(results, rects) if conf >= 0.5]
+
+
+def read_hud(img):
+    """The top bar ("Raid - Stage 1" and the enemies / time / area pills): the top-centre band, enlarged (the
+    digits are small), read on its own."""
+    h, w = img.shape[:2]
+    x0, y0, x1, y1 = int(0.33 * w), int(0.02 * h), int(0.67 * w), int(0.16 * h)
+    band = cv2.resize(img[y0:y1, x0:x1], None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    lines = read_lines(band)
+    hud = logic.parse_hud(lines)
+    if hud["title"] and hud["enemies"] is None:
+        # the skull pill on its own, enlarged more (the number is tiny and the skull confuses the reader)
+        bh, bw = band.shape[:2]
+        pill = band[int(0.38 * bh):, : int(0.40 * bw)]
+        big = cv2.resize(pill, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+        hud["enemies"] = logic.enemies_from_lines(read_lines(big))
+    return hud, lines
+
+
+def find_green(img):
+    """The green "Next Stage" button, by its colour: centre (x, y) or None."""
+    h, w = img.shape[:2]
+    x0, y0, x1, y1 = int(0.36 * w), int(0.24 * h), int(0.64 * w), int(0.37 * h)
+    sub = img[y0:y1, x0:x1].astype(int)
+    b, g, r = sub[..., 0], sub[..., 1], sub[..., 2]
+    mask = (g > 200) & (r < 120) & (b < 120) & (g - r > 100)
+    if mask.sum() < 300:
+        return None
+    ys, xs = np.nonzero(mask)
+    return int(x0 + (xs.min() + xs.max()) / 2), int(y0 + (ys.min() + ys.max()) / 2)
+
+
+def find_yellow(img):
+    """The yellow "Retry" button, by its colour: centre (x, y) or None."""
+    h, w = img.shape[:2]
+    x0, y0, x1, y1 = int(0.45 * w), int(0.6 * h), int(0.8 * w), int(0.9 * h)
+    sub = img[y0:y1, x0:x1].astype(int)
+    b, g, r = sub[..., 0], sub[..., 1], sub[..., 2]
+    mask = (r > 230) & (g > 190) & (b < 90)
+    if mask.sum() < 800:
+        return None
+    ys, xs = np.nonzero(mask)
+    return int(x0 + (xs.min() + xs.max()) / 2), int(y0 + (ys.min() + ys.max()) / 2)
+
+
+def red_share(img):
+    """Share of the arena floor (middle of the picture) that is tinted strongly red: the game does this while
+    an area still has enemies. (About 0.5 then, under 0.01 otherwise.)"""
+    h, w = img.shape[:2]
+    sub = img[int(0.45 * h):int(0.78 * h), int(0.2 * w):int(0.8 * w)].astype(int)
+    b, g, r = sub[..., 0], sub[..., 1], sub[..., 2]
+    return float(((r > 200) & (g < 125) & (b < 110) & (r - g > 100)).mean())
+
+
+def grab(sct, rect):
+    check_stop()
+    return cv2.cvtColor(np.asarray(sct.grab(rect)), cv2.COLOR_BGRA2BGR)
+
+
+class FarmEye:
+    """Remembers the street at the farm's starting spot (a grid of small patches) and later measures how far the
+    picture has slid since, in pixels. Positive = the scene moved right = the character is LEFT of the start.
+    Each patch votes, the middle vote wins, so moving units and tall-building parallax can't fool it."""
+    COLS = ((0.15, 0.35), (0.35, 0.55), (0.55, 0.75), (0.75, 0.95))
+    ROWS = ((0.05, 0.30), (0.30, 0.55), (0.55, 0.80))  # (no left menu, no bottom bar)
+    SHRINK = 0.25  # matching is done on a quarter-size picture, it is plenty and fast
+
+    def __init__(self, gray):
+        self.width = gray.shape[1]
+        small = self.small(gray)
+        h, w = small.shape
+        self.patches = []
+        for x0, x1 in self.COLS:
+            for y0, y1 in self.ROWS:
+                px, py = int(w * x0), int(h * y0)
+                patch = small[py:int(h * y1), px:int(w * x1)].copy()
+                if patch.std() > 6:  # flat patches (empty road) match anything
+                    self.patches.append((px, patch))
+
+    def small(self, gray):
+        return cv2.resize(gray, None, fx=self.SHRINK, fy=self.SHRINK, interpolation=cv2.INTER_AREA)
+
+    def offset(self, gray):
+        """(dx in full-size pixels, how many patches agree on it). Under 3 agreeing = not trustworthy."""
+        small = self.small(gray)
+        votes = []
+        for px, patch in self.patches:
+            _, best, _, loc = cv2.minMaxLoc(cv2.matchTemplate(small, patch, cv2.TM_CCOEFF_NORMED))
+            if best >= 0.5:
+                votes.append((loc[0] - px) / self.SHRINK)
+        if not votes:
+            return 0.0, 0
+        mid = float(np.median(votes))
+        agree = [v for v in votes if abs(v - mid) <= 0.3 * abs(mid) + 24]
+        return (float(np.median(agree)) if agree else 0.0), len(agree)
+
+
+# --- the console -------------------------------------------------------------------------------------------------
+
+COLOR = False
+PROMPT = "Champions> "
+PROMPT_ON = False
+typed = ""
+SCREEN_LOCK = threading.RLock()
+COMMANDS = collections.deque()
+
+
+def paint(text, code):
+    return f"\x1b[{code}m{text}\x1b[0m" if COLOR else text
+
+
+def _clear_prompt_line():
+    sys.stdout.write("\r\x1b[2K" if COLOR else "\r" + " " * (len(PROMPT) + len(typed) + 1) + "\r")
+
+
+def _draw_prompt():
+    sys.stdout.write(paint(PROMPT, "1;96") + typed)
+
+
+def say(*lines):
+    with SCREEN_LOCK:
+        if PROMPT_ON:
+            _clear_prompt_line()
+        for line in lines:
+            sys.stdout.write(line + "\n")
+        if PROMPT_ON:
+            _draw_prompt()
+        sys.stdout.flush()
+
+
+def style(msg):
+    if msg.startswith("!!"):
+        return paint(msg, "91")
+    if "Raid #" in msg and "done" in msg:
+        return paint(msg, "1;92")
+    if msg.startswith(("Card picked", "Cards:")):
+        return paint(msg, "96")
+    if msg.startswith("Bot is ON"):
+        return paint(msg, "1;92")
+    if msg.startswith("Bot is OFF"):
+        return paint(msg, "1;91")
+    return msg
+
+
+def log(msg):
+    now = time.time()
+    stamp = f"[{time.strftime('%H:%M:%S', time.localtime(now))}]"
+    say(paint(stamp, "90") + " " + style(msg))
+    try:
+        GUI_LOG.put_nowait((stamp, msg))
+    except queue.Full:
+        pass
+    try:
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))}] {msg}\n")
+    except OSError:
+        pass
+
+
+def _read_command():
+    global typed
+    while msvcrt.kbhit():
+        ch = msvcrt.getwch()
+        if ch in ("\x00", "\xe0"):  # function/arrow keys (F7 too) come as two codes: ignore
+            msvcrt.getwch()
+            continue
+        if ch in ("\r", "\n"):
+            if not typed.strip():
+                continue
+            line, typed = typed.strip(), ""
+            sys.stdout.write("\n")
+            sys.stdout.flush()
+            return line
+        if ch == "\x08":
+            if typed:
+                typed = typed[:-1]
+                sys.stdout.write("\b \b")
+        elif ch == "\x1b":
+            typed = ""
+            _clear_prompt_line()
+            _draw_prompt()
+        elif ch.isprintable():
+            typed += ch
+            sys.stdout.write(ch)
+        sys.stdout.flush()
+    return None
+
+
+def typing_thread():
+    """Reads what you type on its own, so it shows at once even while the main loop is busy."""
+    while True:
+        try:
+            if PROMPT_ON:
+                with SCREEN_LOCK:
+                    line = _read_command()
+                if line is not None:
+                    COMMANDS.append(line)
+        except Exception:
+            pass
+        time.sleep(0.02)
+
+
+def set_title():
+    state = "FARM" if FARMING else "ON" if ENABLED else "OFF"
+    kernel32.SetConsoleTitleW(f"Anime Champions raid bot - {state}   (F7 raid, F6 farm sway)")
+
+
+def prepare_console():
+    """Clicking inside a console starts a text selection that freezes the program: turn that off, add colours."""
+    global COLOR, PROMPT_ON
+    handle = kernel32.GetStdHandle(-10 & 0xFFFFFFFF)
+    mode = wintypes.DWORD()
+    if handle and kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+        kernel32.SetConsoleMode(handle, (mode.value & ~0x0040 & ~0x0010) | 0x0080)
+        out = kernel32.GetStdHandle(-11 & 0xFFFFFFFF)
+        out_mode = wintypes.DWORD()
+        if out and kernel32.GetConsoleMode(out, ctypes.byref(out_mode)):
+            COLOR = bool(kernel32.SetConsoleMode(out, out_mode.value | 0x0004))
+        PROMPT_ON = sys.stdin.isatty() and sys.stdout.isatty()
+    set_title()
+
+
+HELP = [
+    ("on / off", "turn the bot on or off (F7 does the same from any window; it also stops whatever it is doing)"),
+    ("F6 / farm", "gem-farm sway (not the raid): hold A 1s, wait 3s, hold D the exact same time, wait 3s, repeat. F6 starts/stops it; "
+                  "F6 and F7 never run together. farm hold 1.2 / farm wait 4 change the times"),
+    ("status", "what it is doing and how many raids it has finished"),
+    ("look", "what the bot sees in the Roblox window right now (for checking the screen reading)"),
+    ("shot", "save a picture and what was read from it, into the debug folder (send me these if something is off)"),
+    ("speed 1.1", "walk 10% longer everywhere (slower character); speed 0.9 = shorter; speed 1 = as recorded"),
+    ("cards", "the card priority list and every card seen so far (with its number)"),
+    ("prio 1 2 3 4", "set the card priority by those numbers, best first (e.g. prio 1 2 3 4 5); cards you leave out = random; prio reset = back to the default"),
+    ("debug on / off", "print what is read every look"),
+    ("help", "this list"),
+]
+
+
+FONT = {
+    "X": ["#...#", ".#.#.", "..#..", ".#.#.", "#...#"],
+    "I": ["#####", "..#..", "..#..", "..#..", "#####"],
+    "N": ["#...#", "##..#", "#.#.#", "#..##", "#...#"],
+    "R": ["####.", "#...#", "####.", "#..#.", "#...#"],
+    "O": [".###.", "#...#", "#...#", "#...#", ".###."],
+    "S": [".####", "#....", ".###.", "....#", "####."],
+    "A": [".###.", "#...#", "#####", "#...#", "#...#"],
+}
+
+
+def banner(text="XINROSA"):
+    rows = ["  ".join(FONT[ch][r] for ch in text).replace("#", "\u2588").replace(".", " ") for r in range(5)]
+    return ["", paint("   M A D E   B Y", "1;95")] + [paint("   " + row, "1;95") for row in rows]
+
+
+KNOWN_CARDS = [  # (name, words the card screen shows, what it does): numbers in "prio" refer to this list
+    ("Elemental Fury (super effective x4)", ["elemental fury", "super effective"],
+     "Super effective (elemental advantage) hits deal 4x damage instead of 2x."),
+    ("Killer Instinct (crit x6)", ["killer instinct", "critical hits"],
+     "Critical hits deal 6x damage instead of 3x."),
+    ("Giant Slayer (+50% boss damage)", ["giant slayer", "damage to bosses"],
+     "Deal 50% more boss damage."),
+    ("Mend (healing doubled)", ["mend", "healing on your", "is doubled"],
+     "Healing on champions is doubled."),
+    ("Second Wind (revive)", ["second wind"],
+     "Fully healed and revived at the start of the stage."),
+    ("Antidote", ["antidote"], "Champions are immune to burn, poison and bleed."),
+    ("Steady Footing", ["steady footing"], "Cannot be knocked back or stunned."),
+    ("Shackles", ["shackles"], "Enemies move at a slower speed."),
+    ("Showdown", ["showdown"], "Champions are energized for the entire boss fight."),
+    ("Grievous Wounds", ["grievous wound"], "Enemies cannot heal."),
+    ("Overload", ["overload"], "Deal 50% more damage."),
+    ("Overdose", ["overdose"], "(effect not known yet)"),
+    ("Double Dose", ["double dose"], "(effect not known yet)"),
+    ("No Respite", ["no respite"], "Debuffs on enemies never expire (except stun)."),
+    ("Quickcast", ["quickcast", "quick cast"], "50% faster ultimate."),
+    ("Behind the Shield", ["behind the shield"], "More damage while shielded (about +50%, not confirmed)."),
+]
+
+CARDS_SEEN_FILE = ROOT / "cards_seen.txt"   # every card the bot has seen, with its text (send it to XinRosa)
+CARD_TEXTS_FILE = ROOT / "card_texts.json"  # the same, for the Cards window (shows the game's real description)
+
+
+def record_cards(texts):
+    """Every card pick: note each card's name and description as the game shows it (no extra waiting: it uses
+    what was already read to pick). One entry per card, kept up to date in cards_seen.txt; cards that aren't on
+    the bot's list are marked NEW. The Cards window shows these real descriptions."""
+    try:
+        saved = json.loads(CARD_TEXTS_FILE.read_text(encoding="utf-8")) if CARD_TEXTS_FILE.exists() else {}
+    except (OSError, ValueError):
+        saved = {}
+    custom = []
+    try:
+        custom = [n for n in load_user_config().get("custom_cards", []) if isinstance(n, str)]
+    except Exception:
+        pass
+    entries = [(name, words, desc) for name, words, desc in KNOWN_CARDS] + [(n, [n.lower()], "") for n in custom]
+    changed = False
+    for text in texts:
+        clean = " ".join(text.split())
+        norm = logic.normalize(clean)
+        if len(norm) < 6:
+            continue
+        name = next((n for n, words, _ in entries
+                     if any(logic.phrase_score(logic.normalize(w), norm) >= (0.9 if len(w) <= 5 else 0.82)
+                            for w in words)), None)
+        if name is None:  # not on the list: use the first words (the card's name) as its key
+            name = "NEW: " + " ".join(clean.split()[:3])
+            if any(k.startswith("NEW: ") and logic.normalize(k[5:]) == logic.normalize(name[5:]) for k in saved):
+                continue
+        old = saved.get(name)
+        if old is not None and len(clean) <= len(old):
+            continue           # already have it (keep the fullest read)
+        saved[name] = clean
+        changed = True
+        if old is None:
+            log(("New card seen" if name.startswith("NEW: ") else "Card text saved") + f" to cards_seen.txt: {clean[:90]}")
+    if not changed:
+        return
+    try:
+        CARD_TEXTS_FILE.write_text(json.dumps(saved, indent=1, ensure_ascii=False), encoding="utf-8")
+        lines = ["Cards the bot has seen (name, then the text the game shows). NEW = not on the bot's list yet.",
+                 f"Updated {time.strftime('%Y-%m-%d %H:%M')}", ""]
+        for name in sorted(saved, key=lambda n: (not n.startswith("NEW: "), n.lower())):
+            lines.append(f"{name}\n    {saved[name]}\n")
+        CARDS_SEEN_FILE.write_text("\n".join(lines), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def card_list_lines(cfg):
+    order = [c["name"] for c in cfg["cards"]]
+    lines = ["  Card priority right now (first match wins; none of them: a random card):"]
+    lines += [f"    {i + 1}. {n}" for i, n in enumerate(order)] or ["    (empty: always random)"]
+    lines.append("")
+    lines.append("  All cards seen so far, with what they do (numbers are for the prio command):")
+    for i, (name, _, what) in enumerate(KNOWN_CARDS):
+        pos = order.index(name) + 1 if name in order else None
+        lines.append(f"    [{i + 1}] {name}" + (f"   <- priority #{pos}" if pos else ""))
+        lines.append(f"         {what}")
+    lines.append("")
+    lines.append("  Change it: prio 1 2 3 4   (numbers in [ ], best first)   |   prio reset   |   a card not in the list yet: "
+                 "tell the developer its name")
+    return lines
+
+
+def set_card_priority(cfg, tokens):
+    """tokens: numbers from the [ ] list or part of a card name. Returns (ok, message)."""
+    chosen = []
+    for tok in tokens:
+        tok = tok.strip(",").lower()
+        if not tok:
+            continue
+        if tok.isdigit():
+            idx = int(tok) - 1
+            if not 0 <= idx < len(KNOWN_CARDS):
+                return False, f"There is no card [{tok}]. Type cards to see the numbers."
+        else:
+            hits = [i for i, (n, _, _) in enumerate(KNOWN_CARDS) if tok in n.lower()]
+            if len(hits) != 1:
+                return False, f"'{tok}' doesn't match exactly one card. Use the numbers from cards."
+            idx = hits[0]
+        if idx not in chosen:
+            chosen.append(idx)
+    if not chosen:
+        return False, "Usage: prio 1 2 3 4   (numbers from the cards list, best first)"
+    new = [{"name": KNOWN_CARDS[i][0], "words": list(KNOWN_CARDS[i][1])} for i in chosen]
+    cfg["cards"] = new  # (the brain reads cfg["cards"] every time)
+    save_user_config({"cards": new})
+    return True, "Card priority is now: " + " > ".join(KNOWN_CARDS[i][0].split(" (")[0] for i in chosen) + " > random"
+
+
+def help_lines():
+    width = max(len(k) for k, _ in HELP)
+    return banner() + ["", paint("  Anime Champions raid bot", "1;96"),
+            "  Start a raid yourself, then press F7 (or type on). While it is ON it uses your keyboard and mouse, so",
+            "  leave the PC alone; F7 stops it at once.", ""] + [f"  {paint(k.ljust(width), '1')}   {v}" for k, v in HELP] + [""]
+
+
+# --- config and stats --------------------------------------------------------------------------------------------
+
+def load_user_config():
+    try:
+        return json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def save_user_config(changes):
+    user = load_user_config() or {}
+    user.update(changes)
+    CONFIG_FILE.write_text(json.dumps(user, indent=2) + "\n", encoding="utf-8")
+
+
+def load_stats():
+    try:
+        return json.loads(STATS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"raids": 0}
+
+
+# --- doing what the brain says -----------------------------------------------------------------------------------
+
+class Runner:
+    def __init__(self):
+        self.hwnd = None
+        self.told_missing = 0.0
+        self.last_look = None
+
+    def window(self):
+        if self.hwnd is None or not user32.IsWindowVisible(self.hwnd):
+            self.hwnd = find_roblox_window()
+        return self.hwnd
+
+    def execute(self, actions, rect):
+        for action in actions:
+            check_stop()
+            if not focus(self.hwnd):
+                log("!! Couldn't bring the Roblox window to the front: skipping that action")
+                return
+            kind = action[0]
+            if kind == "click":
+                x, y = action[1]
+                click_at(rect["left"] + x, rect["top"] + y)
+            elif kind == "walk":
+                for key, seconds in action[1]:
+                    hold_key(key, seconds)
+                    pause(0.05)
+            elif kind == "press":
+                tap_key(action[1])
+            elif kind == "prep":
+                prep_corner(action[1])
+                pause(0.2)
+            elif kind == "castle":
+                action[1]["found"] = castle_click(action[1], rect)
+            elif kind == "cannon":
+                action[1]["found"] = target_click(action[1], rect, find_cannon_ball, "boss cannon (middle ball)")
+
+
+def describe(obs):
+    hud = obs.hud
+    title = hud["title"]
+    shown = "none" if not title else "Boss" if title[0] == "boss" else f"Stage {title[1]}"
+    return f"bar: {shown}, enemies {hud['enemies']}, area {hud['area']}, time {hud['timer']}"
+
+
+def save_shot(img, obs, lines, hud_lines):
+    DEBUG_DIR.mkdir(exist_ok=True)
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    cv2.imwrite(str(DEBUG_DIR / f"shot_{stamp}.png"), img)
+    with open(DEBUG_DIR / f"shot_{stamp}.txt", "w", encoding="utf-8") as f:
+        f.write(describe(obs) + "\n\n-- top bar lines --\n")
+        for text, rect in hud_lines:
+            f.write(f"{rect}  {text}\n")
+        f.write("\n-- all lines --\n")
+        for text, rect in lines:
+            f.write(f"{rect}  {text}\n")
+    return f"debug/shot_{stamp}.png"
+
+
+def look(sct, runner, brain, cfg, shot=False):
+    """One look at the window: reading only, no clicks. Returns the Observation (or None)."""
+    hwnd = runner.window()
+    if hwnd is None:
+        return None, None, None, None
+    rect = client_rect(hwnd)
+    if rect is None:
+        return None, None, None, None
+    if not is_uncovered(hwnd, rect) and not focus(hwnd):
+        return None, None, None, None
+    time.sleep(0.02)
+    img = grab(sct, rect)
+    lines = read_lines(img)
+    hud, hud_lines = read_hud(img)
+    h, w = img.shape[:2]
+    obs = logic.Observation(lines, hud, (w, h), time.monotonic(),
+                            green=lambda: find_green(img), yellow=lambda: find_yellow(img),
+                            red=lambda: red_share(img))
+    return obs, rect, img, (lines, hud_lines)
+
+
+def look_command(sct, runner, brain, cfg):
+    obs, rect, img, both = look(sct, runner, brain, cfg)
+    if obs is None:
+        say("  I can't see a Roblox window (open it, don't minimize it).")
+        return
+    lines, hud_lines = both
+    say(f"  Window {obs.size[0]}x{obs.size[1]}.  {describe(obs)}")
+    checks = [("Choose a card", "cards"), ("Next Stage", "next stage"), ("Click to continue", "click to continue"),
+              ("Raid Completed / Retry", "retry"), ("VICTORY", "victory"), ("Stage Completed", "stage completed")]
+    found = [name for name, phrase in checks if logic.has_phrase(obs.lines, phrase, 0.8)]
+    say("  Screens it recognizes right now: " + (", ".join(found) if found else "none of the raid screens"))
+    cards = logic.find_cards(obs.lines, obs.size) if logic.has_phrase(obs.lines, "choose a card", 0.75) else []
+    for c in cards:
+        rank = logic.card_rank(c, runner.cfg["cards"])
+        say(f"    card: {c['text'][:70]!r}   -> " + (f"#{rank + 1} on your list" if rank is not None else "not on your list"))
+    say(f"  ({len(lines)} text lines read; 'shot' saves them to the debug folder)")
+
+
+# --- the main loop -----------------------------------------------------------------------------------------------
+
+def main():
+    global ENABLED, PROMPT_ON
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--look", action="store_true", help="look at the Roblox window once and say what is seen")
+    args = parser.parse_args()
+
+    prepare_console()
+    cfg = logic.merged_config(load_user_config())
+    if load_user_config() is None:
+        CONFIG_FILE.write_text('{\n  "walk_scale": 1.0\n}\n', encoding="utf-8")  # only YOUR settings; the rest is built in
+    brain = logic.Brain(cfg)
+    runner = Runner()
+    runner.cfg = cfg
+    stats = load_stats()
+    SHARED.update(brain=brain, cfg=cfg, stats=stats)
+
+    if args.look:
+        PROMPT_ON = False
+        print("Loading OCR...")
+        ocr_engine()
+        with mss.MSS() as sct:
+            look_command(sct, runner, brain, cfg)
+        return
+
+    say(*help_lines())
+    log("Loading OCR (the first start takes a moment)...")
+    ocr_engine()
+    log("Bot is OFF. Start a raid, then press F7 (or type on).")
+    SHARED["ready"] = True
+    set_title()
+    threading.Thread(target=watch_f7, daemon=True, name="F7").start()
+    threading.Thread(target=typing_thread, daemon=True, name="typing").start()
+
+    def switch(on):
+        global ENABLED
+        ENABLED = on
+        STOP.clear()
+        if on:
+            brain.reset_run()
+            brain.run_started = None
+            brain.known_at = None
+            mine = foreground_roblox()
+            if mine:
+                runner.hwnd = mine  # the Roblox window you were in when you pressed F7
+                log("Bot is ON, working in the Roblox window you were in. It takes over the keyboard and mouse: "
+                    "leave the PC alone. F7 turns it off.")
+            else:
+                runner.hwnd = None
+                count = len(find_roblox_windows())
+                log("Bot is ON. It takes over the keyboard and mouse: leave the PC alone. F7 turns it off.")
+                if count > 1:
+                    log(f"!! {count} Roblox windows are open and none was in front: using the first one it found. "
+                        "Click the raid window and press F7 instead, so it knows which one.")
+        else:
+            log("Bot is OFF.")
+        set_title()
+
+    farm = {"net": 0.0, "rounds": 0, "told": 0.0, "eye": None, "pxps": 0.0, "bad": 0, "off_px": 0.0}
+
+    def farm_look(hwnd):
+        """The Roblox window as a grey picture (None if it can't be captured)."""
+        rect = client_rect(hwnd)
+        if rect is None:
+            return None
+        with mss.MSS() as s3:
+            return cv2.cvtColor(grab(s3, rect), cv2.COLOR_BGR2GRAY)
+
+    def farm_setup(hwnd):
+        """Remember the starting spot and measure how many pixels the picture slides per second of holding A.
+        A short hop first (a zoomed-in camera slides far in half a second), a shorter one if that can't be read."""
+        farm["eye"] = None
+        home = farm_look(hwnd)
+        if home is None:
+            return
+        eye = FarmEye(home)
+        width, seen = eye.width, []
+        for secs in (0.25, 0.15):
+            real = hold_key_timed("a", secs)
+            pause(0.9)
+            moved = farm_look(hwnd)
+            dx, score = eye.offset(moved) if moved is not None else (0.0, 0.0)
+            back = hold_key_timed("d", real)
+            pause(0.9)
+            seen.append(f"{real:.2f}s hop: moved {dx:+.0f}px, {score} patches agree")
+            if score >= 3 and 0.01 * width < dx < 1.5 * width:
+                farm["eye"], farm["pxps"], farm["bad"] = eye, dx / real, 0
+                log(f"Farm: remembered the starting spot (picture slides ~{dx / real:.0f} px per second of A). "
+                    f"It will fix drift after every round.")
+                return
+            farm["net"] += real - back
+        log("!! Farm: couldn't read the street to correct drift (it will use timing only): " + "; ".join(seen)
+            + f"; window {width}px wide. Send me this line.")
+
+    def farm_switch(on):
+        global FARMING
+        FARMING = on
+        STOP.clear()
+        if on:
+            farm["net"], farm["rounds"], farm["eye"] = 0.0, 0, None
+            mine = foreground_roblox()
+            runner.hwnd = mine or None
+            log(f"Farm sway is ON (A {cfg.get('farm_hold', 1.0):g}s, wait {cfg.get('farm_wait', 3.0):g}s, D the same time, "
+                f"wait {cfg.get('farm_wait', 3.0):g}s). It takes over the keyboard: leave the PC alone. F6 turns it off.")
+            if not mine:
+                log("!! No Roblox window was in front: using the first one it found. Click the farm window and press F6 "
+                    "instead, so it knows which one.")
+        else:
+            log(f"Farm sway is OFF after {farm['rounds']} rounds.")
+        set_title()
+
+    def farm_cycle():
+        """One round: A for `hold`, wait, D for exactly as long as A really lasted (plus any leftover from earlier
+        rounds, so the character never drifts), wait."""
+        hwnd = runner.window()
+        if hwnd is None:
+            if time.monotonic() - farm["told"] > 30:
+                farm["told"] = time.monotonic()
+                log("!! Can't see the Roblox window (closed or minimized)")
+            time.sleep(1)
+            return
+        check_stop()
+        if not focus(hwnd):
+            log("!! Couldn't bring the Roblox window to the front")
+            time.sleep(1)
+            return
+        hold, wait = float(cfg.get("farm_hold", 1.0)), float(cfg.get("farm_wait", 3.0))
+        if farm["rounds"] == 0 and farm["eye"] is None:
+            farm_setup(hwnd)
+        eye = farm["eye"]
+        went = hold_key_timed("a", hold)
+        pause(wait)
+        if eye is None:  # timing only: D as long as everything held on A so far
+            farm["net"] += went
+            farm["net"] -= hold_key_timed("d", max(0.05, farm["net"]))
+        else:
+            hold_key_timed("d", went)  # (the picture below fixes whatever is left over)
+        farm["rounds"] += 1
+        pause(wait)
+        if eye is not None:  # look at the street and nudge back onto the starting spot
+            check_stop()
+            now = farm_look(hwnd)
+            dx, score = eye.offset(now) if now is not None else (0.0, 0.0)
+            if score < 4:
+                farm["bad"] += 1
+                if farm["bad"] in (1, 10):
+                    log("!! Farm: can't find the starting view right now, skipping the drift fix this round")
+            else:
+                farm["bad"], farm["off_px"] = 0, dx
+                if abs(dx) >= max(6.0, 0.006 * eye.width):
+                    secs = min(0.4, 0.8 * abs(dx) / farm["pxps"])
+                    if secs >= 0.03:
+                        hold_key_timed("d" if dx > 0 else "a", secs)
+                        pause(0.5)
+        if farm["rounds"] % 10 == 0:
+            msg = f"Farm: {farm['rounds']} rounds"
+            if eye is not None:
+                msg += f", {farm['off_px']:+.0f} px off the start before the last fix"
+            else:
+                msg += f", leftover drift {farm['net'] * 1000:+.0f} ms"
+            log(msg)
+
+    def run_command(line):
+        words = line.lower().split()
+        if not words:
+            return
+        if words[0] in ("on", "off"):
+            switch(words[0] == "on")
+        elif words[0] == "status":
+            where = "off" if not ENABLED else (f"in stage {brain.stage}" if brain.stage is not None else "waiting for a raid screen")
+            say(f"  The bot is {'ON' if ENABLED else 'OFF'}: {where}.",
+                f"  Raids finished: {brain.runs} since this window opened, {stats.get('raids', 0)} in all."
+                + (f"  The last took {int(brain.last_run_seconds // 60)}m{int(brain.last_run_seconds % 60):02d}s."
+                   if brain.last_run_seconds else ""),
+                f"  Walking speed: x{cfg.get('walk_scale', 1.0):g}")
+        elif words[0] == "farm":
+            arg = words[1] if len(words) > 1 else "on" if not FARMING else "off"
+            if arg in ("on", "off"):
+                if arg == "on" and ENABLED:
+                    switch(False)
+                farm_switch(arg == "on")
+            elif arg in ("hold", "wait") and len(words) > 2:
+                try:
+                    value = float(words[2].replace(",", "."))
+                    assert 0.1 <= value <= 30
+                except (ValueError, AssertionError):
+                    say("  Usage: farm hold 1.2   or   farm wait 4   (seconds, 0.1 to 30)")
+                    return
+                cfg["farm_" + arg] = value
+                save_user_config({"farm_" + arg: value})
+                log(f"Farm {arg} is now {value:g}s")
+            else:
+                say("  Usage: farm on / farm off / farm hold 1.2 / farm wait 4")
+        elif words[0] == "look":
+            with mss.MSS() as s2:
+                look_command(s2, runner, brain, cfg)
+        elif words[0] == "shot":
+            with mss.MSS() as s2:
+                obs, rect, img, both = look(s2, runner, brain, cfg)
+                if obs is None:
+                    say("  I can't see a Roblox window.")
+                else:
+                    say(f"  Saved {save_shot(img, obs, *both)} (and a .txt next to it)")
+        elif words[0] == "speed" and len(words) > 1:
+            try:
+                value = float(words[1])
+                assert 0.3 <= value <= 3
+            except (ValueError, AssertionError):
+                say("  Usage: speed 1.1   (a number between 0.3 and 3)")
+                return
+            cfg["walk_scale"] = value
+            save_user_config({"walk_scale": value})
+            log(f"Walking times are now x{value:g}")
+        elif words[0] == "cards":
+            say(*card_list_lines(cfg))
+        elif words[0] == "prio":
+            if len(words) > 1 and words[1] == "reset":
+                ok, msg = set_card_priority(cfg, ["1", "2", "3", "4"])
+            else:
+                ok, msg = set_card_priority(cfg, words[1:])
+            (log if ok else say)(msg if ok else "  " + msg)
+        elif words[0] == "debug" and len(words) > 1:
+            DEBUG[0] = words[1] == "on"
+            say(f"  Debug is {'on' if DEBUG[0] else 'off'}.")
+        elif words[0] in ("help", "?"):
+            say(*help_lines())
+        else:
+            say(f"  Unknown command {line!r}. Type help for the list.")
+
+    next_tick = 0.0
+    last_unknown = 0.0
+    with mss.MSS() as sct:
+        while True:
+            try:
+                while COMMANDS:
+                    run_command(COMMANDS.popleft())
+                if F7_PRESSED.is_set():
+                    F7_PRESSED.clear()
+                    STOP.clear()
+                    if FARMING:
+                        farm_switch(False)  # (F7 while farming only stops the farm)
+                    else:
+                        switch(not ENABLED)
+                if FARM_PRESSED.is_set():
+                    FARM_PRESSED.clear()
+                    STOP.clear()
+                    if ENABLED:
+                        switch(False)  # (F6 while the raid bot runs only stops the raid bot)
+                    else:
+                        farm_switch(not FARMING)
+                if FARMING:
+                    farm_cycle()
+                    continue
+                if not ENABLED:
+                    time.sleep(0.05)
+                    continue
+                if time.monotonic() < next_tick:
+                    time.sleep(0.03)
+                    continue
+                next_tick = time.monotonic() + cfg["tick"]
+
+                obs, rect, img, both = look(sct, runner, brain, cfg)
+                if obs is None:
+                    if time.monotonic() - runner.told_missing > 30:
+                        runner.told_missing = time.monotonic()
+                        log("!! Can't see the Roblox window (closed, minimized or can't be brought to the front)")
+                    continue
+                SHARED["hud"], SHARED["hud_t"] = obs.hud, time.monotonic()
+                before = brain.runs
+                actions = brain.tick(obs)
+                for note in brain.take_notes():
+                    log(note)
+                if brain.seen_cards:
+                    seen, brain.seen_cards = brain.seen_cards, []
+                    try:
+                        record_cards(seen)
+                    except Exception as e:
+                        log(f"(couldn't check the cards for new ones: {e})")
+                if DEBUG[0]:
+                    log("   " + describe(obs) + f"; {len(obs.lines)} lines; action: {actions[0][2] if actions else 'none'}")
+                if brain.runs != before:
+                    stats["raids"] = stats.get("raids", 0) + 1
+                    try:
+                        STATS_FILE.write_text(json.dumps(stats), encoding="utf-8")
+                    except OSError:
+                        pass
+                if (brain.known_at is not None and time.monotonic() - brain.known_at > 90
+                        and time.monotonic() - last_unknown > 300):
+                    last_unknown = time.monotonic()
+                    log("No raid screen seen for 90s (a loading screen, the lobby or a menu?). Waiting. "
+                        "'shot' saves what it sees.")
+                runner.execute(actions, rect)
+            except Stopped:
+                STOP.clear()
+                F7_PRESSED.clear()
+                FARM_PRESSED.clear()
+                if FARMING:
+                    farm_switch(False)
+                elif ENABLED:
+                    switch(False)
+            except KeyboardInterrupt:
+                raise
+            except Exception as e:  # a bad read must not end a night of raids: say so and carry on
+                log(f"!! {type(e).__name__}: {e}")
+                time.sleep(1)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass

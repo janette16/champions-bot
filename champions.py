@@ -202,7 +202,74 @@ F7_PRESSED = threading.Event()
 ENABLED = False
 FARMING = False                      # F6: the gem-farm sway (left, wait, right), a separate mode from the raid bot
 FARM_PRESSED = threading.Event()
-CAMP_SETUP = {"i": None, "order": None}             # setting the rooftop camp spots: which camp F8 saves next (None = not setting)
+CAMP_SETUP = {"i": None, "order": None}
+AUTOCLICK = {"on": False, "capture": False}   # auto clicker at the mouse (only while Roblox is in front)
+VK_CONTROL, VK_MENU, VK_SHIFT = 0x11, 0x12, 0x10
+DEFAULT_CLICK_KEY = {"vk": 0x4B, "ctrl": True, "alt": False, "shift": False}   # Ctrl+K
+
+
+def key_name(k):
+    """Ctrl+K style name for a key setting."""
+    vk = k.get("vk", 0)
+    if 0x41 <= vk <= 0x5A or 0x30 <= vk <= 0x39:
+        base = chr(vk)
+    elif 0x70 <= vk <= 0x87:
+        base = f"F{vk - 0x6F}"
+    else:
+        buf = ctypes.create_unicode_buffer(32)
+        sc = user32.MapVirtualKeyW(vk, 0)
+        ext = 1 << 24 if vk in (0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E) else 0
+        base = buf.value if user32.GetKeyNameTextW((sc << 16) | ext, buf, 32) else f"key {vk}"
+    mods = [m for m, on in (("Ctrl", k.get("ctrl")), ("Alt", k.get("alt")), ("Shift", k.get("shift"))) if on]
+    return "+".join(mods + [base])
+
+
+def click_key():
+    k = (SHARED.get("cfg") or {}).get("autoclick_key")
+    return k if isinstance(k, dict) and k.get("vk") else DEFAULT_CLICK_KEY
+
+
+def _down(vk):
+    return bool(user32.GetAsyncKeyState(vk) & 0x8000)
+
+
+def capture_click_key(done):
+    """Window button: the next key (with Ctrl/Alt/Shift held) becomes the auto clicker key. done(name) after."""
+    AUTOCLICK["capture"] = True
+    AUTOCLICK["on"] = False
+
+    def run():
+        time.sleep(0.4)
+        skip = {0x01, 0x02, 0x04, 0x05, 0x06, VK_CONTROL, VK_MENU, VK_SHIFT, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5,
+                0x5B, 0x5C}
+        end = time.time() + 15
+        while time.time() < end:
+            for vk in range(0x08, 0xFF):
+                if vk in skip or not _down(vk):
+                    continue
+                if vk in (VK_F6, VK_F7, VK_F8):
+                    log("!! F6, F7 and F8 are the bot's own keys: press a different one")
+                    time.sleep(0.6)
+                    break
+                if vk == 0x1B:  # Esc: cancel
+                    AUTOCLICK["capture"] = False
+                    done(None)
+                    return
+                k = {"vk": vk, "ctrl": _down(VK_CONTROL), "alt": _down(VK_MENU), "shift": _down(VK_SHIFT)}
+                save_user_config({"autoclick_key": k})
+                if SHARED.get("cfg") is not None:
+                    SHARED["cfg"]["autoclick_key"] = k
+                while _down(vk):
+                    time.sleep(0.02)
+                AUTOCLICK["capture"] = False
+                log(f"Auto clicker key is now {key_name(k)}")
+                done(key_name(k))
+                return
+            time.sleep(0.02)
+        AUTOCLICK["capture"] = False
+        done(None)
+
+    threading.Thread(target=run, daemon=True).start()             # setting the rooftop camp spots: which camp F8 saves next (None = not setting)
 DEBUG = [False]
 GUI_LOG = queue.Queue(maxsize=1000)   # log lines for the optional window (gui.py)
 SHARED = {}                          # what the window shows: brain, cfg, stats, last HUD read, ready
@@ -224,8 +291,37 @@ def pause(seconds):
         time.sleep(min(0.02, left))
 
 
+def autoclicker():
+    """The auto clicker key: left-click where the mouse is, every interval (Tune), until stopped or the set number of
+    clicks is done. Only clicks while Roblox is the window in front (pauses otherwise)."""
+    done = 0
+    while True:
+        if not AUTOCLICK["on"]:
+            done = 0
+            time.sleep(0.03)
+            continue
+        cfg_ = SHARED.get("cfg") or {}
+        try:
+            every = max(0.02, float(cfg_.get("autoclick_ms", 100)) / 1000.0)
+            times = int(cfg_.get("autoclick_times", 0))   # 0 = until stopped
+        except (TypeError, ValueError):
+            every, times = 0.1, 0
+        if foreground_roblox():
+            _mouse(0, 0, MOUSEEVENTF_LEFTDOWN)
+            time.sleep(0.015)
+            _mouse(0, 0, MOUSEEVENTF_LEFTUP)
+            done += 1
+            if times > 0 and done >= times:
+                AUTOCLICK["on"] = False
+                log(f"Auto clicker done ({done} clicks).")
+                continue
+        end = time.monotonic() + max(0.0, every - 0.015)
+        while AUTOCLICK["on"] and time.monotonic() < end:   # (stops at once even with a long interval)
+            time.sleep(min(0.02, max(0.0, end - time.monotonic())))
+
+
 def watch_f7():
-    was_down = was_down6 = was_down8 = False
+    was_down = was_down6 = was_down8 = was_downh = False
     while True:
         down = bool(user32.GetAsyncKeyState(VK_F7) & 0x8000)
         if down and not was_down:
@@ -239,6 +335,14 @@ def watch_f7():
                 STOP.set()
             FARM_PRESSED.set()
         was_down6 = down6
+        k = click_key()
+        downh = (not AUTOCLICK["capture"] and _down(k["vk"]) and _down(VK_CONTROL) == bool(k.get("ctrl"))
+                 and _down(VK_MENU) == bool(k.get("alt")) and _down(VK_SHIFT) == bool(k.get("shift")))
+        if downh and not was_downh:
+            AUTOCLICK["on"] = not AUTOCLICK["on"]
+            log(f"Auto clicker ON (clicks where your mouse is, only in Roblox). {key_name(k)} stops it." if AUTOCLICK["on"]
+                else "Auto clicker OFF.")
+        was_downh = downh
         down8 = bool(user32.GetAsyncKeyState(VK_F8) & 0x8000)
         if down8 and not was_down8 and CAMP_SETUP["i"] is not None:
             save_camp_spot()
@@ -898,6 +1002,20 @@ def combat_strip(sct, rect):
     return pink * scale > 400, yellow * scale > 30
 
 
+def afk_screen_spot(sct, rect):
+    """The game's "AFK MODE" screen ("Click anywhere to continue", "Rejoining in ..."): where to click to close
+    it, or None if it isn't up. Reads only the middle strip, so it's quick."""
+    w, h = rect["width"], rect["height"]
+    box = {"left": rect["left"] + int(0.25 * w), "top": rect["top"] + int(0.12 * h),
+           "width": int(0.5 * w), "height": int(0.75 * h)}
+    lines = read_lines(grab(sct, box))
+    hit = logic.has_phrase(lines, "click anywhere to continue", 0.8) or logic.has_phrase(lines, "afk mode", 0.85)
+    if not hit:
+        return None
+    x0, y0, x1, y1 = hit[1]
+    return box["left"] + (x0 + x1) // 2, box["top"] + (y0 + y1) // 2
+
+
 def focus(hwnd):
     """Bring the Roblox window to the front (Windows only lets the foreground process do that: a synthetic Alt
     tap lifts the lock). True once it is in front."""
@@ -1498,6 +1616,7 @@ def main():
     SHARED["ready"] = True
     set_title()
     threading.Thread(target=watch_f7, daemon=True, name="F7").start()
+    threading.Thread(target=autoclicker, daemon=True, name="autoclick").start()
     threading.Thread(target=typing_thread, daemon=True, name="typing").start()
 
     def switch(on):
@@ -1615,6 +1734,16 @@ def main():
         camps = cfg.get("camps") or DEFAULT_CAMPS
         order = [0, 1, 2, 3] if cfg.get("farm_mode") == "camps4" else [0, 1, 3]
         with mss.MSS() as s4:
+            # the game's AFK screen can come up (it doesn't count clicks as activity): close it first
+            spot_afk = None
+            if time.monotonic() - farm.get("afk_check", 0.0) > 30.0:   # (reading text takes a moment: not every camp)
+                farm["afk_check"] = time.monotonic()
+                spot_afk = afk_screen_spot(s4, rect)
+            if spot_afk is not None:
+                log("Rooftop farm: the AFK MODE screen came up, clicking it away")
+                quick_click(*spot_afk)
+                pause(1.0)
+                return
             i = order[farm["ci"] % len(order)]
             fx, fy = camps[i]
             t0 = time.monotonic()
@@ -1652,6 +1781,7 @@ def main():
                     farm["fast"].append(el)        # (backup) "Leaving combat" after this camp's fight
                     break
                 if not fought and el > float(cfg.get("camp_idle", 9.0)):
+                    farm["afk_check"] = 0.0        # (nothing happened: maybe the AFK screen is up, look next time)
                     farm["skips"] = farm.get("skips", 0) + 1
                     log(f"Rooftop farm: no fight at the {CAMP_NAMES[i]} camp (not respawned yet?): next camp"
                         + ("" if gone else " (the units never left the roof)"))

@@ -236,7 +236,7 @@ def main():
         return win
 
     def open_settings():
-        win = popup("Tune", 420)
+        win = popup("Tune", 660)
         tk.Label(win, text="WALKING SPEED", bg=BG, fg=ACCENT, font=f_bold).pack(anchor="w", padx=16, pady=(16, 2))
         tk.Label(win, text="1.0 = as recorded.  1.1 = walks 10% longer (slow character).  0.9 = shorter.",
                  bg=BG, fg=MUTED, font=f_base, wraplength=320, justify="left").pack(anchor="w", padx=16)
@@ -297,6 +297,71 @@ def main():
         tk.Label(win, text="Choose the farm above first. Then click it, and in Roblox put the mouse on each camp "
                  "the log asks for and press F8. Stand on the roof with the camera all the way out first.",
                  bg=BG, fg=MUTED, font=f_base, wraplength=320, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
+
+        # auto clicker key
+        tk.Label(win, text="AUTO CLICKER", bg=BG, fg=ACCENT, font=f_bold).pack(anchor="w", padx=16, pady=(16, 2))
+        keyrow = tk.Frame(win, bg=BG)
+        keyrow.pack(fill="x", padx=16)
+        key_lbl = tk.Label(keyrow, text="Key: " + C.key_name(C.click_key()), bg=BG, fg=TEXT, font=f_bold)
+        key_lbl.pack(side="left")
+
+        def change_key():
+            key_lbl.config(text="Press the new key now (Esc = cancel)...", fg=ACCENT)
+
+            def done(name):
+                root.after(0, lambda: key_lbl.config(text="Key: " + C.key_name(C.click_key()), fg=TEXT))
+            C.capture_click_key(done)
+
+        pill(keyrow, "Change", change_key, ACCENT).pack(side="left", padx=10)
+        cfg0 = C.SHARED.get("cfg") or {}
+        times0 = int(cfg0.get("autoclick_times", 0) or 0)
+        ms0 = int(round(float(cfg0.get("autoclick_ms", 100))))
+        rep = tk.StringVar(value="times" if times0 > 0 else "until")
+        times = tk.StringVar(value=str(times0 or 1))
+        r1 = tk.Frame(win, bg=BG)
+        r1.pack(fill="x", padx=12, pady=(8, 0))
+        radio_kw = dict(variable=rep, bg=BG, fg=TEXT, selectcolor=PANEL, activebackground=BG, activeforeground=TEXT,
+                        font=f_base)
+        tk.Radiobutton(r1, text="Repeat", value="times", **radio_kw).pack(side="left")
+        entry_kw = dict(bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat", highlightbackground=EDGE,
+                        highlightthickness=1, font=f_base, justify="right")
+        tk.Entry(r1, textvariable=times, width=6, **entry_kw).pack(side="left", padx=4)
+        tk.Label(r1, text="times", bg=BG, fg=TEXT, font=f_base).pack(side="left")
+        tk.Radiobutton(win, text="Repeat until stopped", value="until", **radio_kw).pack(anchor="w", padx=12)
+        r3 = tk.Frame(win, bg=BG)
+        r3.pack(fill="x", padx=16, pady=(6, 0))
+        tk.Label(r3, text="Interval:", bg=BG, fg=TEXT, font=f_base).pack(side="left", padx=(0, 6))
+        parts = [tk.StringVar(value=str(v)) for v in (ms0 // 3600000, ms0 // 60000 % 60, ms0 // 1000 % 60, ms0 % 1000)]
+        for var, unit, wdt in zip(parts, ("h", "m", "s", "ms"), (3, 3, 3, 5)):
+            tk.Entry(r3, textvariable=var, width=wdt, **entry_kw).pack(side="left")
+            tk.Label(r3, text=unit, bg=BG, fg=MUTED, font=f_base).pack(side="left", padx=(2, 6))
+        r4 = tk.Frame(win, bg=BG)
+        r4.pack(fill="x", padx=16, pady=(8, 0))
+        cps_note = tk.Label(r4, text="", bg=BG, fg=MUTED, font=f_base)
+
+        def apply_clicker():
+            try:
+                h, m, sec, ms = (int(float(v.get() or 0)) for v in parts)
+                total = ((h * 60 + m) * 60 + sec) * 1000 + ms
+                assert total >= 20 and min(h, m, sec, ms) >= 0
+                n = int(times.get() or 0) if rep.get() == "times" else 0
+                assert rep.get() == "until" or n >= 1
+            except (ValueError, AssertionError):
+                cps_note.config(text="interval at least 20 ms, times at least 1", fg=RED)
+                return
+            cfg_ = C.SHARED.get("cfg")
+            if cfg_ is not None:
+                cfg_["autoclick_ms"], cfg_["autoclick_times"] = total, n
+            C.save_user_config({"autoclick_ms": total, "autoclick_times": n})
+            C.log(f"Auto clicker: every {total} ms, " + (f"{n} clicks" if n else "until stopped"))
+            cps_note.config(text="saved", fg=GREEN)
+
+        tk.Button(r4, text="Apply", command=apply_clicker, bg=ACCENT, fg=BG, relief="flat", bd=0, padx=12,
+                  font=f_bold, cursor="hand2").pack(side="left")
+        cps_note.pack(side="left", padx=8)
+        tk.Label(win, text="Clicks where your mouse is, only while Roblox is in front. Press the key again to stop. "
+                 "Hold Ctrl / Alt / Shift with it for a combo.", bg=BG, fg=MUTED, font=f_base, wraplength=320,
+                 justify="left").pack(anchor="w", padx=16, pady=(4, 0))
 
     def open_cards():
         win = popup("Card priority", 600)
@@ -473,7 +538,8 @@ def main():
         steps = ("1.  Open Roblox (1920x1080 works best), join Anime Champions X and start the raid yourself.\n\n"
                  "2.  Press the big power button (or F7 from any window). The bot takes over.\n\n"
                  "3.  Press it again, or F7, to stop at once. While it is ON it uses your keyboard and mouse: leave the PC alone.\n\n"
-                 "4.  F6 starts and stops the gem-farm sway (not the raid).\n\n"
+                 "4.  F6 starts and stops the gem farm (Tune picks which one).\n\n"
+                 "5.  Ctrl+K (change it in Tune) turns the auto clicker on/off (clicks where your mouse is, only in Roblox).\n\n"
                  "If something goes wrong, send the lines in the log (or champions.log) to XinRosa.")
         tk.Label(win, text=steps, bg=BG, fg=TEXT, font=f_base, wraplength=320, justify="left").pack(anchor="w", padx=16, pady=16)
 

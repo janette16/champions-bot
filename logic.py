@@ -332,6 +332,7 @@ class Brain:
         self.nudges = 0
         self.search_i = 0          # how far the chest search has got
         self.claims = 0            # chests opened (one items screen each)
+        self.no_keys = None        # when the "Buy Robux and item" (raid keys) popup was closed: no key this raid
         self.big_since = None
         self.drift = 0.0
         self.sub_i = 0
@@ -363,6 +364,16 @@ class Brain:
             self.known_at = now
         if obs.hud.get("title") or has_phrase(lines, "choose a card", 0.75) or has_phrase(lines, "raid completed", 0.8):
             self.known_at = now
+        popup = self.buy_popup(lines, obs.size)
+        if popup:
+            # no raid key for the big chest: close the Robux popup (its X only) and stop pressing E this raid,
+            # since every E at the big chest opens it again. Nothing else is clicked while it is up.
+            if self.no_keys is None:
+                self.note("No raid key: the big chest asks for Robux. Closing that popup (X), skipping the big chest")
+            self.no_keys = now
+            if popup[0] == "x" and self._cool("popup-x", now, 1.5):
+                return [("click", popup[1], "close the Robux popup (X)")]
+            return []
         if (has_phrase(lines, "retry raid", 0.85) or has_phrase(lines, "restart from the first stage", 0.8)):
             return self.on_confirm(obs)  # the "Retry Raid?" question: the results screen is still behind it
         if has_phrase(lines, "choose a card", 0.75):
@@ -392,7 +403,7 @@ class Brain:
             # "RAID COMPLETED - Your Big Chest is waiting": Retry now would throw the big chest away. Go and open it
             # first (it takes a key); once it is open the banner says "Retry, or regroup in Champion City".
             waiting = has_phrase(lines, "your big chest is waiting", 0.8) or has_phrase(lines, "chest is waiting", 0.85)
-            if waiting and self.stage == "boss" and self.victory_at is not None:
+            if waiting and self.stage == "boss" and self.victory_at is not None and self.no_keys is None:
                 if self.big_since is None:
                     self.big_since = now
                     self.note("The big chest is still waiting: going to open it before Retry")
@@ -800,6 +811,33 @@ class Brain:
         return []
 
     @staticmethod
+    def buy_popup(lines, size):
+        """The Roblox "Buy Robux and item" popup (E at the big chest without a raid key). Returns where its X
+        (close) is, or None if the popup isn't up. Only ever the X: never anywhere near the Buy button."""
+        title = has_phrase(lines, "buy robux and item", 0.8)
+        charged = has_phrase(lines, "your payment method will be charged", 0.8)
+        if not title and not (charged and has_phrase(lines, "raid keys", 0.8)):
+            return None
+        if not title:
+            return ("blind", None)   # popup is up but its title wasn't read: wait for a clearer look
+        x0, y0, x1, y1 = title[1]
+        th = max(y1 - y0, 8)
+        cy = (y0 + y1) // 2
+        # the price line ("29,99zl" / "$4.99"...) ends near the panel's right edge, the X sits just right of it
+        right = None
+        for text, rect in lines:
+            if rect[1] > y1 and rect[1] < y1 + 12 * th and rect[0] > x1 and re.search(r"\d[.,]\d\d", text):
+                right = max(right or 0, rect[2])
+        if right is not None:
+            x = right + int(0.4 * th)
+        else:
+            # else: the Robux balance on the title row ("23"), the X is a little right of it
+            row = [r for t, r in lines if abs((r[1] + r[3]) // 2 - cy) < th and r[0] > x1 + th]
+            x = (max(r[2] for r in row) + int(1.3 * th)) if row else x0 + int(2.07 * (x1 - x0))
+        w, h = size
+        return ("x", (min(x, w - 5), cy))
+
+    @staticmethod
     def chest_prompt(lines):
         """The short "Chest" line of the "E  Chest / Open" prompt (not the long banner "Your Big Chest is waiting")."""
         for text, rect in lines:
@@ -877,6 +915,16 @@ class Brain:
         # Press E while it shows; otherwise take SHORT steps (looking after each) to find the next one.
         if self.claims >= 2:
             return actions  # both opened: the raid-completed screen follows
+        if self.no_keys is not None:
+            # no key: no more E (it only brings the Robux popup back). If the Raid Completed window doesn't show
+            # by itself, the "Results" button (bottom-left) opens it, then Retry.
+            if now - self.no_keys > 4 and self._cool("results", now, 8.0):
+                res = has_phrase(obs.lines, "results", 0.85)
+                w, h = obs.size
+                spot = center(res[1]) if res else (int(0.036 * w), int(0.53 * h))
+                self.note("No key: opening the Results window to Retry")
+                return actions + [("click", spot, "Results")]
+            return actions
         near = self.chest_prompt(obs.lines)
         if near:
             self.last_near = now

@@ -497,25 +497,34 @@ def click_at(x, y):
 MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP = 0x0008, 0x0010
 
 
-def right_click_at(x, y):
-    """Right-click a screen point (Click to Move walks there), then put the mouse back. Same approach as click_at."""
+def right_click_at(x, y, quick=False):
+    """Right-click a screen point (Click to Move walks there), then put the mouse back. Same approach as click_at;
+    quick=True goes straight there (the spot may be sliding as the camera follows you: no time to lose)."""
     check_stop()
     saved = wintypes.POINT()
     user32.GetCursorPos(ctypes.byref(saved))
     try:
-        _mouse_to(x - 30, y + 20)
-        pause(0.15)
-        _mouse_to(x, y)
-        pause(0.3)
-        _mouse(2, 0, MOUSEEVENTF_MOVE)
-        pause(0.1)
-        _mouse(-2, 0, MOUSEEVENTF_MOVE)
-        pause(0.25)
+        if quick:
+            _mouse_to(x, y)
+            pause(0.05)
+            _mouse(1, 0, MOUSEEVENTF_MOVE)
+            pause(0.03)
+            _mouse(-1, 0, MOUSEEVENTF_MOVE)
+            pause(0.04)
+        else:
+            _mouse_to(x - 30, y + 20)
+            pause(0.15)
+            _mouse_to(x, y)
+            pause(0.3)
+            _mouse(2, 0, MOUSEEVENTF_MOVE)
+            pause(0.1)
+            _mouse(-2, 0, MOUSEEVENTF_MOVE)
+            pause(0.25)
     except Stopped:
         _mouse_to(saved.x, saved.y)
         raise
     _mouse(0, 0, MOUSEEVENTF_RIGHTDOWN)
-    time.sleep(0.1)
+    time.sleep(0.1)    # (0.1s worked every time; much shorter wasn't picked up, much longer isn't either)
     _mouse(0, 0, MOUSEEVENTF_RIGHTUP)
     time.sleep(0.2)
     _mouse_to(saved.x, saved.y)
@@ -849,11 +858,12 @@ CANNON_PNG = (
     "jZ4HfrK71Ev4Hd+FFXvkPNObe5ARSV2yBaYgTcAbv8PUX11o6+EmvPqEbXJll4/u7k3znUDEpPXUXoyPmgQqNnSniZz3h7nUbrTrSvY2SmdvbP"
     "4iexfcpMriLRrQipr9Q1xEoR9ugErkaj/s/Y8Y//0/w3syb+A9f11D+8oEIqAAAAAElFTkSuQmCC"
 )
-CANNON_MID = (193, 72)  # the middle ball, in the picture above
+CANNON_MID = (201, 77)  # the centre of the middle ball (your red dot), in the picture above
 _CANNON = None
+CANNON_SCORE = [0.0]
 
 
-def find_cannon_ball(img):
+def find_cannon_ball(img, hint=None):
     """Marines boss: the middle of the three round barrel ends on the cannon (window pixels), or None. Looks for
     the cannon's shape at many sizes (near or far spawns); 'not sure' counts as not found."""
     global _CANNON
@@ -863,7 +873,8 @@ def find_cannon_ball(img):
     k = 1280 / w
     g = cv2.cvtColor(cv2.resize(img, (1280, int(h * k))), cv2.COLOR_BGR2GRAY)[:int(0.75 * h * k)]
     best = (0.0, None, None)
-    for s in np.geomspace(0.3, 2.5, 36):
+    sizes = np.geomspace(max(0.3, hint * 0.75), min(3.0, hint * 1.45), 8) if hint else np.geomspace(0.3, 2.5, 28)
+    for s in sizes:
         t = cv2.resize(_CANNON, None, fx=s, fy=s)
         if t.shape[0] >= g.shape[0] or t.shape[1] >= g.shape[1]:
             continue
@@ -871,12 +882,17 @@ def find_cannon_ball(img):
         if score > best[0]:
             best = (score, loc, s)
     score, loc, s = best
-    if loc is None or score < 0.54:    # (on your pictures: the cannon 0.58-0.94, no cannon at most 0.50)
+    CANNON_SCORE[0] = round(score, 2)
+    # (on your pictures: the cannon 0.58-0.94, no cannon at most 0.50. A cannon half hidden behind your character
+    # scores in between and its "middle ball" can be anywhere: not sure = not found, step forward and look again)
+    if loc is None or score < 0.62:
         return None
+    CANNON_SCORE.append(s)  # (last size found: the next look only tries sizes near it, much quicker)
+    del CANNON_SCORE[1:-1]
     return int((loc[0] + CANNON_MID[0] * s) / k), int((loc[1] + CANNON_MID[1] * s) / k)
 
 
-def target_click(cfg, rect, finder, what):
+def target_click(cfg, rect, finder, what, recheck=0.0):
     """Right-click what `finder` sees (Click to Move walks there). It can be hidden for a moment (effects, the
     countdown): look again for a few seconds. Never clicks blind: True if it clicked, False if not found."""
     for attempt in range(8):
@@ -884,12 +900,86 @@ def target_click(cfg, rect, finder, what):
             img = grab(s, rect)
         point = finder(img)
         if point is not None:
-            log(f"Marines: {what} found, right-clicking it {point}")
+            sure = f", match {CANNON_SCORE[0]:.2f}" if "cannon" in what else ""
+            log(f"Marines: {what} found, right-clicking it {point}{sure}")
             right_click_at(rect["left"] + point[0], rect["top"] + point[1])
+            if recheck:
+                # backup: if it's still in the same place on screen after a moment, you didn't move (the game
+                # ignored the click): right-click it once more (same spot, so it's safe)
+                pause(recheck)
+                with mss.MSS() as s:
+                    again = finder(grab(s, rect))
+                if again is not None and abs(again[0] - point[0]) + abs(again[1] - point[1]) < 0.015 * rect["width"]:
+                    log(f"Marines: not moving yet, right-clicking the {what} again {again}")
+                    right_click_at(rect["left"] + again[0], rect["top"] + again[1], quick=True)
             return True
         pause(0.6)
-    log(f"!! Marines: can't see the {what}: not clicking (will look again)")
+    log(f"!! Marines: can't see the {what}" + (f" (best match {CANNON_SCORE[0]:.2f})" if "cannon" in what else "")
+        + ": not clicking (will look again)")
     return False
+
+
+def cannon_click(cfg, rect):
+    """Marines boss: find the cannon, right-click its middle ball, then WATCH it on screen: the camera follows you,
+    so while you walk it slides, and when it stops sliding you have arrived (no fixed wait). Not sliding at all 2s
+    after the click = the click was ignored: click once more. Returns (clicked, arrived)."""
+    point = None
+    for attempt in range(10):
+        with mss.MSS() as s:
+            point = find_cannon_ball(grab(s, rect))
+        if point is not None:
+            break
+        pause(0.3)
+    if point is None:
+        log(f"!! Marines: can't see the boss cannon (best match {CANNON_SCORE[0]:.2f}): not clicking (will look again)")
+        return False, False
+    log(f"Marines: boss cannon (middle ball) found, right-clicking it {point}, match {CANNON_SCORE[0]:.2f}")
+    right_click_at(rect["left"] + point[0], rect["top"] + point[1], quick=True)
+    t0 = time.monotonic()
+    w = rect["width"]
+
+    def small(img):
+        h = img.shape[0]
+        return cv2.resize(cv2.cvtColor(img[int(0.15 * h):int(0.75 * h)], cv2.COLOR_BGR2GRAY),
+                          (160, 72)).astype(np.float32)
+
+    # "Walking" is judged ONLY by the cannon itself sliding / growing on screen (skill effects at the start of the
+    # fight flash the whole picture and fooled a frame-difference check). "Arrived" = it was walking, and now the
+    # picture has been calm for ~0.8s (or the cannon got too close to see while calm).
+    prev, moved, calm, again_done, last_scale = None, False, 0, False, None
+    with mss.MSS() as s:
+        while time.monotonic() - t0 < float(cfg.get("boss_arrive_wait", 12)):
+            pause(0.2)
+            img = grab(s, rect)
+            cur = small(img)
+            diff = float(np.abs(cur - prev).mean()) if prev is not None else 99.0
+            prev = cur
+            el = time.monotonic() - t0
+            p = find_cannon_ball(img, CANNON_SCORE[-1] if len(CANNON_SCORE) > 1 else None)
+            scale = CANNON_SCORE[-1] if p is not None and len(CANNON_SCORE) > 1 else None
+            if p is not None and not moved:
+                shifted = abs(p[0] - point[0]) + abs(p[1] - point[1]) > 0.04 * w
+                grew = last_scale is not None and scale is not None and scale > 1.12 * last_scale
+                if shifted or grew:
+                    moved = True
+                    log(f"Marines: walking to the cannon ({el:.1f}s after the click)")
+            if last_scale is None and scale is not None:
+                last_scale = scale
+            if moved:
+                calm = calm + 1 if diff < 8 else 0
+                if calm >= 4:
+                    log(f"Marines: at the cannon ({el:.1f}s after the click)")
+                    return True, True
+            if not moved and el > 1.2 and not again_done:
+                again_done = True
+                if p is not None:
+                    log(f"Marines: not moving yet, right-clicking the boss cannon again {p}")
+                    right_click_at(rect["left"] + p[0], rect["top"] + p[1], quick=True)
+                    point = p
+    if not moved:
+        log("!! Marines: you never started walking to the cannon: trying again")
+        return False, False      # (not clicked as far as the plan goes: it looks and clicks again)
+    return True, False
 
 
 def castle_click(cfg, rect):
@@ -903,6 +993,13 @@ def castle_click(cfg, rect):
         if point is not None:
             log(f"Marines: castle banners found, right-clicking the arch between them {point}")
             right_click_at(rect["left"] + point[0], rect["top"] + point[1])
+            # backup: still in the same place on screen 2s later = you didn't move (click ignored): once more
+            pause(2.0)
+            with mss.MSS() as s2:
+                again = find_castle_banners(grab(s2, rect))
+            if again is not None and abs(again[0] - point[0]) + abs(again[1] - point[1]) < 0.015 * rect["width"]:
+                log(f"Marines: not moving yet, right-clicking the castle again {again}")
+                right_click_at(rect["left"] + again[0], rect["top"] + again[1], quick=True)
             return True
         pause(0.6)
     log("!! Marines: can't see the castle banners: not clicking (will look again)")
@@ -1349,7 +1446,7 @@ KNOWN_CARDS = [  # (name, words the card screen shows, what it does): numbers in
     ("Mend (healing doubled)", ["mend", "healing on your", "is doubled"],
      "Healing on champions is doubled."),
     ("Second Wind (revive)", ["second wind"],
-     "Fully healed and revived at the start of the stage."),
+     "Fully heals and revives your team, once."),
     ("Antidote", ["antidote"], "Champions are immune to burn, poison and bleed."),
     ("Steady Footing", ["steady footing"], "Cannot be knocked back or stunned."),
     ("Shackles", ["shackles"], "Enemies move at a slower speed."),
@@ -1360,7 +1457,9 @@ KNOWN_CARDS = [  # (name, words the card screen shows, what it does): numbers in
     ("Double Dose", ["double dose"], "(effect not known yet)"),
     ("No Respite", ["no respite"], "Debuffs on enemies never expire (except stun)."),
     ("Quickcast", ["quickcast", "quick cast"], "50% faster ultimate."),
-    ("Behind the Shield", ["behind the shield"], "More damage while shielded (about +50%, not confirmed)."),
+    ("Behind the Shield", ["behind the shield"], "Your Shielded champions deal 50% more damage."),
+    ("Finisher", ["finisher"], "Your Slayers deal double damage to enemies below half health."),
+    ("Triage", ["triage"], "Your Supports' abilities come back 50% faster."),
 ]
 
 CARDS_SEEN_FILE = ROOT / "cards_seen.txt"   # every card the bot has seen, with its text (send it to XinRosa)
@@ -1390,6 +1489,8 @@ def record_cards(texts):
         name = next((n for n, words, _ in entries
                      if any(logic.phrase_score(logic.normalize(w), norm) >= (0.9 if len(w) <= 5 else 0.82)
                             for w in words)), None)
+        if name is None and len(clean.split()) < 3:
+            continue   # a card always has a name AND a description: a lone word is something else (a unit's name)
         if name is None:  # not on the list: use the first words (the card's name) as its key
             name = "NEW: " + " ".join(clean.split()[:3])
             if any(k.startswith("NEW: ") and logic.normalize(k[5:]) == logic.normalize(name[5:]) for k in saved):
@@ -1520,7 +1621,7 @@ class Runner:
             elif kind == "castle":
                 action[1]["found"] = castle_click(action[1], rect)
             elif kind == "cannon":
-                action[1]["found"] = target_click(action[1], rect, find_cannon_ball, "boss cannon (middle ball)")
+                action[1]["found"], action[1]["arrived"] = cannon_click(action[1], rect)
 
 
 def describe(obs):

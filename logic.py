@@ -57,7 +57,7 @@ DEFAULT_CONFIG = {
     # Move walks the party up the stairs to the castle), wait to arrive, then your W/D push into the corner by the door,
     # then your recorded stage. "push" and "scripts" stay empty until those are recorded.
     "marines": {
-        "prep_wait": 4.5,         # seconds after the stage shows up before the click (the 3-2-1 countdown)
+        "prep_wait": 1.0,         # seconds after the stage shows up before the castle click (clicks work through the countdown)
         "arrive_wait": 10,        # seconds to let Click to Move walk up to the castle (your recording: 6.6, far spawns take longer)
         "retries": 4,             # banners not found: look again this many times (a few seconds apart), never click blind
         # your W then D into the corner (recorded W 0.73s, a 1s pause, D 0.96s; held twice as long so it always ends
@@ -67,22 +67,27 @@ DEFAULT_CONFIG = {
         "scripts": {
             "1": [[1.58, [["s", 2.31], ["a", 0.56], ["w", 1.06], ["a", 0.38], ["w", 3.8]]],
                   [2.58, [["d", 0.86]]], [9.4, [["d", 5.43]]], [6.15, [["d", 0.6]]], [3.9, [["d", 0.12]]],
-                  [2.89, [["w", 4.36]]], [6.08, [["w", 0.61]]], [2.2, [["a", 0.5]]], [3.0, [["s", 0.55]]]],
+                  [2.89, [["w", 4.36]]], [6.08, [["w", 0.61]]], [2.2, [["a", 0.5]]], [3.5, [["s", 0.55]]]],
             "2": [[1.58, [["s", 2.31], ["a", 0.56], ["w", 1.06], ["a", 0.38], ["w", 3.8]]],
                   [2.58, [["d", 0.86]]], [9.4, [["d", 5.43]]], [6.15, [["d", 0.6]]], [3.9, [["d", 0.12]]],
-                  [2.89, [["w", 4.36]]], [6.08, [["w", 0.61]]], [2.2, [["a", 0.5]]], [3.0, [["s", 0.55]]]],
+                  [2.89, [["w", 4.36]]], [6.08, [["w", 0.61]]], [2.2, [["a", 0.5]]], [3.5, [["s", 0.55]]]],
             "3": [[1.58, [["s", 2.31], ["a", 0.56], ["w", 1.06], ["a", 0.38], ["w", 3.8]]],
                   [2.58, [["d", 0.86]]], [9.4, [["d", 5.43]]], [6.15, [["d", 0.6]]], [3.9, [["d", 0.12]]],
-                  [2.89, [["w", 4.36]]], [6.08, [["w", 0.61]]], [2.2, [["a", 0.5]]], [3.0, [["s", 0.55]]]],
+                  [2.89, [["w", 4.36]]], [6.08, [["w", 0.61]]], [2.2, [["a", 0.5]]], [3.5, [["s", 0.55]]]],
         },
         # boss: random spawn. Right-click the middle ball of the big cannon, wait to walk there, then your boss
         # recording (moves around so the bosses stay in range, ends at the chests' spot and taps E)
-        "boss_prep_wait": 1.0,    # seconds after the boss stage shows before looking for the cannon (click early)
-        "boss_arrive_wait": 10,   # seconds from the moment of the cannon click (your recording: 4.6; far spawns more)
+        "boss_prep_wait": 0.0,    # seconds after the boss stage shows before your A/W step + the cannon click
+        "boss_pre": [["a", 0.54], ["w", 0.38]],   # your recording right as the boss area loads: out from behind
+                                                   # your character, so the cannon is in view before the click
+        "boss_arrive_wait": 12,   # longest it watches you walk to the cannon (normally it sees you arrive sooner)
         "boss": [[0, [["s", 1.18], ["d", 2.64]]], [2.21, [["w", 1.69]]], [1.43, [["a", 0.97], ["s", 0.8]]],
                  [1.49, [["d", 0.09]]], [2.33, "eeee"]],
         # after VICTORY wait this long, then tap E to open both chests (you end at the chests' spot)
         "chest_wait": 5,
+        # sections: piece N of the stage (1 = the W push) only plays once the area counter shows that area open
+        # (measured on your run: area 2 opens before piece 3, area 3 before piece 5, area 4 before piece 8)
+        "gates": {"3": 2, "5": 3, "8": 4},
     },
     # CURSE CITY (area counter x/3). The party spawns at a random spot at the start of every stage, so the bot first
     # walks itself into the back corner (hold S into the back wall while jumping and swaying, then D along it, then S),
@@ -304,6 +309,9 @@ class Brain:
         self.raid_total = None     # areas per stage from the HUD counter: 3 = Curse City, 4 = Marines
         self.prep_pending = False
         self.castle = None
+        self.total_wait = None
+        self.area_seen = None
+        self.gate_wait = self.gate_open = self.gate_seen = None
         self.seen_cards = []
         self.boss_steps = []
         self.boss_next = 0.0
@@ -505,7 +513,7 @@ class Brain:
             return []
         w, h = obs.size
         elapsed = now - self.cards_seen_at
-        noisy = len(cards) < 3 or any(re.search(r"\d\s*xp", c["text"].lower()) for c in cards)
+        noisy = len(cards) < 2 or any(re.search(r"\d\s*xp", c["text"].lower()) for c in cards)
         best = choose_card(cards, self.cfg["cards"], self.rng) if len(cards) >= 2 else None
         wanted = best is not None and card_rank(best[0], self.cfg["cards"]) is not None
         # let the cards finish appearing (and the floating "+XP" text go away) before choosing
@@ -583,7 +591,24 @@ class Brain:
                 return []  # still the old stage's bar while the next one loads
             self.expect = None
         if self.stage != kind:
+            if kind != "boss" and self.raid_total is None:
+                # which raid is it (x/3 Curse City, x/4 Marines)? The counter can be unreadable for a moment (the
+                # countdown, effects): wait for it, or the wrong (old) route would be walked
+                if self.total_wait is None:
+                    self.total_wait = now
+                if now - self.total_wait < self.cfg.get("total_wait", 12):
+                    return []
+                self._warn_once("no-total", "Can't read the area counter (x/3 or x/4): starting without knowing the raid")
+            self.total_wait = None
             self.start_stage(obs, kind)
+            self.area_seen = None
+        area = obs.hud.get("area")
+        if kind != "boss" and area and area[1] > 1 and area != self.area_seen:
+            # (for splitting the recordings into areas later: when each area opened, and how far the recording was)
+            if self.area_seen is not None and area[0] == self.area_seen[0] + 1:
+                self.note(f"Area {area[0]}/{area[1]} opened {now - self.stage_since:.1f}s into stage {kind}, "
+                          f"after recorded piece {getattr(self, 'script_i', 0)}/{len(getattr(self, 'script_steps', []) or [])}")
+            self.area_seen = area
         if kind == "boss":
             return self.on_boss(obs)
         return self.on_area(obs, kind)
@@ -611,6 +636,7 @@ class Brain:
         self.count_seen, self.count_at, self.nudges = None, obs.now, 0
         self.cards_seen_at = None
         self.script_i, self.script_next, self.script_on = 0, None, False
+        self.gate_wait = self.gate_open = self.gate_seen = None
         self.kind_seen = None
         if self.run_started is None:
             self.run_started = obs.now
@@ -698,6 +724,33 @@ class Brain:
             if self.script_i < len(steps):
                 if self.script_next is None:
                     self.script_next = self.stage_since + self.cfg.get("stage_settle", 1.5)
+                gates = (self.cfg.get("marines") or {}).get("gates", {}) if self.raid_total == 4 else {}
+                need = gates.get(str(self.script_i + 1))
+                area = obs.hud.get("area")
+                if need and self.cfg.get("sections", True):
+                    # this piece walks into area `need`: only once the counter says that area is open
+                    if self.gate_wait is None:
+                        self.gate_wait = now
+                    have = area[0] if area and area[1] == self.raid_total else None
+                    if have is not None:
+                        self.gate_seen = now
+                    if have is None or have < need:
+                        # counter readable and still lower: the area is still being fought, keep waiting. Counter
+                        # not readable for a while (covered by effects?): don't hang on it, go on
+                        blind = now - (self.gate_seen or self.gate_wait) >= self.cfg.get("gate_blind", 15)
+                        if not blind and now - self.gate_wait < self.cfg.get("area_timeout", 150):
+                            if now >= self.script_next:
+                                self._warn_once(f"gate-{stage}-{need}", f"Stage {stage}: waiting for area {need} to open "
+                                                f"before the next recorded movement")
+                            return []
+                        self._warn_once(f"gate-late-{stage}-{need}", f"Stage {stage}: can't see area {need} opening: going on")
+                    elif self.gate_open is None:
+                        self.gate_open = now
+                    if have is not None and have >= need:
+                        if now - self.gate_open < self.cfg.get("gate_delay", 0.5):
+                            return []
+                    self.script_next = now      # (open: go now, no need to sit out the recorded wait)
+                    self.gate_wait = self.gate_open = self.gate_seen = None
                 if now < self.script_next:
                     return []
                 wait_s, segs = steps[self.script_i]
@@ -969,8 +1022,9 @@ class Brain:
             self.castle = dict(found=None, tries=0, armed=False)
             self.boss_steps = list(mv.get("boss", []))
             self.boss_next = float("inf")   # (the walk-there time starts when the click has actually happened)
-            self.note("Marines boss: right-clicking the cannon's middle ball, then your boss recording")
-            return [("cannon", self.castle, "cannon click")]
+            self.note("Marines boss: your A/W step, then right-clicking the cannon's middle ball, then your boss recording")
+            pre = mv.get("boss_pre") or []
+            return ([("walk", self.scaled(pre), "boss step out")] if pre else []) + [("cannon", self.castle, "cannon click")]
         if self.castle is not None and self.castle.get("found") is False:
             if self.castle["tries"] >= mv.get("retries", 4):
                 self._warn_once("cannon", "Marines boss: never found the cannon: not playing the boss recording "
@@ -988,8 +1042,11 @@ class Brain:
         if self.castle is not None and self.castle.get("found") is True and not self.castle.get("armed"):
             # the click just happened (the look itself can take a few seconds): give the full time to walk there
             self.castle["armed"] = True
-            self.boss_next = now + mv.get("boss_arrive_wait", 10)
-            self.note(f"Marines boss: clicked the cannon, {mv.get('boss_arrive_wait', 10)}s to walk there")
+            # it watched you walk there: arrived = go on at once; couldn't tell = a few seconds more to be safe
+            extra = 0.3 if self.castle.get("arrived") else mv.get("boss_unsure_wait", 4)
+            self.boss_next = now + extra
+            if not self.castle.get("arrived"):
+                self.note(f"Marines boss: couldn't see you arrive, waiting {extra}s more")
             return []
         if not self.boss_steps or now < self.boss_next or self.castle is None or self.castle.get("found") is not True:
             return []

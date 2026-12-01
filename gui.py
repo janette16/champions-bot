@@ -627,27 +627,38 @@ def main():
                  "3.  Press it again, or F7, to stop at once. While it is ON it uses your keyboard and mouse: leave the PC alone.\n\n"
                  "4.  F6 starts and stops the gem farm (Tune picks which one).\n\n"
                  "5.  Ctrl+K (change it in Tune) turns the auto clicker on/off (clicks where your mouse is, only in Roblox).\n\n"
-                 "6.  Route: Consistent = the safest routes, best for AFK. Speedrun = faster routes (needs strong "
-                 "units). Click it to switch; it applies from the next raid.\n\n"
+                 "6.  Path (the button with the arrow): Default, or Path 2 if Default doesn't work well for you (Curse City). "
+                 "It applies from the next raid. Marines is the same for both.\n\n"
                  "If something goes wrong, send the lines in the log (or champions.log) to XinRosa.")
         tk.Label(win, text=steps, bg=BG, fg=TEXT, font=f_base, wraplength=320, justify="left").pack(anchor="w", padx=16, pady=16)
 
-    # Route: Consistent (the safe routes) or Speedrun (the faster ones). Applies from the next raid.
+    # Path: which Curse City path the bot plays (Marines is the same for both). Click it: a list opens.
+    PATHS = (("1", "Default", "Default"), ("2", "Path 2", "Path 2"))
+
     def route_text():
         cfg = C.SHARED.get("cfg") or {}
-        return "⚡ Speedrun" if cfg.get("route") == "speedrun" else "✓ Consistent"
+        cur = str(cfg.get("path", "1"))
+        return next((short for key, short, _ in PATHS if key == cur), "Default") + "  ▾"
 
-    def toggle_route():
+    def set_path(key):
         cfg = C.SHARED.get("cfg")
         if cfg is None:
             return
-        cfg["route"] = "consistent" if cfg.get("route") == "speedrun" else "speedrun"
-        C.save_user_config({"route": cfg["route"]})
+        cfg["path"] = key
+        C.save_user_config({"path": key})
         route_chip.config(text=route_text())
-        C.log("Route: " + ("Speedrun (faster routes; parts not recorded yet don't move)" if cfg["route"] == "speedrun"
-                           else "Consistent (the safe routes)") + (": from the next raid" if C.ENABLED else ""))
+        C.log("Curse City: " + ("Default path" if key == "1" else "Path 2")
+              + (": from the next raid" if C.ENABLED else ""))
 
-    route_chip = pill(chips, route_text(), toggle_route, ACCENT)
+    path_menu = tk.Menu(root, tearoff=0, bg=PANEL, fg=TEXT, activebackground=ACCENT, activeforeground=BG,
+                        font=f_base, bd=0)
+    for key, _short, long_ in PATHS:
+        path_menu.add_command(label=long_, command=lambda k=key: set_path(k))
+
+    def open_paths():
+        path_menu.tk_popup(route_chip.winfo_rootx(), route_chip.winfo_rooty() + route_chip.winfo_height())
+
+    route_chip = pill(chips, route_text(), open_paths, ACCENT)
     route_chip.pack(side="left", padx=(8, 0))
 
     pill(chips, "⚙ Tune", open_settings, ACCENT).pack(side="right")

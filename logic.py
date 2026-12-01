@@ -129,9 +129,11 @@ DEFAULT_CONFIG = {
 }
 
 
-# SPEEDRUN: a second set of routes, picked with "route": "speedrun" (the window's Route switch). Nothing here is
+# SPEEDRUN: the routes the bot plays (the old "Consistent" ones above are no longer used). Curse City has two
+# paths to pick from in the window ("path": "1" or "2"); Marines is the same for both. Nothing here is
 # shared with the Consistent routes above: these are separate copies, changed only on purpose.
-DEFAULT_CONFIG["route"] = "consistent"
+DEFAULT_CONFIG["route"] = "speedrun"   # (always: the Consistent / Speedrun switch is gone)
+DEFAULT_CONFIG["path"] = "1"           # Curse City: "1" = the classic speedrun path, "2" = the lantern path
 DEFAULT_CONFIG["speedrun"] = {
     # Marines: the same castle-banner click, then your speedrun recording right away (no walk-up wait: your Qs are
     # in the recording). The boss part is an exact copy of the Consistent one (its own copy, changed separately).
@@ -176,6 +178,36 @@ DEFAULT_CONFIG["speedrun"] = {
                               [0.832, "q", 0.094], [1.001, "q", 0.087], [1.157, "q", 0.052], [1.571, "a", 0.237],
                               [2.753, "a", 0.074], [3.463, "space", 0.13], [3.585, "s", 1.142], [3.747, "q", 0.132],
                               [4.297, "q", 0.187], [4.926, "w", 0.212], [5.32, "d", 0.942], [7.076, "s", 0.794]]},
+                          # part 2: after part 1, into area 1's fight spot (then it stands while they die: 2/3 next)
+                          {"gate": None, "gap": 1.0, "keys": [
+                              [0.0, "a", 0.631], [1.703, "w", 1.852], [2.001, "q", 0.135], [4.046, "a", 0.28],
+                              [4.68, "w", 1.609], [6.774, "a", 2.444]]},
+                          # area 1 cleared (2/3): into area 2 (then it fights there; small D + W step)
+                          {"gate": 2, "gap": 0, "keys": [
+                              [0.0, "a", 0.952], [1.693, "w", 3.13], [5.779, "a", 0.5], [6.777, "w", 1.053],
+                              [14.737, "d", 0.217], [15.779, "w", 0.381]]},
+                          # area 2 cleared (3/3): right-click the red lantern (Click to Move), then your keys
+                          # timed from that click; then the cards come
+                          {"gate": 3, "gap": 0, "click": "lantern", "click_fx": 0.511, "click_fy": 0.393, "keys": [
+                              [4.01, "s", 0.785], [5.416, "d", 1.739], [7.457, "w", 0.849], [8.428, "a", 0.85],
+                              [9.575, "w", 1.82]]},
+                      ] for n in (1, 2, 3)},
+                  # boss: from the start of the boss stage; it ends at the chests (then E after VICTORY)
+                  boss_timeline=[[0.0, "a", 0.264], [0.428, "s", 0.843], [0.553, "q", 0.13], [1.913, "a", 1.074],
+                                [2.226, "q", 0.119], [4.003, "s", 0.403], [4.584, "d", 0.988], [6.135, "w", 1.807],
+                                [6.55, "q", 0.122], [7.126, "q", 0.115], [7.783, "q", 0.087], [11.564, "d", 0.054]]),
+}
+# Curse City PATH 1: the classic speedrun path (v10, 50 wins / 0 losses at 4:34 for a player): same part 1 and
+# boss as path 2, then your 3:19 recording (no lantern click)
+DEFAULT_CONFIG["speedrun"]["curse_path1"] = dict(
+    copy.deepcopy(DEFAULT_CONFIG["speedrun"]["curse"]),
+    timeline={str(n): [
+                          # part 1: from the spawn, right at the start
+                          {"gate": None, "gap": 0, "keys": [
+                              [0.0, "space", 0.118], [0.19, "d", 1.043], [0.446, "q", 0.087], [0.674, "q", 0.093],
+                              [0.832, "q", 0.094], [1.001, "q", 0.087], [1.157, "q", 0.052], [1.571, "a", 0.237],
+                              [2.753, "a", 0.074], [3.463, "space", 0.13], [3.585, "s", 1.142], [3.747, "q", 0.132],
+                              [4.297, "q", 0.187], [4.926, "w", 0.212], [5.32, "d", 0.942], [7.076, "s", 0.794]]},
                           # part 2: right after part 1
                           {"gate": None, "gap": 0.3, "keys": [
                               [0.0, "a", 0.77], [1.608, "w", 2.7], [1.727, "q", 0.11], [3.405, "q", 0.115],
@@ -189,11 +221,7 @@ DEFAULT_CONFIG["speedrun"] = {
                               [5.163, "w", 0.475], [5.358, "q", 0.155], [6.722, "a", 0.92], [8.479, "s", 0.11],
                               [8.674, "a", 0.082], [9.036, "w", 1.178]]},
                       ] for n in (1, 2, 3)},
-                  # boss: from the start of the boss stage; it ends at the chests (then E after VICTORY)
-                  boss_timeline=[[0.0, "a", 0.264], [0.428, "s", 0.843], [0.553, "q", 0.13], [1.913, "a", 1.074],
-                                [2.226, "q", 0.119], [4.003, "s", 0.403], [4.584, "d", 0.988], [6.135, "w", 1.807],
-                                [6.55, "q", 0.122], [7.126, "q", 0.115], [7.783, "q", 0.087], [11.564, "d", 0.054]]),
-}
+)
 
 
 def merged_config(user):
@@ -379,9 +407,13 @@ class Brain:
         """The "marines" / "curse" settings of the route this raid uses. The choice is taken when a raid starts, so
         switching while a raid runs only changes the next raid."""
         if self.route_mode is None:
-            self.route_mode = self.cfg.get("route", "consistent")
+            self.route_mode = "speedrun"          # (always now: the Consistent routes aren't used any more)
+            self.path_mode = str(self.cfg.get("path", "1"))
         if self.route_mode == "speedrun":
-            return (self.cfg.get("speedrun") or {}).get(name) or {}
+            sp = self.cfg.get("speedrun") or {}
+            if name == "curse" and self.path_mode == "1" and sp.get("curse_path1"):
+                return sp["curse_path1"]
+            return sp.get(name) or {}
         return self.cfg.get(name) or {}
 
     def unrecorded(self, kind):
@@ -437,6 +469,7 @@ class Brain:
         self.retry_at = None
         self.results_seen = None
         self.route_mode = None     # "consistent" / "speedrun": taken from the config when the raid starts
+        self.path_mode = "1"       # Curse City path ("1" / "2"): taken from the config when the raid starts
         self.count_seen = None     # last enemy count and when it last changed (to spot a stuck character)
         self.count_at = None
         self.nudges = 0
@@ -536,12 +569,12 @@ class Brain:
             self.note("Chest is there: the boss is down" if chest else "VICTORY: the boss is down, the chest comes next")
         title = obs.hud.get("title")
         area = obs.hud.get("area")
-        if not title and self.stage is None and self.cfg.get("route") == "speedrun" and has_phrase(lines, "starting in", 0.8):
+        if not title and self.stage is None and has_phrase(lines, "starting in", 0.8):
             # the "Curse City - Raid - Starting in 3" banner covers the top bar, but you can already move:
             # Speedrun Curse City starts its first part right away
             total = 3 if has_phrase(lines, "curse city", 0.8) else 4 if has_phrase(lines, "marines", 0.85) else self.raid_total
             coming = self.expect if self.expect in (1, 2, 3, "boss") else (1 if self.expect is None else None)
-            sc = (self.cfg.get("speedrun") or {}).get("curse", {})
+            sc = self.section("curse")
             if total == 3 and coming and (sc.get("boss_timeline") if coming == "boss"
                                           else sc.get("timeline", {}).get(str(coming))):
                 self.raid_total = 3
@@ -779,7 +812,7 @@ class Brain:
         if self.unrecorded(kind):
             name = "the boss" if kind == "boss" else f"stage {kind}"
             self._warn_once(f"speed-none-{kind}", f"Speedrun: {name} of this raid isn't recorded yet, so the bot "
-                            "doesn't move (switch Route to Consistent)")
+                            "doesn't move")
             return []
         if kind == "boss":
             return self.on_boss(obs)
@@ -881,12 +914,15 @@ class Brain:
         if now < ready:
             return []
         keys = part["keys"]
-        self.tl_end = now + max(t + held for t, _, held in keys)
+        self.tl_end = now + max(t + held for t, _, held in keys) + (1.5 if part.get("click") else 0)
         self.tl_i += 1
         self.gate_wait = self.gate_open = self.gate_seen = None
         self.last_walk = now
         self.note(f"Stage {stage}: speedrun part {self.tl_i}/{len(parts)} ("
                   + " ".join(f"{k}{held:g}" for _, k, held in keys) + ")")
+        if part.get("click") == "lantern":
+            self.note(f"Stage {stage}: right-clicking the red lantern, then your keys")
+            return [("lantern", part, f"speedrun part {self.tl_i}")]
         return [("timed", keys, f"speedrun part {self.tl_i}")]
 
     def route(self, stage):

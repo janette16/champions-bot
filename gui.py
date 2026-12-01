@@ -323,7 +323,7 @@ def main():
         return win
 
     def open_settings():
-        win = popup("Tune", 660)
+        win = popup("Tune", 890)
         tk.Label(win, text="WALKING SPEED", bg=BG, fg=ACCENT, font=f_bold).pack(anchor="w", padx=16, pady=(16, 2))
         tk.Label(win, text="1.0 = as recorded.  1.1 = walks 10% longer (slow character).  0.9 = shorter.",
                  bg=BG, fg=MUTED, font=f_base, wraplength=320, justify="left").pack(anchor="w", padx=16)
@@ -449,6 +449,73 @@ def main():
         tk.Label(win, text="Clicks where your mouse is, only while Roblox is in front. Press the key again to stop. "
                  "Hold Ctrl / Alt / Shift with it for a combo.", bg=BG, fg=MUTED, font=f_base, wraplength=320,
                  justify="left").pack(anchor="w", padx=16, pady=(4, 0))
+
+        # Discord webhook: updates (stats + screenshot) to your own channel
+        tk.Label(win, text="DISCORD WEBHOOK", bg=BG, fg=ACCENT, font=f_bold).pack(anchor="w", padx=16, pady=(16, 2))
+        cfgw = C.SHARED.get("cfg") or {}
+        url_var = tk.StringVar(value=cfgw.get("webhook_url", ""))
+        wrow = tk.Frame(win, bg=BG)
+        wrow.pack(fill="x", padx=16)
+        tk.Entry(wrow, textvariable=url_var, width=30, show="•", bg=PANEL, fg=TEXT, insertbackground=TEXT,
+                 relief="flat", highlightbackground=EDGE, highlightthickness=1, font=f_base).pack(side="left", ipady=2)
+        wmode = tk.StringVar(value=cfgw.get("webhook_mode", "raids"))
+        wraids = tk.StringVar(value=str(cfgw.get("webhook_raids", 5)))
+        wmins = tk.StringVar(value=str(cfgw.get("webhook_minutes", 30)))
+        wshot = tk.BooleanVar(value=bool(cfgw.get("webhook_shot", True)))
+        walert = tk.BooleanVar(value=bool(cfgw.get("webhook_alerts", True)))
+        wr1 = tk.Frame(win, bg=BG)
+        wr1.pack(fill="x", padx=12, pady=(6, 0))
+        wkw = dict(variable=wmode, bg=BG, fg=TEXT, selectcolor=PANEL, activebackground=BG, activeforeground=TEXT,
+                   font=f_base)
+        tk.Radiobutton(wr1, text="Every", value="raids", **wkw).pack(side="left")
+        tk.Entry(wr1, textvariable=wraids, width=4, **entry_kw).pack(side="left", padx=4)
+        tk.Label(wr1, text="raids", bg=BG, fg=TEXT, font=f_base).pack(side="left")
+        wr2 = tk.Frame(win, bg=BG)
+        wr2.pack(fill="x", padx=12)
+        tk.Radiobutton(wr2, text="Every", value="minutes", **wkw).pack(side="left")
+        tk.Entry(wr2, textvariable=wmins, width=4, **entry_kw).pack(side="left", padx=4)
+        tk.Label(wr2, text="minutes", bg=BG, fg=TEXT, font=f_base).pack(side="left")
+        ckw = dict(bg=BG, fg=TEXT, selectcolor=PANEL, activebackground=BG, activeforeground=TEXT, font=f_base)
+        tk.Checkbutton(win, text="Include a screenshot", variable=wshot, **ckw).pack(anchor="w", padx=12)
+        tk.Checkbutton(win, text="Alert: 3 losses in a row / stuck 15 min", variable=walert, **ckw).pack(anchor="w",
+                                                                                                         padx=12)
+        wr3 = tk.Frame(win, bg=BG)
+        wr3.pack(fill="x", padx=16, pady=(6, 0))
+        wnote = tk.Label(wr3, text="", bg=BG, fg=MUTED, font=f_base)
+
+        def apply_webhook(test=False):
+            url = url_var.get().strip()
+            if url and not C.webhook_ok(url):
+                wnote.config(text="not a Discord webhook URL", fg=RED)
+                return
+            try:
+                n_r = max(1, int(float(wraids.get() or 5)))
+                n_m = max(1, int(float(wmins.get() or 30)))
+            except ValueError:
+                wnote.config(text="raids / minutes: numbers", fg=RED)
+                return
+            changes = {"webhook_url": url, "webhook_mode": wmode.get(), "webhook_raids": n_r,
+                       "webhook_minutes": n_m, "webhook_shot": bool(wshot.get()),
+                       "webhook_alerts": bool(walert.get())}
+            cfg_ = C.SHARED.get("cfg")
+            if cfg_ is not None:
+                cfg_.update(changes)
+            C.save_user_config(changes)
+            if test:
+                threading.Thread(target=C.webhook_test, daemon=True).start()
+                wnote.config(text="saved - test sent", fg=GREEN)
+            else:
+                C.log("Webhook: " + ("off (no URL)" if not url else f"every {n_r} raids" if wmode.get() == "raids"
+                                     else f"every {n_m} minutes"))
+                wnote.config(text="saved", fg=GREEN)
+
+        tk.Button(wr3, text="Apply", command=apply_webhook, bg=ACCENT, fg=BG, relief="flat", bd=0, padx=12,
+                  font=f_bold, cursor="hand2").pack(side="left")
+        pill(wr3, "Test", lambda: apply_webhook(test=True)).pack(side="left", padx=8)
+        wnote.pack(side="left")
+        tk.Label(win, text="Discord: your channel > Edit Channel > Integrations > Webhooks > New Webhook > Copy URL, "
+                 "paste it here. Keep the URL private (anyone with it can post there).", bg=BG, fg=MUTED,
+                 font=f_base, wraplength=320, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
 
     def open_cards():
         win = popup("Card priority", 600)

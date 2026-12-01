@@ -24,6 +24,9 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
+import uuid
 from ctypes import wintypes
 from pathlib import Path
 
@@ -1988,6 +1991,156 @@ def load_stats():
         return {"raids": 0}
 
 
+# --- Discord webhook ---------------------------------------------------------------------------------------------
+
+WEBHOOK = {"since": 0, "last": 0.0, "streak": 0, "progress": 0.0, "stuck_told": False, "on_at": None}
+
+
+def webhook_ok(url):
+    return isinstance(url, str) and re.match(r"https://(ptb\.|canary\.)?discord(app)?\.com/api/webhooks/\d+/[\w-]+",
+                                             url.strip()) is not None
+
+
+def wl_text(d):
+    """(wins, losses, win %, raids per hour, average raid) as text, like the window's WIN / LOSS panel."""
+    wins, losses = d.get("wins", 0), d.get("losses", 0)
+    pct = f"{round(100 * wins / (wins + losses))}%" if wins + losses else "-"
+    rph = f"{3600 * d['cycles'] / d['cycle_secs']:.1f}" if d.get("cycles") and d.get("cycle_secs") else "-"
+    avg = d.get("raid_secs", 0) / d["timed"] if d.get("timed") else None
+    avg = f"{int(avg // 60)}:{int(avg % 60):02d}" if avg else "-"
+    return str(wins), str(losses), pct, rph, avg
+
+
+def webhook_post(url, payload, image=None):
+    """Sends one message to the Discord webhook (in the background: the bot never waits for it)."""
+    def go():
+        boundary = uuid.uuid4().hex
+        parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="payload_json"\r\n'
+                 f'Content-Type: application/json\r\n\r\n{json.dumps(payload)}\r\n'.encode()]
+        if image is not None:
+            parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="files[0]"; filename="raid.jpg"\r\n'
+                         f'Content-Type: image/jpeg\r\n\r\n'.encode() + image + b"\r\n")
+        parts.append(f"--{boundary}--\r\n".encode())
+        req = urllib.request.Request(url.strip(), data=b"".join(parts), method="POST", headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "User-Agent": "ChampionsRaidBot (https://github.com/janette16/champions-bot, 1)"})
+        try:
+            urllib.request.urlopen(req, timeout=20).close()
+        except urllib.error.HTTPError as e:
+            log(f"!! Webhook: Discord said {e.code}" + (" (the webhook URL is wrong or was deleted)"
+                                                         if e.code in (401, 404) else ""))
+        except Exception as e:
+            log(f"!! Webhook: couldn't send ({type(e).__name__}: no internet?)")
+    threading.Thread(target=go, daemon=True, name="webhook").start()
+
+
+def webhook_shot(hwnd):
+    """The Roblox window as a JPEG (bytes), or None."""
+    try:
+        rect = client_rect(hwnd) if hwnd else None
+        if not rect:
+            return None
+        with mss.MSS() as s:
+            img = cv2.cvtColor(np.asarray(s.grab(rect)), cv2.COLOR_BGRA2BGR)
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        return buf.tobytes() if ok else None
+    except Exception:
+        return None
+
+
+def webhook_send(cfg, title, colour, hwnd=None, text=None, force_shot=False):
+    """A message with the stats (session and all time) and, if wanted, a screenshot."""
+    url = cfg.get("webhook_url", "")
+    if not webhook_ok(url):
+        return False
+    brain, stats = SHARED.get("brain"), SHARED.get("stats") or {}
+    session = brain.session if brain is not None else {}
+    now_v, all_v = wl_text(session), wl_text(stats)
+    names = ("Wins", "Losses", "Win %", "Raids / hour", "Avg raid")
+    fields = [{"name": n, "value": f"**{a}**\nall time {b}", "inline": True} for n, a, b in zip(names, now_v, all_v)]
+    raids = brain.runs if brain is not None else 0
+    fields.append({"name": "Raids", "value": f"**{raids}**\nall time {stats.get('raids', 0)}", "inline": True})
+    if WEBHOOK["on_at"] is not None:
+        secs = int(time.monotonic() - WEBHOOK["on_at"])
+        fields.append({"name": "Session time", "value": f"{secs // 3600}h {secs % 3600 // 60:02d}m {secs % 60:02d}s",
+                       "inline": True})
+    if brain is not None and brain.last_run_seconds:
+        last = brain.last_run_seconds
+        how = {"win": "won", "lost": "lost", "timeout": "lost (out of time)"}.get(brain.last_result, "done")
+        fields.append({"name": "Last raid", "value": f"{how}, {int(last // 60)}m{int(last % 60):02d}s", "inline": True})
+    embed = {"title": title, "color": colour, "fields": fields,
+             "footer": {"text": "Champions Raid Bot - by XinRosa"},
+             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    if text:
+        embed["description"] = text
+    if callable(hwnd):
+        hwnd = hwnd()
+    image = webhook_shot(hwnd) if (cfg.get("webhook_shot", True) or force_shot) else None
+    if image is not None:
+        embed["image"] = {"url": "attachment://raid.jpg"}
+    webhook_post(url, {"embeds": [embed]}, image)   # (the name / picture: the webhook's own, set in Discord)
+    return True
+
+
+def webhook_test():
+    """The Test button in Tune: one message now, with a screenshot if Roblox is open."""
+    cfg = SHARED.get("cfg") or {}
+    if not webhook_ok(cfg.get("webhook_url", "")):
+        log("!! Webhook: paste a Discord webhook URL first (https://discord.com/api/webhooks/...)")
+        return
+    hwnd = find_roblox_window()
+    webhook_send(cfg, "Test: the bot can post here", 0xFFB020, hwnd,
+                 text="This is where your raid updates will show up." + ("" if hwnd else " (Roblox isn't open, "
+                                                                          "so no screenshot)"), force_shot=True)
+    log("Webhook: test message sent - check your Discord channel")
+
+
+def webhook_after_raid(cfg, brain, hwnd):
+    """After each counted raid: the regular update (every N raids) and the losses-in-a-row alert."""
+    if not webhook_ok(cfg.get("webhook_url", "")):
+        return
+    WEBHOOK["progress"] = time.monotonic()
+    WEBHOOK["stuck_told"] = False
+    if brain.last_result in ("lost", "timeout"):
+        WEBHOOK["streak"] += 1
+        if WEBHOOK["streak"] == 3 and cfg.get("webhook_alerts", True):
+            webhook_send(cfg, "⚠️ 3 losses in a row", 0xFF6B6B, hwnd, force_shot=True)
+    elif brain.last_result == "win":
+        WEBHOOK["streak"] = 0
+    if cfg.get("webhook_mode", "raids") == "raids":
+        WEBHOOK["since"] += 1
+        if WEBHOOK["since"] >= max(1, int(cfg.get("webhook_raids", 5) or 5)):
+            WEBHOOK["since"] = 0
+            webhook_send(cfg, f"Raid update - {brain.runs} raids", 0x7EE081, hwnd)
+    else:
+        # every N minutes: once the time is up, sent here at the next results screen (screenshot of the result)
+        every = max(1.0, float(cfg.get("webhook_minutes", 30) or 30)) * 60
+        if time.monotonic() - WEBHOOK["last"] >= every:
+            WEBHOOK["last"] = time.monotonic()
+            webhook_send(cfg, f"Raid update - {brain.runs} raids", 0x7EE081, hwnd)
+
+
+def webhook_tick(cfg, hwnd):
+    """While the bot runs: the 'nothing finished for 15 minutes' alert (its screenshot shows what it's stuck on)."""
+    if not webhook_ok(cfg.get("webhook_url", "")):
+        return
+    now = time.monotonic()
+    if (cfg.get("webhook_alerts", True) and not WEBHOOK["stuck_told"] and WEBHOOK["progress"]
+            and now - WEBHOOK["progress"] > 15 * 60):
+        WEBHOOK["stuck_told"] = True
+        webhook_send(cfg, "⚠️ No raid finished for 15 minutes", 0xFF6B6B, hwnd,
+                     text="It may be stuck: have a look.", force_shot=True)
+
+
+def webhook_on():
+    """The bot was switched on: the timers start now."""
+    WEBHOOK["last"] = time.monotonic()
+    WEBHOOK["on_at"] = time.monotonic()   # (session time: since the bot was switched on)
+    WEBHOOK["progress"] = time.monotonic()
+    WEBHOOK["stuck_told"] = False
+    WEBHOOK["streak"] = 0
+
+
 # --- doing what the brain says -----------------------------------------------------------------------------------
 
 class Runner:
@@ -2139,6 +2292,7 @@ def main():
         ENABLED = on
         STOP.clear()
         if on:
+            webhook_on()
             brain.reset_run()
             brain.run_started = None
             brain.last_results_at = None  # (time spent OFF isn't part of raids per hour)
@@ -2499,6 +2653,8 @@ def main():
                         STATS_FILE.write_text(json.dumps(stats), encoding="utf-8")
                     except OSError:
                         pass
+                    webhook_after_raid(cfg, brain, lambda: runner.hwnd or find_roblox_window())
+                webhook_tick(cfg, lambda: runner.hwnd or find_roblox_window())
                 if (brain.known_at is not None and time.monotonic() - brain.known_at > 90
                         and time.monotonic() - last_unknown > 300):
                     last_unknown = time.monotonic()

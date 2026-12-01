@@ -19,6 +19,13 @@ from difflib import SequenceMatcher
 
 DEFAULT_CONFIG = {
     "tick": 0.7,                  # seconds between looks at the screen
+    # Discord webhook (your own channel): stats + a screenshot every N raids or every N minutes, and alerts
+    "webhook_url": "",
+    "webhook_mode": "raids",      # "raids": every webhook_raids raids, "minutes": every webhook_minutes minutes
+    "webhook_raids": 5,
+    "webhook_minutes": 30,
+    "webhook_shot": True,         # a screenshot of the Roblox window with each message
+    "webhook_alerts": True,       # 3 losses in a row / no raid finished for 15 minutes
     "walk_scale": 1.0,            # 1.1 = walk 10% longer everywhere (a slower character), 0.9 = shorter
     "stage_settle": 1.5,          # seconds after a stage shows up before the first walk
     "spawn_grace": 8,             # an area with no enemies seen counts as clear after this many seconds

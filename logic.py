@@ -165,7 +165,34 @@ DEFAULT_CONFIG["speedrun"] = {
                             [1.696, "q", 0.146], [7.973, "a", 0.565], [12.533, "w", 0.77], [13.889, "d", 0.589]]},
                     ] for n in (1, 2, 3)}),
     # Curse City: the whole route is re-recorded (stages and boss); the back-corner walk is kept until then
-    "curse": dict(copy.deepcopy(DEFAULT_CONFIG["curse"]), scripts={}, boss=[], gates={}),
+    "curse": dict(copy.deepcopy(DEFAULT_CONFIG["curse"]), scripts={}, boss=[], gates={},
+                  # no back-corner walk: part 1 starts as soon as the stage shows (you move during the countdown)
+                  start_delay=0.0,
+                  # stages 1-3: the same recording each
+                  timeline={str(n): [
+                          # part 1: from the spawn, right at the start
+                          {"gate": None, "gap": 0, "keys": [
+                              [0.0, "space", 0.118], [0.19, "d", 1.043], [0.446, "q", 0.087], [0.674, "q", 0.093],
+                              [0.832, "q", 0.094], [1.001, "q", 0.087], [1.157, "q", 0.052], [1.571, "a", 0.237],
+                              [2.753, "a", 0.074], [3.463, "space", 0.13], [3.585, "s", 1.142], [3.747, "q", 0.132],
+                              [4.297, "q", 0.187], [4.926, "w", 0.212], [5.32, "d", 0.942], [7.076, "s", 0.794]]},
+                          # part 2: right after part 1
+                          {"gate": None, "gap": 0.3, "keys": [
+                              [0.0, "a", 0.77], [1.608, "w", 2.7], [1.727, "q", 0.11], [3.405, "q", 0.115],
+                              [4.302, "a", 1.862], [4.964, "q", 0.141]]},
+                          # area 1 cleared (2/3): on to area 2
+                          {"gate": 2, "gap": 0, "keys": [
+                              [0.0, "a", 0.969], [1.971, "w", 2.474], [2.153, "q", 0.146], [3.411, "q", 0.136]]},
+                          # area 2 cleared (3/3): on to area 3, then the cards come
+                          {"gate": 3, "gap": 0, "keys": [
+                              [0.0, "a", 0.383], [0.994, "w", 1.674], [1.341, "q", 0.092], [2.934, "d", 1.93],
+                              [5.163, "w", 0.475], [5.358, "q", 0.155], [6.722, "a", 0.92], [8.479, "s", 0.11],
+                              [8.674, "a", 0.082], [9.036, "w", 1.178]]},
+                      ] for n in (1, 2, 3)},
+                  # boss: from the start of the boss stage; it ends at the chests (then E after VICTORY)
+                  boss_timeline=[[0.0, "a", 0.264], [0.428, "s", 0.843], [0.553, "q", 0.13], [1.913, "a", 1.074],
+                                [2.226, "q", 0.119], [4.003, "s", 0.403], [4.584, "d", 0.988], [6.135, "w", 1.807],
+                                [6.55, "q", 0.122], [7.126, "q", 0.115], [7.783, "q", 0.087], [11.564, "d", 0.054]]),
 }
 
 
@@ -363,7 +390,7 @@ class Brain:
             return False
         sec = self.section("marines" if self.raid_total == 4 else "curse")
         if kind == "boss":
-            return not sec.get("boss")
+            return not (sec.get("boss") or sec.get("boss_timeline"))
         return not (sec.get("scripts", {}).get(str(kind)) or sec.get("timeline", {}).get(str(kind)))
 
     # -- bookkeeping --
@@ -509,6 +536,18 @@ class Brain:
             self.note("Chest is there: the boss is down" if chest else "VICTORY: the boss is down, the chest comes next")
         title = obs.hud.get("title")
         area = obs.hud.get("area")
+        if not title and self.stage is None and self.cfg.get("route") == "speedrun" and has_phrase(lines, "starting in", 0.8):
+            # the "Curse City - Raid - Starting in 3" banner covers the top bar, but you can already move:
+            # Speedrun Curse City starts its first part right away
+            total = 3 if has_phrase(lines, "curse city", 0.8) else 4 if has_phrase(lines, "marines", 0.85) else self.raid_total
+            coming = self.expect if self.expect in (1, 2, 3, "boss") else (1 if self.expect is None else None)
+            sc = (self.cfg.get("speedrun") or {}).get("curse", {})
+            if total == 3 and coming and (sc.get("boss_timeline") if coming == "boss"
+                                          else sc.get("timeline", {}).get(str(coming))):
+                self.raid_total = 3
+                self.note(f"'Starting in' banner: Curse City {'boss' if coming == 'boss' else f'stage {coming}'}, "
+                          "starting your speedrun recording")
+                title = ("boss",) if coming == "boss" else ("stage", coming)
         if (self.expect in (1, 2, 3) and self.stage is None and self.expect_since is not None
                 and now - self.expect_since >= (20.0 if self.expect == 1 else 8.0)):   # (after Retry: loading)
             hud = obs.hud
@@ -788,7 +827,14 @@ class Brain:
         self.boss_next = 0.0
         self.script_steps = self.cfg.get("scripts", {}).get(str(kind), [])
         self.script_on = kind != "boss" and not self.walks and str(kind) in self.cfg.get("scripts", {})
-        if kind != "boss" and not self.walks and self.raid_total == 3 and str(kind) in curse.get("scripts", {}):
+        ctl = curse.get("timeline", {}).get(str(kind)) if kind != "boss" and self.raid_total == 3 else None
+        if ctl and not self.walks:
+            # Speedrun Curse City: your parts as exact timelines, the first right as the stage shows
+            self.timeline, self.tl_i, self.tl_end = ctl, 0, None
+            self.tl_first = obs.now + curse.get("start_delay", 0.0)
+            self.script_on = True
+            self.note("Curse City: your speedrun recording")
+        elif kind != "boss" and not self.walks and self.raid_total == 3 and str(kind) in curse.get("scripts", {}):
             self.script_steps = curse["scripts"][str(kind)]
             self.script_on = True
             self.prep_pending = True
@@ -813,7 +859,8 @@ class Brain:
         if self.tl_i >= len(parts):
             return []   # all played: the units fight, the cards come
         part = parts[self.tl_i]
-        ready = self.script_next if self.tl_i == 0 else self.tl_end + part.get("gap", 0)
+        first = self.script_next if self.script_next is not None else getattr(self, "tl_first", None)
+        ready = first if self.tl_i == 0 else self.tl_end + part.get("gap", 0)
         if ready is None:
             return []
         need = part.get("gate")
@@ -1124,6 +1171,16 @@ class Brain:
             return self.marines_boss(obs, marines)
         if not self.boss_walked:
             cv = (self.section("curse") or None) if self.raid_total == 3 else None
+            if cv and cv.get("boss_timeline"):
+                # Speedrun Curse City: your boss recording as an exact timeline, right as the boss stage shows
+                if now - self.stage_since < cv.get("start_delay", 0.0):
+                    return []
+                self.boss_walked = True
+                self.last_walk = now
+                keys = cv["boss_timeline"]
+                self.note("Curse City boss: your speedrun recording (" +
+                          " ".join(f"{k}{held:g}" for _, k, held in keys) + ")")
+                return [("timed", keys, "speedrun boss")]
             bp = (cv or {}).get("boss_prep")
             if now - self.stage_since < (cv.get("prep_wait", 4.5) if bp else self.cfg.get("stage_settle", 1.5)):
                 return []
@@ -1143,7 +1200,8 @@ class Brain:
             # always take the one small step forward, a while after arriving at the fight spot (it kept the
             # character close to where the boss falls, so the chests end up near)
             after = self.cfg.get("boss_nudge_after", 12)
-            if (now - (self.last_walk or now) >= after and self.nudges < self.cfg.get("boss_nudges", 1)):
+            own = self.raid_total == 3 and self.section("curse").get("boss_timeline")   # (Speedrun: you end at the chests)
+            if (not own and now - (self.last_walk or now) >= after and self.nudges < self.cfg.get("boss_nudges", 1)):
                 self.nudges += 1
                 self.count_at = now
                 self.last_walk = now
@@ -1225,6 +1283,14 @@ class Brain:
             self.note("Marines boss: your A/W step, then right-clicking the cannon's middle ball, then your boss recording")
             pre = mv.get("boss_pre") or []
             return ([("walk", self.scaled(pre), "boss step out")] if pre else []) + [("cannon", self.castle, "cannon click")]
+        if (self.castle is not None and self.castle.get("found") is False and self.castle.get("clicked")
+                and self.castle.get("lost")):
+            # it clicked the cannon earlier (but didn't see you walk), and now the cannon can't be seen at all: you
+            # walked there and stand right at it (too close to recognise). Play the boss recording from here.
+            self.note("Marines boss: clicked the cannon before and now it's too close to see: you're at it, "
+                      "playing the boss recording")
+            self.castle["found"], self.castle["arrived"] = True, False
+            return []
         if self.castle is not None and self.castle.get("found") is False:
             if self.castle["tries"] >= mv.get("retries", 4):
                 self._warn_once("cannon", "Marines boss: never found the cannon: not playing the boss recording "
@@ -1234,7 +1300,7 @@ class Brain:
                 return []
             self.castle["found"] = None
             self.castle["tries"] += 1
-            if self.castle["tries"] == 1:
+            if self.castle["tries"] == 1 and not self.castle.get("clicked"):
                 # your units can stand in front of the cannon: step forward once so it shows, then look again
                 self.note("Marines boss: cannon hidden: holding W for half a second, then looking again")
                 return [("walk", [["w", 0.5]], "uncover the cannon"), ("cannon", self.castle, "cannon click again")]

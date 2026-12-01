@@ -965,9 +965,12 @@ def cannon_click(cfg, rect):
         pause(0.3)
     if point is None:
         log(f"!! Marines: can't see the boss cannon (best match {CANNON_SCORE[0]:.2f}): not clicking (will look again)")
+        cfg["lost"] = True       # (after an earlier click: most likely you're right at it, too close to recognise)
         return False, False
+    cfg["lost"] = False
     log(f"Marines: boss cannon (middle ball) found, right-clicking it {point}, match {CANNON_SCORE[0]:.2f}")
     right_click_at(rect["left"] + point[0], rect["top"] + point[1], quick=True)
+    cfg["clicked"] = True
     t0 = time.monotonic()
     w = rect["width"]
 
@@ -1003,6 +1006,8 @@ def cannon_click(cfg, rect):
                 if calm >= 4:
                     log(f"Marines: at the cannon ({el:.1f}s after the click)")
                     return True, True
+            if not moved and el > 7.0:
+                break   # (never saw you walk: don't watch the whole 12s, the recording plays after the usual wait)
             if not moved and el > 1.2 and not again_done:
                 again_done = True
                 if p is not None:
@@ -1010,8 +1015,9 @@ def cannon_click(cfg, rect):
                     right_click_at(rect["left"] + p[0], rect["top"] + p[1], quick=True)
                     point = p
     if not moved:
-        log("!! Marines: you never started walking to the cannon: trying again")
-        return False, False      # (not clicked as far as the plan goes: it looks and clicks again)
+        # clicked, but walking wasn't seen (units / effects in front of the cannon): no more clicks or steps after a
+        # cannon click, the boss recording plays (after the usual "couldn't see you arrive" wait)
+        log("Marines: clicked the cannon but couldn't see you walk there: playing the boss recording anyway")
     return True, False
 
 

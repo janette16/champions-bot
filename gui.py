@@ -52,13 +52,88 @@ except Exception:
 BG, PANEL, EDGE, TEXT, MUTED = "#0f0e0d", "#1a1816", "#2e2a26", "#f5efe6", "#9a9086"
 ACCENT, ACCENT2, GREEN, RED, CYAN = "#ffb020", "#ff4d6d", "#7ee081", "#ff6b6b", "#ffd27a"
 FONT = "Segoe UI"
-W, H = 660, 610
+W, H = 660, 690
+CARD_EDGE = "#3d3731"   # (the rounded cards' outline: a little lighter, so the corners show)
 
 
 def rounded(cv, x0, y0, x1, y1, r, **kw):
     pts = [x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1, x1 - r, y1, x0 + r, y1, x0, y1, x0, y1 - r,
            x0, y0 + r, x0, y0]
     return cv.create_polygon(pts, smooth=True, **kw)
+
+
+LOG_BG = "#0b0a09"
+
+
+class RPill(tk.Canvas):
+    """A rounded button / badge (drawn on a small canvas). set(text=, fg=, fill=, edge=) changes it."""
+
+    def __init__(self, parent, text, font, command=None, fg=TEXT, fill=PANEL, edge=CARD_EDGE, hover=EDGE, bg=BG,
+                 padx=14, pady=5, r=10):
+        super().__init__(parent, bg=bg, highlightthickness=0, bd=0, cursor="hand2" if command else "")
+        self.font, self.padx, self.pady, self.r = font, padx, pady, r
+        self.text, self.fg, self.fill, self.edge, self.hover_fill = text, fg, fill, edge, hover
+        self.over = False
+        if command:
+            self.bind("<Button-1>", lambda _e: command())
+            self.bind("<Enter>", lambda _e: self._hover(True))
+            self.bind("<Leave>", lambda _e: self._hover(False))
+        self.draw()
+
+    def _hover(self, on):
+        self.over = on
+        self.draw()
+
+    def set(self, **kw):
+        if all(getattr(self, k) == v for k, v in kw.items()):
+            return
+        for k, v in kw.items():
+            setattr(self, k, v)
+        self.draw()
+
+    def draw(self):
+        w = self.font.measure(self.text) + 2 * self.padx
+        h = self.font.metrics("linespace") + 2 * self.pady
+        self.configure(width=w, height=h)
+        self.delete("all")
+        rounded(self, 1, 1, w - 2, h - 2, self.r, fill=self.hover_fill if self.over else self.fill, outline=self.edge)
+        self.create_text(w / 2, h / 2 - 1, text=self.text, fill=self.fg, font=self.font)
+
+
+BOX_FITS = []   # every rounded card's "size yourself to your contents" (run again by the window's refresh)
+
+
+def round_box(parent, fill=PANEL, edge=CARD_EDGE, stripe=None, padx=(12, 10), pady=6, r=14, grow=False, bg=BG):
+    """A rounded card: (canvas, inner frame). The canvas sizes itself to the frame (or, grow=True, the frame to it)."""
+    cv = tk.Canvas(parent, bg=bg, highlightthickness=0, bd=0, width=1, height=1)   # (grows with its place)
+    inner = tk.Frame(cv, bg=fill)
+    left = padx[0] + (6 if stripe else 0)
+    win = cv.create_window(left, pady, window=inner, anchor="nw")
+
+    def redraw(_e=None):
+        w, h = cv.winfo_width(), cv.winfo_height()
+        if w < 10 or h < 10:
+            return
+        cv.delete("shape")
+        rounded(cv, 1, 1, w - 2, h - 2, r, fill=fill, outline=edge, tags="shape")
+        if stripe:
+            cv.create_line(5, r, 5, h - r, fill=stripe, width=4, capstyle="round", tags="shape")
+        cv.tag_lower("shape")
+        cv.itemconfigure(win, width=max(1, w - left - padx[1]))
+        if grow:
+            cv.itemconfigure(win, height=max(1, h - 2 * pady))
+
+    def fit(_e=None):
+        if not grow:
+            want = inner.winfo_reqheight() + 2 * pady
+            if want > 2 * pady and int(cv.cget("height")) != want:
+                cv.configure(height=want)
+
+    cv.bind("<Configure>", redraw)
+    inner.bind("<Configure>", fit)
+    BOX_FITS.append(fit)
+    cv.after_idle(fit)
+    return cv, inner
 
 
 def main():
@@ -73,8 +148,8 @@ def main():
         pass
     root = tk.Tk()
     root.title("Champions Raid Bot  -  by XinRosa")
-    root.geometry(f"{W}x{H}")
-    root.minsize(W, H)
+    root.geometry(f"{W}x{max(610, min(H, root.winfo_screenheight() - 90))}")
+    root.minsize(W, 610)
     root.configure(bg=BG)
     try:
         root.iconbitmap(default=str(here / "icons" / "icon.ico"))
@@ -102,19 +177,31 @@ def main():
     top.pack(fill="x")
     tk.Label(top, text="M A D E   B Y   X I N R O S A", bg=ACCENT, fg=BG, font=f_credit, pady=3).pack(fill="x")
     head = tk.Frame(root, bg=BG)
-    head.pack(fill="x", padx=18, pady=(10, 0))
-    tk.Label(head, text="Champions Raid Bot", bg=BG, fg=TEXT, font=f_title).pack(side="left")
-    raid_label = tk.Label(head, text=f"  v{VERSION}  ·  Curse City / Marines", bg=BG, fg=MUTED, font=f_base)
-    raid_label.pack(side="left", pady=(4, 0))
+    head.pack(fill="x", padx=18, pady=(8, 0))
+    tk.Label(head, text="XinRosa Bot", bg=BG, fg=TEXT, font=f_title).pack(side="left")
+    RPill(head, f"v{VERSION}", f_small, fg=MUTED, padx=7, pady=1, r=6).pack(side="left", padx=(8, 0), pady=(3, 0))
+    state_pill = RPill(head, "LOADING", f_small, fg=MUTED, padx=10, pady=2, r=9)
+    state_pill.pack(side="right", pady=(3, 0))
+    raid_label = tk.Label(head, text="Curse City / Marines", bg=BG, fg=MUTED, font=f_base)
+    raid_label.pack(side="right", padx=(0, 10), pady=(3, 0))
+    tk.Frame(root, bg=EDGE, height=1).pack(fill="x", pady=(8, 0))
     RAIDS = {3: "Curse City", 4: "Marines"}  # (told apart by the area counter: 1/3 or 1/4)
 
     def pill(parent, text, command, fg=TEXT):
-        b = tk.Label(parent, text=text, bg=PANEL, fg=fg, font=f_bold, padx=14, pady=4, cursor="hand2",
-                     highlightbackground=EDGE, highlightthickness=1)
-        b.bind("<Button-1>", lambda _e: command())
-        b.bind("<Enter>", lambda _e: b.config(bg=EDGE))
-        b.bind("<Leave>", lambda _e: b.config(bg=PANEL))
-        return b
+        """A rounded button (Tune / Cards windows)."""
+        return RPill(parent, text, f_bold, command, fg=fg, bg=parent.cget("bg"), padx=14, pady=4)
+
+    def accent_btn(parent, text, command, padx=14):
+        """The filled amber button (Apply / Save)."""
+        return RPill(parent, text, f_bold, command, fg=BG, fill=ACCENT, edge=ACCENT, hover="#ffc451",
+                     bg=parent.cget("bg"), padx=padx, pady=4)
+
+    def section(parent, title, wide=False):
+        """A rounded, outlined box with an amber title (Tune / Cards / Guide). Returns the frame to fill."""
+        cv, inner = round_box(parent, fill=BG, padx=(2, 2), pady=8, r=12)
+        cv.pack(fill="x", padx=10, pady=(10, 0))
+        tk.Label(inner, text=title, bg=BG, fg=ACCENT, font=f_bold).pack(anchor="w", padx=12, pady=(2, 4))
+        return inner
 
     # --- middle: power button on the left, numbers on the right ---
     mid = tk.Frame(root, bg=BG)
@@ -160,16 +247,16 @@ def main():
     tiles.columnconfigure((0, 1), weight=1, uniform="t")
     values = {}
 
+    tile_boxes = {}
+
     def tile(r, c, title, accent):
-        box = tk.Frame(tiles, bg=PANEL, highlightbackground=EDGE, highlightthickness=1)
-        box.grid(row=r, column=c, sticky="nsew", padx=4, pady=4)
-        tk.Frame(box, bg=accent, width=4).pack(side="left", fill="y")
-        inner = tk.Frame(box, bg=PANEL)
-        inner.pack(side="left", padx=10, pady=6)
+        cv, inner = round_box(tiles, stripe=accent, padx=(8, 6), pady=9)
+        cv.grid(row=r, column=c, sticky="nsew", padx=4, pady=4)
         tk.Label(inner, text=title, bg=PANEL, fg=MUTED, font=f_small).pack(anchor="w")
         v = tk.Label(inner, text="-", bg=PANEL, fg=TEXT, font=f_big)
         v.pack(anchor="w")
         values[title] = v
+        tile_boxes[title] = inner
 
     tile(0, 0, "RAIDS DONE", ACCENT)
     tile(0, 1, "ALL TIME", ACCENT2)
@@ -178,25 +265,52 @@ def main():
     run_since = [None]
 
     # --- win / loss: this session (big) and all time (small, under it) ---
-    wl = tk.Frame(root, bg=PANEL, highlightbackground=EDGE, highlightthickness=1)
-    wl.pack(fill="x", padx=18, pady=(10, 0))
-    tk.Frame(wl, bg=GREEN, width=4).pack(side="left", fill="y")
+    wl_cv, wl = round_box(root, stripe=GREEN, padx=(2, 8), pady=4)
+    wl_cv.pack(fill="x", padx=18, pady=(10, 0))
     f_mid = tkfont.Font(family=FONT, size=15, weight="bold")
     wl_vals = {}
+    # under the cells (full width): how the losses ended, then the keys, each with its all-time number
+    extra = tk.Frame(wl, bg=PANEL)
+    extra.pack(side="bottom", fill="x", padx=(10, 10), pady=(0, 6))
+    tk.Frame(extra, bg=EDGE, height=1).pack(fill="x", pady=(0, 5))
+    xrow = tk.Frame(extra, bg=PANEL)
+    xrow.pack(fill="x")
+    mini = {}
+
+    def mini_cell(name, col):
+        c = tk.Frame(xrow, bg=PANEL)
+        c.pack(side="left", padx=(0, 18))
+        tk.Label(c, text=name, bg=PANEL, fg=MUTED, font=f_small).pack(anchor="w")
+        line = tk.Frame(c, bg=PANEL)
+        line.pack(anchor="w")
+        v = tk.Label(line, text="0", bg=PANEL, fg=col, font=f_bold)
+        v.pack(side="left")
+        a = tk.Label(line, text="all time 0", bg=PANEL, fg=MUTED, font=f_small)
+        a.pack(side="left", padx=(6, 0), pady=(2, 0))
+        mini[name] = (v, a)
+
+    mini_cell("DEFEATED", RED)
+    mini_cell("OUT OF TIME/BROKE", ACCENT)
+    tk.Frame(xrow, bg=EDGE, width=1).pack(side="left", fill="y", padx=(0, 18))
+    mini_cell("KEYS OBTAINED", CYAN)
+    mini_cell("KEYS USED", TEXT)
     reset_lbl = tk.Label(wl, text="↺ Reset", bg=PANEL, fg=MUTED, font=f_small, cursor="hand2", padx=10)
     reset_lbl.pack(side="right", anchor="n", pady=6)  # (packed first so the five cells leave room for it)
     for i, (name, col) in enumerate((("WINS", GREEN), ("LOSSES", RED), ("WIN %", TEXT),
                                      ("RAIDS / HOUR", TEXT), ("AVG RAID", TEXT))):
         cell = tk.Frame(wl, bg=PANEL)
-        cell.pack(side="left", fill="x", expand=True, padx=(10, 4), pady=6)
+        cell.pack(side="left", fill="x", expand=True, padx=(10, 4), pady=6, anchor="n")
         tk.Label(cell, text=name, bg=PANEL, fg=MUTED, font=f_small).pack(anchor="w")
         big = tk.Label(cell, text="-", bg=PANEL, fg=col, font=f_mid)
         big.pack(anchor="w")
         small = tk.Label(cell, text="all time -", bg=PANEL, fg=MUTED, font=f_small)
         small.pack(anchor="w")
         wl_vals[name] = (big, small)
+        if name == "WIN %":   # a thin green / red bar: wins against losses (this session)
+            ratio = tk.Canvas(cell, width=78, height=5, bg=PANEL, highlightthickness=0, bd=0)
+            ratio.pack(anchor="w", pady=(3, 0))
 
-    WL_KEYS = ("wins", "losses", "timeouts", "raid_secs", "timed", "cycle_secs", "cycles")
+    WL_KEYS = ("wins", "losses", "timeouts", "raid_secs", "timed", "cycle_secs", "cycles", "keys", "keys_used")
     reset_armed = [0.0]
 
     def reset_wl(_e=None):
@@ -215,6 +329,7 @@ def main():
             brain.runs = 0
             brain.last_run_seconds = None
         run_since[0] = time.time() if C.ENABLED else None
+        C.session_reset()   # (the webhook's session time too)
         if stats is not None:
             for k in WL_KEYS:
                 stats.pop(k, None)
@@ -229,9 +344,9 @@ def main():
     reset_lbl.bind("<Button-1>", reset_wl)
 
     # a small clear button of its own on the ALL TIME tile (top right): the total raid count
-    all_box = values["ALL TIME"].master.master
+    all_box = tile_boxes["ALL TIME"]
     all_lbl = tk.Label(all_box, text="↺", bg=PANEL, fg=MUTED, font=f_small, cursor="hand2", padx=8)
-    all_lbl.pack(side="right", anchor="n", pady=4)
+    all_lbl.place(relx=1.0, x=-2, y=0, anchor="ne")
     all_armed = [0.0]
 
     def reset_all(_e=None):
@@ -264,20 +379,24 @@ def main():
         avg = f"{int(avg // 60)}:{int(avg % 60):02d}" if avg else "-"
         return str(wins), str(losses), pct, rph, avg
 
+    def extra_numbers(d):
+        """The row under WINS / LOSSES: defeated, out of time/broke, keys obtained, keys used."""
+        losses, late = d.get("losses", 0), d.get("timeouts", 0)
+        return {"DEFEATED": max(0, losses - late), "OUT OF TIME/BROKE": late,
+                "KEYS OBTAINED": d.get("keys", 0), "KEYS USED": d.get("keys_used", 0)}
+
     # --- chips row: gem farm, settings, guide ---
     chips = tk.Frame(root, bg=BG)
     chips.pack(fill="x", padx=18, pady=(8, 0))
-    farm_chip = tk.Label(chips, text="◇ Gem farm  F6", bg=PANEL, fg=TEXT, font=f_bold, padx=14, pady=4,
-                         highlightbackground=EDGE, highlightthickness=1)
+    farm_chip = RPill(chips, "◇ Gem farm  F6", f_bold, fg=TEXT)
     farm_chip.pack(side="left")
 
     # --- log ---
-    edge = tk.Frame(root, bg=EDGE, padx=1, pady=1)
-    edge.pack(fill="both", expand=True, padx=18, pady=(10, 16))
-    lg = tk.Frame(edge, bg=PANEL)
-    lg.pack(fill="both", expand=True)
-    box = tk.Text(lg, bg=PANEL, fg=TEXT, font=f_mono, relief="flat", wrap="word", state="disabled", padx=8, pady=6,
-                  height=9, highlightthickness=0)
+    lg_cv, lg = round_box(root, fill=LOG_BG, padx=(6, 6), pady=6, grow=True)
+    lg_cv.configure(height=120)
+    lg_cv.pack(fill="both", expand=True, padx=18, pady=(10, 16))
+    box = tk.Text(lg, bg=LOG_BG, fg=TEXT, font=f_mono, relief="flat", wrap="word", state="disabled", padx=6, pady=2,
+                  height=6, highlightthickness=0)
     scroll = tk.Scrollbar(lg, command=box.yview)
     box.configure(yscrollcommand=scroll.set)
     scroll.pack(side="right", fill="y")
@@ -289,8 +408,10 @@ def main():
 
     def add_line(stamp, msg):
         msg = msg.replace("press F7 (or type on)", "click the power button or press F7")
-        tag = "err" if msg.startswith("!!") else "good" if ("Raid #" in msg and "done" in msg) or msg.startswith("Bot is ON") \
-            else "card" if msg.startswith(("Card picked", "Cards:")) else ""
+        raid = msg.startswith("Raid #")
+        tag = ("err" if msg.startswith("!!") or (raid and " lost" in msg) else
+               "good" if (raid and (" won" in msg or " done" in msg)) or msg.startswith(("Bot is ON", "Key dropped"))
+               else "card" if msg.startswith(("Card picked", "Cards:")) else "")
         box.config(state="normal")
         box.insert("end", stamp + " ", "time")
         box.insert("end", msg + "\n", tag)
@@ -323,41 +444,75 @@ def main():
         return win
 
     def open_settings():
-        win = popup("Tune", 890)
-        tk.Label(win, text="WALKING SPEED", bg=BG, fg=ACCENT, font=f_bold).pack(anchor="w", padx=16, pady=(16, 2))
-        tk.Label(win, text="1.0 = as recorded.  1.1 = walks 10% longer (slow character).  0.9 = shorter.",
-                 bg=BG, fg=MUTED, font=f_base, wraplength=320, justify="left").pack(anchor="w", padx=16)
-        row = tk.Frame(win, bg=BG)
-        row.pack(fill="x", padx=16, pady=8)
-        speed = tk.StringVar(value="1.0")
-        cfg = C.SHARED.get("cfg")
-        if cfg:
-            speed.set(f"{cfg.get('walk_scale', 1.0):g}")
-        tk.Entry(row, textvariable=speed, width=7, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
-                 highlightbackground=EDGE, highlightthickness=1, font=f_base).pack(side="left")
-        note = tk.Label(row, text="", bg=BG, fg=MUTED, font=f_base)
+        top_win = popup("Tune", 890)
+        top_win.geometry(f"360x{min(890, top_win.winfo_screenheight() - 90)}")
+        # everything sits in a scrollable area (small screens / display scaling: nothing gets cut off)
+        canvas = tk.Canvas(top_win, bg=BG, highlightthickness=0)
+        bar_ = tk.Scrollbar(top_win, command=canvas.yview)
+        canvas.configure(yscrollcommand=bar_.set)
+        bar_.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+        win = tk.Frame(canvas, bg=BG)
+        win_id = canvas.create_window((0, 0), window=win, anchor="nw")
+        win.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(win_id, width=e.width))
 
-        def apply_speed():
+        def wheel(e):
+            canvas.yview_scroll(int(-e.delta / 120) or (-1 if e.delta > 0 else 1), "units")
+        top_win.bind_all("<MouseWheel>", lambda e: wheel(e) if str(e.widget).startswith(str(top_win)) else None)
+        body = win
+
+        # heal wait before Next Stage
+        win = section(body, "HEAL WAIT (before the boss)")
+        cfgh = C.SHARED.get("cfg") or {}
+        heal_var = tk.StringVar(value=f"{float(cfgh.get('heal_wait', 0) or 0):g}")
+        hrow = tk.Frame(win, bg=BG)
+        hrow.pack(fill="x", padx=16)
+        tk.Entry(hrow, textvariable=heal_var, width=5, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
+                 highlightbackground=EDGE, highlightthickness=1, font=f_base).pack(side="left")
+        tk.Label(hrow, text="seconds", bg=BG, fg=TEXT, font=f_base).pack(side="left", padx=(4, 8))
+        hnote = tk.Label(hrow, text="", bg=BG, fg=MUTED, font=f_base)
+
+        def apply_heal():
             try:
-                value = float(speed.get().replace(",", "."))
-                assert 0.3 <= value <= 3
+                value = float(heal_var.get().replace(",", ".") or 0)
+                assert 0 <= value <= 60
             except (ValueError, AssertionError):
-                note.config(text="a number from 0.3 to 3", fg=RED)
+                hnote.config(text="0 to 60", fg=RED)
                 return
+            cfg_ = C.SHARED.get("cfg")
+            if cfg_ is not None:
+                cfg_["heal_wait"] = value
+            C.save_user_config({"heal_wait": value})
+            C.log("Heal wait: " + ("off" if value <= 0 else f"{value:g}s before the boss"))
+            hnote.config(text="saved", fg=GREEN)
+
+        accent_btn(hrow, "Apply", apply_heal).pack(side="left")
+        hnote.pack(side="left", padx=8)
+        tk.Label(win, text="After stage 3's card, waits this long before Next Stage so a healer can heal the team "
+                 "(any number, 0 to 60; e.g. 8 = one 8s skill). 0 = off.", bg=BG, fg=MUTED,
+                 font=f_base, wraplength=280, justify="left").pack(anchor="w", padx=16)
+
+        # chests after the boss
+        win = section(body, "CHESTS (after the boss)")
+        chests = tk.StringVar(value=(C.SHARED.get("cfg") or {}).get("chests", "both"))
+
+        def set_chests():
             cfg_ = C.SHARED.get("cfg")
             if cfg_ is None:
                 return
-            cfg_["walk_scale"] = value
-            C.save_user_config({"walk_scale": value})
-            C.log(f"Walking times are now x{value:g}")
-            note.config(text="saved", fg=GREEN)
+            cfg_["chests"] = chests.get()
+            C.save_user_config({"chests": chests.get()})
+            C.log("Chests: " + ("both chests (E after the boss)" if chests.get() == "both"
+                                else "small chest only"))
 
-        tk.Button(row, text="Apply", command=apply_speed, bg=ACCENT, fg=BG, relief="flat", bd=0, padx=12,
-                  font=f_bold, cursor="hand2").pack(side="left", padx=8)
-        note.pack(side="left")
+        for value, text in (("both", "Both chests"), ("small", "Small chest")):
+            tk.Radiobutton(win, text=text, variable=chests, value=value, command=set_chests, bg=BG, fg=TEXT,
+                           selectcolor=PANEL, activebackground=BG, activeforeground=TEXT, font=f_base,
+                           anchor="w").pack(anchor="w", padx=12)
 
         # which gem farm F6 runs
-        tk.Label(win, text="GEM FARM (F6)", bg=BG, fg=ACCENT, font=f_bold).pack(anchor="w", padx=16, pady=(16, 2))
+        win = section(body, "GEM FARM (F6)")
         mode = tk.StringVar(value=(C.SHARED.get("cfg") or {}).get("farm_mode", "sway"))
 
         def set_mode():
@@ -383,10 +538,10 @@ def main():
         pill(camprow, "Set camp spots", C.start_camp_setup, ACCENT).pack(side="left")
         tk.Label(win, text="Choose the farm above first. Then click it, and in Roblox put the mouse on each camp "
                  "the log asks for and press F8. Stand on the roof with the camera all the way out first.",
-                 bg=BG, fg=MUTED, font=f_base, wraplength=320, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
+                 bg=BG, fg=MUTED, font=f_base, wraplength=280, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
 
         # auto clicker key
-        tk.Label(win, text="AUTO CLICKER", bg=BG, fg=ACCENT, font=f_bold).pack(anchor="w", padx=16, pady=(16, 2))
+        win = section(body, "AUTO CLICKER")
         keyrow = tk.Frame(win, bg=BG)
         keyrow.pack(fill="x", padx=16)
         key_lbl = tk.Label(keyrow, text="Key: " + C.key_name(C.click_key()), bg=BG, fg=TEXT, font=f_bold)
@@ -443,15 +598,14 @@ def main():
             C.log(f"Auto clicker: every {total} ms, " + (f"{n} clicks" if n else "until stopped"))
             cps_note.config(text="saved", fg=GREEN)
 
-        tk.Button(r4, text="Apply", command=apply_clicker, bg=ACCENT, fg=BG, relief="flat", bd=0, padx=12,
-                  font=f_bold, cursor="hand2").pack(side="left")
+        accent_btn(r4, "Apply", apply_clicker).pack(side="left")
         cps_note.pack(side="left", padx=8)
         tk.Label(win, text="Clicks where your mouse is, only while Roblox is in front. Press the key again to stop. "
-                 "Hold Ctrl / Alt / Shift with it for a combo.", bg=BG, fg=MUTED, font=f_base, wraplength=320,
+                 "Hold Ctrl / Alt / Shift with it for a combo.", bg=BG, fg=MUTED, font=f_base, wraplength=280,
                  justify="left").pack(anchor="w", padx=16, pady=(4, 0))
 
         # Discord webhook: updates (stats + screenshot) to your own channel
-        tk.Label(win, text="DISCORD WEBHOOK", bg=BG, fg=ACCENT, font=f_bold).pack(anchor="w", padx=16, pady=(16, 2))
+        win = section(body, "DISCORD WEBHOOK")
         cfgw = C.SHARED.get("cfg") or {}
         url_var = tk.StringVar(value=cfgw.get("webhook_url", ""))
         wrow = tk.Frame(win, bg=BG)
@@ -509,20 +663,20 @@ def main():
                                      else f"every {n_m} minutes"))
                 wnote.config(text="saved", fg=GREEN)
 
-        tk.Button(wr3, text="Apply", command=apply_webhook, bg=ACCENT, fg=BG, relief="flat", bd=0, padx=12,
-                  font=f_bold, cursor="hand2").pack(side="left")
+        accent_btn(wr3, "Apply", apply_webhook).pack(side="left")
         pill(wr3, "Test", lambda: apply_webhook(test=True)).pack(side="left", padx=8)
         wnote.pack(side="left")
         tk.Label(win, text="Discord: your channel > Edit Channel > Integrations > Webhooks > New Webhook > Copy URL, "
                  "paste it here. Keep the URL private (anyone with it can post there).", bg=BG, fg=MUTED,
-                 font=f_base, wraplength=320, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
+                 font=f_base, wraplength=280, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
+        tk.Frame(body, bg=BG, height=14).pack()
 
     def open_cards():
-        win = popup("Card priority", 600)
-        win.geometry("440x600")
-        tk.Label(win, text="CARD PRIORITY", bg=BG, fg=ACCENT, font=f_bold).pack(anchor="w", padx=16, pady=(14, 0))
+        body = popup("Card priority", 600)
+        body.geometry(f"440x{min(700, body.winfo_screenheight() - 90)}")
+        win = section(body, "CARD PRIORITY")
         tk.Label(win, text="The bot picks the highest card on this list. If none of them is offered, it picks a random one.",
-                 bg=BG, fg=MUTED, font=f_base, wraplength=400, justify="left").pack(anchor="w", padx=16, pady=(2, 8))
+                 bg=BG, fg=MUTED, font=f_base, wraplength=370, justify="left").pack(anchor="w", padx=16, pady=(0, 8))
         cfg = C.SHARED.get("cfg")
         words = {k[0]: list(k[1]) for k in C.KNOWN_CARDS}
         info = {k[0]: k[2] for k in C.KNOWN_CARDS}
@@ -556,7 +710,7 @@ def main():
         low_lb = make_list(win, "Not used  (random)")
         for w in (top_lb, low_lb):
             w.pack_configure(padx=16)
-        desc = tk.Label(win, text="", bg=BG, fg=MUTED, font=f_base, wraplength=400, justify="left", height=2, anchor="nw")
+        desc = tk.Label(win, text="", bg=BG, fg=MUTED, font=f_base, wraplength=370, justify="left", height=2, anchor="nw")
         desc.pack(fill="x", padx=16)
         note = tk.Label(win, text="", bg=BG, fg=MUTED, font=f_base)
 
@@ -632,13 +786,12 @@ def main():
             pill(bar, text, cmd).pack(side="left", padx=(0, 6))
         bar2 = tk.Frame(win, bg=BG)
         bar2.pack(fill="x", padx=16, pady=(10, 0))
-        tk.Button(bar2, text="Save", command=save, bg=ACCENT, fg=BG, relief="flat", bd=0, padx=18, pady=4,
-                  font=f_bold, cursor="hand2").pack(side="left")
+        accent_btn(bar2, "Save", save, padx=18).pack(side="left")
         pill(bar2, "Reset", reset).pack(side="left", padx=8)
         note.pack(in_=bar2, side="left", padx=6)
 
         # add a card that isn't in the lists yet, by its name as the game shows it
-        tk.Label(win, text="ADD A CARD", bg=BG, fg=ACCENT, font=f_bold).pack(anchor="w", padx=16, pady=(14, 2))
+        win = section(body, "ADD A CARD")
         addrow = tk.Frame(win, bg=BG)
         addrow.pack(fill="x", padx=16)
         new_name = tk.StringVar()
@@ -683,12 +836,13 @@ def main():
         pill(addrow, "Add", add_by_name, ACCENT).pack(side="left", padx=8)
         pill(addrow, "Delete", delete_custom).pack(side="left")
         tk.Label(win, text="Type it exactly like the card shows it, e.g. Giant Slayer. Added cards go to the bottom "
-                 "of the priority list.", bg=BG, fg=MUTED, font=f_base, wraplength=400, justify="left").pack(
+                 "of the priority list.", bg=BG, fg=MUTED, font=f_base, wraplength=370, justify="left").pack(
                  anchor="w", padx=16, pady=(4, 0))
         fill()
 
     def open_guide():
-        win = popup("Guide", 400)
+        body = popup("Guide", 460)
+        win = section(body, "GUIDE")
         steps = ("1.  Open Roblox (1920x1080 works best), join Anime Champions X and start the raid yourself.\n\n"
                  "2.  Press the big power button (or F7 from any window). The bot takes over.\n\n"
                  "3.  Press it again, or F7, to stop at once. While it is ON it uses your keyboard and mouse: leave the PC alone.\n\n"
@@ -697,7 +851,8 @@ def main():
                  "6.  Path (the button with the arrow): Default, or Path 2 if Default doesn't work well for you (Curse City). "
                  "It applies from the next raid. Marines is the same for both.\n\n"
                  "If something goes wrong, send the lines in the log (or champions.log) to XinRosa.")
-        tk.Label(win, text=steps, bg=BG, fg=TEXT, font=f_base, wraplength=320, justify="left").pack(anchor="w", padx=16, pady=16)
+        tk.Label(win, text=steps, bg=BG, fg=TEXT, font=f_base, wraplength=300, justify="left").pack(anchor="w", padx=14,
+                                                                                                   pady=(0, 4))
 
     # Path: which Curse City path the bot plays (Marines is the same for both). Click it: a list opens.
     PATHS = (("1", "Default", "Default"), ("2", "Path 2", "Path 2"))
@@ -713,7 +868,7 @@ def main():
             return
         cfg["path"] = key
         C.save_user_config({"path": key})
-        route_chip.config(text=route_text())
+        route_chip.set(text=route_text())
         C.log("Curse City: " + ("Default path" if key == "1" else "Path 2")
               + (": from the next raid" if C.ENABLED else ""))
 
@@ -725,14 +880,16 @@ def main():
     def open_paths():
         path_menu.tk_popup(route_chip.winfo_rootx(), route_chip.winfo_rooty() + route_chip.winfo_height())
 
-    route_chip = pill(chips, route_text(), open_paths, ACCENT)
+    route_chip = RPill(chips, route_text(), f_bold, open_paths, fg=ACCENT)
     route_chip.pack(side="left", padx=(8, 0))
 
-    pill(chips, "⚙ Tune", open_settings, ACCENT).pack(side="right")
-    pill(chips, "★ Cards", open_cards, ACCENT2).pack(side="right", padx=(8, 0))
-    pill(chips, "? Guide", open_guide).pack(side="right", padx=8)
+    RPill(chips, "⚙ Tune", f_bold, open_settings, fg=ACCENT).pack(side="right")
+    RPill(chips, "★ Cards", f_bold, open_cards, fg=ACCENT2).pack(side="right", padx=(0, 8))
+    RPill(chips, "? Guide", f_bold, open_guide).pack(side="right", padx=(0, 8))
 
     def refresh():
+        for fit in BOX_FITS:   # (rounded cards: follow their contents' height)
+            fit()
         try:
             while True:
                 add_line(*C.GUI_LOG.get_nowait())
@@ -749,9 +906,14 @@ def main():
             caption.config(text="Loading the screen reader...", fg=MUTED)
         else:
             caption.config(text="RUNNING  -  click to stop" if on else "READY  -  click to start", fg=GREEN if on else TEXT)
-        farm_chip.config(fg=GREEN if getattr(C, "FARMING", False) else TEXT)
-        if route_chip.cget("text") != route_text():
-            route_chip.config(text=route_text())
+        farm_chip.set(fg=GREEN if getattr(C, "FARMING", False) else TEXT)
+        route_chip.set(text=route_text())
+        if not ready:
+            state_pill.set(text="LOADING", fg=MUTED, fill=PANEL, edge=CARD_EDGE)
+        elif on:
+            state_pill.set(text="RUNNING", fg=GREEN, fill="#11301F", edge="#1F6B47")
+        else:
+            state_pill.set(text="READY", fg=ACCENT, fill="#33270F", edge="#5A4215")
         current, now_text = None, "off"
         if brain is not None:
             stage = brain.stage
@@ -777,9 +939,21 @@ def main():
             for name, a, b in zip(("WINS", "LOSSES", "WIN %", "RAIDS / HOUR", "AVG RAID"), now_v, all_v):
                 wl_vals[name][0].config(text=a)
                 wl_vals[name][1].config(text=f"all time {b}")
+            sw, sl = brain.session.get("wins", 0), brain.session.get("losses", 0)
+            ratio.delete("all")
+            ratio.create_line(3, 3, 75, 3, fill=EDGE, width=5, capstyle="round")
+            if sw + sl:
+                split = 3 + 72 * sw / (sw + sl)
+                if sl:
+                    ratio.create_line(max(3, split), 3, 75, 3, fill=RED, width=5, capstyle="round")
+                if sw:
+                    ratio.create_line(3, 3, split, 3, fill=GREEN, width=5, capstyle="round")
+            now_x, all_x = extra_numbers(brain.session), extra_numbers(stats)
+            for name, (v, a) in mini.items():
+                v.config(text=str(now_x[name]))
+                a.config(text=f"all time {all_x[name]}")
         total = getattr(brain, "raid_total", None) if brain is not None else None
-        raid_label.config(text=f"  v{VERSION}  ·  " + (RAIDS.get(total, "Curse City / Marines") if on else
-                                                       "Curse City / Marines"))
+        raid_label.config(text=RAIDS.get(total, "Curse City / Marines") if on else "Curse City / Marines")
         draw_track(current, now_text)
         root.after(400, refresh)
 

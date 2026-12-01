@@ -41,6 +41,8 @@ DEFAULT_CONFIG = {
     "boss_nudges": 0,             # ...at most this many steps (your units chase the mini boss anyway: keep it low)
     "unit_names": ["Soulbreaker", "Lightning Assassin", "Medical Ninja", "Water Goddess", "Cursed Vessel"],  # your team: the chests spawn by them
     "red_limit": 0.15,            # share of the arena floor tinted red = enemies still left in the area (never move on)
+    "heal_wait": 0,               # seconds to wait before clicking Next Stage into the boss (a healer's skill); 0 = off
+    "chests": "both",             # "both": E for both chests after the boss; "small": no E at all, straight to Retry
     "big_chest_wait": 45,         # seconds to try for the big chest (it needs a key) before retrying anyway
     "max_e": 60,                  # stop pressing E after this many tries
     "cards": [                    # first match wins; none of these: a random card
@@ -239,6 +241,7 @@ def merged_config(user):
             cfg[key].update(value)
         else:
             cfg[key] = value
+    cfg["walk_scale"] = 1.0   # (the Walking speed setting is gone: everyone walks at the same speed, as recorded)
     return cfg
 
 
@@ -399,7 +402,10 @@ class Brain:
         self.last_run_seconds = None
         self.last_result = None    # how the last counted raid ended: "win", "lost", "timeout" (None: unknown)
         self.session = {"wins": 0, "losses": 0, "timeouts": 0, "raid_secs": 0.0, "timed": 0,
-                        "cycle_secs": 0.0, "cycles": 0}   # since the window opened (the WIN / LOSS panel)
+                        "cycle_secs": 0.0, "cycles": 0, "keys": 0, "keys_used": 0}   # since the window opened (the WIN / LOSS panel)
+        self.keys_used_new = 0     # keys used not yet added to the all-time stats (the window does that)
+        self.last_raid = None      # the last counted raid: "Curse City" / "Marines" (None: unknown)
+        self.last_path = None      # its Curse City path: "Default" / "Path 2" (None: Marines or unknown)
         self.last_results_at = None  # when the previous raid was counted (raids per hour: time between two)
         self.full_run = False      # this raid was followed from its first stage (its time counts for the average)
         self.last_cycle = None     # seconds since the raid before (None: not a back-to-back raid)
@@ -475,7 +481,12 @@ class Brain:
         self.last_click = {}
         self.retry_at = None
         self.results_seen = None
+        self.res_open_at = None    # when it first tried to open the Results window (from the RAID COMPLETED banner)
+        self.key_used_seen = False  # this raid's big chest took a key ("Key used" on its Items Obtained popup)
+        self.win_seen = None       # when the Results window first showed (its rewards and numbers fill in after)
+        self.res_clicks = 0
         self.route_mode = None     # "consistent" / "speedrun": taken from the config when the raid starts
+        self.heal_from = None      # when the heal wait before Next Stage began
         self.path_mode = "1"       # Curse City path ("1" / "2"): taken from the config when the raid starts
         self.count_seen = None     # last enemy count and when it last changed (to spot a stuck character)
         self.count_at = None
@@ -540,6 +551,20 @@ class Brain:
             # the pulsing "Click to continue..." text was not read this time, but the Items Obtained popup is still up
             cont = ("Click to continue", (0, 0, 0, 0))
         if cont:
+            if items and not self.key_used_seen:
+                # the big chest opened with a raid key: "Key used" right under the "Items Obtained" title (not the
+                # Results window's own "Key used" label, which sits low on the right behind the popup)
+                ix0, iy0, ix1, iy1 = items[1]
+                th = max(iy1 - iy0, 8)
+                for text, rect in lines:
+                    cx = (rect[0] + rect[2]) // 2
+                    if (phrase_score("keyused", normalize(text)) >= 0.85 and iy1 - 0.3 * th <= rect[1] <= iy1 + 2.5 * th
+                            and ix0 - th <= cx <= ix1 + th):
+                        self.key_used_seen = True
+                        self.session["keys_used"] = self.session.get("keys_used", 0) + 1
+                        self.keys_used_new += 1
+                        self.note("Big chest opened with a raid key (Key used)")
+                        break
             if self.stage == "boss" and (self.cont_seen is None or now - self.cont_seen > 2.5):
                 self.claims += 1  # a new items screen = one more chest opened
                 self.note(f"Chest {self.claims} opened")
@@ -565,9 +590,9 @@ class Brain:
         if has_phrase(lines, "stage completed", 0.85):
             return []
         # after picking a card the Next Stage button can be there without its text being read
-        if self.picked_at is not None and now - self.picked_at < 20:
+        if self.picked_at is not None and now - self.picked_at < 20 + float(self.cfg.get("heal_wait", 0) or 0):
             spot = obs.green()
-            if spot and self._cool("next", now, 2.0):
+            if spot and not self.heal_hold(now) and self._cool("next", now, 2.0):
                 self.note("Next Stage button (found by its colour): clicking it")
                 return self.after_next(obs, spot)
         chest = self.stage == "boss" and bool(self.chest_prompt(lines))  # "E  Chest / Open" appears next to you
@@ -629,6 +654,35 @@ class Brain:
             self.retry_at = now
             self.note("Retry did not take: clicking it again")
             return [("click", spot, "Retry")]
+        # Retry from the Results window (Obtained Rewards, Your Stats), not from the RAID COMPLETED banner: the
+        # webhook screenshot and the key count are taken there. After the chests it pops up by itself: give it a
+        # few seconds, then open it with the Results button (left); still nothing: Retry on the banner anyway.
+        lines = obs.lines
+        window = any(has_phrase(lines, p, 0.8) for p in ("obtained rewards", "your stats", "current party",
+                                                         "damage dealt", "enemies defeated"))
+        if not window:
+            if self.res_open_at is None:
+                self.res_open_at = now
+            if now - self.res_open_at < 10.0:
+                # with both chests opened the window pops up by itself (give it 4s); no raid key (the Robux popup was
+                # closed): it never will, so open it right away
+                grace = 0.0 if self.no_keys is not None else 4.0
+                if now - self.res_open_at >= grace and self.res_clicks < 2 and self._cool("results-open", now, 3.0):
+                    self.res_clicks += 1
+                    res = has_phrase(lines, "results", 0.85)
+                    w, h = obs.size
+                    rspot = center(res[1]) if res else (int(0.036 * w), int(0.53 * h))
+                    self.note("Results window didn't pop up: opening it (rewards) before Retry")
+                    return [("click", rspot, "Results")]
+                return []
+            self._warn_once("results-window", "The Results window didn't open: clicking Retry on the banner instead")
+        else:
+            # the window opens empty (rewards blank, numbers at 0) and fills in over about a second: wait for that,
+            # so the webhook screenshot and the key check see the rewards
+            if self.win_seen is None:
+                self.win_seen = now
+            if now - self.win_seen < 2.0:
+                return []
         # how did it end? The results panel's title: "Raid Completed", "Raid Lost" (DEFEAT) or "Out of Time"
         lines = obs.lines
         result = ("timeout" if has_phrase(lines, "out of time", 0.8) else
@@ -668,6 +722,11 @@ class Brain:
         took = f" ({int(self.last_run_seconds // 60)}m{int(self.last_run_seconds % 60):02d}s)" if self.last_run_seconds else ""
         how = {"win": "won", "lost": "lost (defeat)", "timeout": "lost (out of time)"}.get(result, "done")
         self.note(f"Raid #{self.runs} {how}{took}: clicking Retry")
+        total = self.raid_total if self.raid_total in (3, 4) else (
+            3 if has_phrase(lines, "curse city", 0.8) else 4 if has_phrase(lines, "marines", 0.85) else None)
+        self.last_raid = {3: "Curse City", 4: "Marines"}.get(total)
+        path = self.path_mode if self.route_mode is not None else str(self.cfg.get("path", "1"))
+        self.last_path = ("Default" if path == "1" else "Path 2") if total == 3 else None
         self.reset_run()
         self.retry_at = now
         self.expect, self.expect_since, self.expect_for = 1, now, 90  # loading + the countdown: ignore old bars
@@ -704,7 +763,7 @@ class Brain:
         if any("chosen" in normalize(c["text"]) for c in cards):
             self.picked_at = self.picked_at or now
             spot = obs.green()
-            if spot and self._cool("next", now, 2.0):
+            if spot and not self.heal_hold(now) and self._cool("next", now, 2.0):
                 self.note("Card chosen: clicking Next Stage (found by its colour)")
                 return self.after_next(obs, spot)
             return []
@@ -740,13 +799,27 @@ class Brain:
         return [("click", point, "card")]
 
     # -- next stage --
+    def heal_hold(self, now):
+        """Wait before clicking Next Stage, so a healer (e.g. Aqua's auto skill) heals the team first. The game keeps
+        running while the Next Stage button is up. Tune: heal_wait seconds; only before the boss (after stage 3)."""
+        wait = float(self.cfg.get("heal_wait", 0) or 0)
+        if wait <= 0 or self.stage != 3:
+            return False
+        if self.heal_from is None:
+            self.heal_from = now
+            self.note(f"Waiting {wait:g}s before the boss so your team can heal")
+        return now - self.heal_from < wait
+
     def on_next(self, obs, spot):
+        if self.heal_hold(obs.now):
+            return []
         if not self._cool("next", obs.now, 2.0):
             return []
         self.note("Next Stage: clicking it")
         return self.after_next(obs, spot)
 
     def after_next(self, obs, spot):
+        self.heal_from = None
         self.picked_at = None
         self.cards_seen_at = None
         self.card_clicks = 0
@@ -1158,6 +1231,8 @@ class Brain:
         """The Roblox "Buy Robux and item" popup (E at the big chest without a raid key). Returns where its X
         (close) is, or None if the popup isn't up. Only ever the X: never anywhere near the Buy button."""
         title = has_phrase(lines, "buy robux and item", 0.8)
+        if not title and has_phrase(lines, "raid keys", 0.8):
+            title = has_phrase(lines, "buy item", 0.85)   # (the newer Roblox popup: "Buy item  141 X / 3 Raid Keys / Buy")
         charged = has_phrase(lines, "your payment method will be charged", 0.8)
         if not title and not (charged and has_phrase(lines, "raid keys", 0.8)):
             return None
@@ -1269,6 +1344,10 @@ class Brain:
         # Press E while it shows; otherwise take SHORT steps (looking after each) to find the next one.
         if self.claims >= 2:
             return actions  # both opened: the raid-completed screen follows
+        if self.cfg.get("chests", "both") == "small" and self.no_keys is None:
+            # "Small chest" chosen in Tune: no E at all, on to Retry (same way as when there's no raid key)
+            self.no_keys = now - 4
+            self.note("Chests: Small chest chosen, no E: going to Retry")
         if self.no_keys is not None:
             # no key: no more E (it only brings the Robux popup back). If the Raid Completed window doesn't show
             # by itself, the "Results" button (bottom-left) opens it, then Retry.
@@ -1276,7 +1355,8 @@ class Brain:
                 res = has_phrase(obs.lines, "results", 0.85)
                 w, h = obs.size
                 spot = center(res[1]) if res else (int(0.036 * w), int(0.53 * h))
-                self.note("No key: opening the Results window to Retry")
+                self.note(("Small chest: " if self.cfg.get("chests", "both") == "small" else "No key: ")
+                          + "opening the Results window to Retry")
                 return actions + [("click", spot, "Results")]
             return actions
         near = self.chest_prompt(obs.lines)

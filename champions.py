@@ -356,10 +356,18 @@ def watch_f7():
 # --- input -------------------------------------------------------------------------------------------------------
 
 NAMED_KEYS = {"space": 0x20, "enter": 0x0D, "esc": 0x1B}
+# Letters and digits by where they sit on a US (QWERTY) keyboard, whatever the player's layout: Roblox reads keys by
+# position, and the recordings were made on QWERTY (on AZERTY, "w" must still be the key under 2/3, "a" the one by Tab).
+US_SCAN = dict(zip("1234567890", range(0x02, 0x0C)))
+US_SCAN.update(zip("qwertyuiop", range(0x10, 0x1A)))
+US_SCAN.update(zip("asdfghjkl", range(0x1E, 0x27)))
+US_SCAN.update(zip("zxcvbnm", range(0x2C, 0x33)))
 
 
 def scan_code(key):
     key = key.lower()
+    if key in US_SCAN:
+        return US_SCAN[key]
     if key in NAMED_KEYS:
         vk = NAMED_KEYS[key]
     elif len(key) == 1 and (vk := user32.VkKeyScanW(key) & 0xFF) != 0xFF:
@@ -1225,6 +1233,178 @@ def find_lantern(img):
     return int(x0 + best[1][0] / k), int(y0 + best[1][1] / k)
 
 
+KEY_PNG = (
+    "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"
+    "TkSuQmCC"
+)
+_KEY = None
+KEY_GAP = 548   # from "Obtained Rewards" to "Key used" (left edges) on the screen the picture above came from
+
+
+def find_key(img, lines, used_slot=False):
+    """The raid key (helmet + key) among the Obtained Rewards of a results screen: its match score (0..1), or None
+    when the rewards can't be placed (both titles must be read). The "Key used" slot on the right is left out;
+    used_slot=True looks only in that slot instead (a key you used this raid)."""
+    global _KEY
+    got = logic.has_phrase(lines, "obtained rewards", 0.8)
+    used = logic.has_phrase(lines, "key used", 0.8)
+    if got is None or used is None:
+        return None
+    gap = used[1][0] - got[1][0]   # (the size of the panel on this screen: both text boxes are padded alike)
+    if gap < 150:
+        return None
+    if _KEY is None:
+        _KEY = cv2.imdecode(np.frombuffer(base64.b64decode("".join(KEY_PNG)), np.uint8), cv2.IMREAD_COLOR)
+    h, w = img.shape[:2]
+    k = gap / KEY_GAP
+    if used_slot:   # (the slot under "Key used": from just left of that title to past its right end)
+        sx0, sx1 = max(0, int(used[1][0] - 40 * k)), min(w, int(used[1][0] + 100 * k))
+    else:
+        sx0, sx1 = max(0, int(got[1][0] - 10 * k)), min(w, int(used[1][0] - 25 * k))   # (stops before "Key used")
+    sy0, sy1 = max(0, int(got[1][3])), min(h, int(got[1][3] + 150 * k))
+    sub = img[sy0:sy1, sx0:sx1]
+    best = 0.0
+    for f in np.geomspace(0.85, 1.18, 5):
+        s = k * f
+        t = cv2.resize(_KEY, None, fx=s, fy=s, interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_LINEAR)
+        if t.shape[0] >= sub.shape[0] or t.shape[1] >= sub.shape[1]:
+            continue
+        best = max(best, float(cv2.minMaxLoc(cv2.matchTemplate(sub, t, cv2.TM_CCOEFF_NORMED))[1]))
+    return best
+
+
+KEY_CHECK = {"until": 0.0, "done": True, "used": True}   # after a raid is counted: look for keys for a few seconds
+
+
+def key_check(img, lines, stats, brain):
+    """While the results screen is up after a counted raid: a key in Obtained Rewards (dropped) and a key in the
+    Key used slot (used) each count once."""
+    if (KEY_CHECK["done"] and KEY_CHECK["used"]) or time.monotonic() > KEY_CHECK["until"] or img is None:
+        return
+    changed = False
+    for name, slot, stat in (("done", False, "keys"), ("used", True, "keys_used")):
+        if KEY_CHECK[name]:
+            continue
+        score = find_key(img, lines, used_slot=slot)
+        if score is None or score < 0.6:
+            continue
+        KEY_CHECK[name] = True
+        brain.session[stat] = brain.session.get(stat, 0) + 1
+        stats[stat] = stats.get(stat, 0) + 1
+        changed = True
+        if stat == "keys":
+            log(f"Key dropped! ({brain.session['keys']} this session, {stats['keys']} all time)")
+        else:
+            log(f"Key used this raid ({brain.session['keys_used']} this session, {stats['keys_used']} all time)")
+    if changed:
+        try:
+            STATS_FILE.write_text(json.dumps(stats), encoding="utf-8")
+        except OSError:
+            pass
+
+
 def lantern_then(part, rect):
     """Curse City Speedrun: right-click the red lantern (Click to Move), then play the part's keys timed from the
     click. Not seen in ~3s: right-click where it was in your recording."""
@@ -1993,7 +2173,8 @@ def load_stats():
 
 # --- Discord webhook ---------------------------------------------------------------------------------------------
 
-WEBHOOK = {"since": 0, "last": 0.0, "streak": 0, "progress": 0.0, "stuck_told": False, "on_at": None}
+WEBHOOK = {"since": 0, "last": 0.0, "streak": 0, "progress": 0.0, "stuck_told": False, "on_at": None,
+           "on_total": 0.0}
 
 
 def webhook_ok(url):
@@ -2048,31 +2229,55 @@ def webhook_shot(hwnd):
         return None
 
 
+def raid_title(brain):
+    """ "Raid update - 68 raids · Curse City (Default)" (the raid / path of the last counted raid, when known)."""
+    title = f"Raid update - {brain.runs} raids"
+    if getattr(brain, "last_raid", None):
+        title += f" · {brain.last_raid}" + (f" ({brain.last_path})" if brain.last_path else "")
+    return title
+
+
+def loss_kinds(d):
+    """(defeats, out of time) from session / all-time counts."""
+    losses, timeouts = d.get("losses", 0), d.get("timeouts", 0)
+    return max(0, losses - timeouts), timeouts
+
+
 def webhook_send(cfg, title, colour, hwnd=None, text=None, force_shot=False):
-    """A message with the stats (session and all time) and, if wanted, a screenshot."""
+    """A short message with the stats (this session, then all time in small grey text) and, if wanted, a
+    screenshot. Plain lines, not fields: Discord on a phone puts every field on its own lines."""
     url = cfg.get("webhook_url", "")
     if not webhook_ok(url):
         return False
     brain, stats = SHARED.get("brain"), SHARED.get("stats") or {}
     session = brain.session if brain is not None else {}
-    now_v, all_v = wl_text(session), wl_text(stats)
-    names = ("Wins", "Losses", "Win %", "Raids / hour", "Avg raid")
-    fields = [{"name": n, "value": f"**{a}**\nall time {b}", "inline": True} for n, a, b in zip(names, now_v, all_v)]
-    raids = brain.runs if brain is not None else 0
-    fields.append({"name": "Raids", "value": f"**{raids}**\nall time {stats.get('raids', 0)}", "inline": True})
-    if WEBHOOK["on_at"] is not None:
-        secs = int(time.monotonic() - WEBHOOK["on_at"])
-        fields.append({"name": "Session time", "value": f"{secs // 3600}h {secs % 3600 // 60:02d}m {secs % 60:02d}s",
-                       "inline": True})
+    wins, losses, pct, rph, avg = wl_text(session)
+    rows = [text] if text else []
+    rows.append(f"✅ **{wins}** W · ❌ **{losses}** L · **{pct}**")
+    defeats, late = loss_kinds(session)
+    rows.append(f"☠ {defeats} defeated · ⌛ {late} out of time/broke")   # (always shown, 0 included)
+    rows.append(f"🗝 **{session.get('keys', 0)}** keys obtained · **{session.get('keys_used', 0)}** used")
+    rows.append(f"⚡ **{rph}** raids/h · ⏱ **{avg}** avg")
+    when = []
+    secs = int(session_seconds())
+    if secs > 0:
+        when.append(f"🕐 Session **{secs // 3600}h {secs % 3600 // 60:02d}m**" if secs >= 3600 else
+                    f"🕐 Session **{secs // 60}m {secs % 60:02d}s**")
     if brain is not None and brain.last_run_seconds:
         last = brain.last_run_seconds
-        how = {"win": "won", "lost": "lost", "timeout": "lost (out of time)"}.get(brain.last_result, "done")
-        fields.append({"name": "Last raid", "value": f"{how}, {int(last // 60)}m{int(last % 60):02d}s", "inline": True})
-    embed = {"title": title, "color": colour, "fields": fields,
+        how = {"win": "won", "lost": "lost (defeated)", "timeout": "lost (out of time/broke)"}.get(brain.last_result,
+                                                                                                  "done")
+        when.append(f"Last: {how} {int(last // 60)}m{int(last % 60):02d}s")
+    if when:
+        rows.append(" · ".join(when))
+    a_wins, a_losses, a_pct, _, _ = wl_text(stats)
+    a_def, a_late = loss_kinds(stats)
+    a_kinds = f" (☠{a_def} ⌛{a_late})"
+    rows.append(f"-# All time: {a_wins} W · {a_losses} L{a_kinds} · {a_pct} · 🗝 {stats.get('keys', 0)} obtained · {stats.get('keys_used', 0)} used · "
+                f"{stats.get('raids', 0)} raids")
+    embed = {"title": title, "color": colour, "description": "\n".join(rows),
              "footer": {"text": "Champions Raid Bot - by XinRosa"},
              "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
-    if text:
-        embed["description"] = text
     if callable(hwnd):
         hwnd = hwnd()
     image = webhook_shot(hwnd) if (cfg.get("webhook_shot", True) or force_shot) else None
@@ -2095,6 +2300,11 @@ def webhook_test():
     log("Webhook: test message sent - check your Discord channel")
 
 
+def result_colour(brain):
+    """The stripe on the left of the message: green = won, red = defeat, orange = out of time."""
+    return {"lost": 0xFF6B6B, "timeout": 0xFFB020}.get(getattr(brain, "last_result", None), 0x7EE081)
+
+
 def webhook_after_raid(cfg, brain, hwnd):
     """After each counted raid: the regular update (every N raids) and the losses-in-a-row alert."""
     if not webhook_ok(cfg.get("webhook_url", "")):
@@ -2111,13 +2321,13 @@ def webhook_after_raid(cfg, brain, hwnd):
         WEBHOOK["since"] += 1
         if WEBHOOK["since"] >= max(1, int(cfg.get("webhook_raids", 5) or 5)):
             WEBHOOK["since"] = 0
-            webhook_send(cfg, f"Raid update - {brain.runs} raids", 0x7EE081, hwnd)
+            webhook_send(cfg, raid_title(brain), result_colour(brain), hwnd)
     else:
         # every N minutes: once the time is up, sent here at the next results screen (screenshot of the result)
         every = max(1.0, float(cfg.get("webhook_minutes", 30) or 30)) * 60
         if time.monotonic() - WEBHOOK["last"] >= every:
             WEBHOOK["last"] = time.monotonic()
-            webhook_send(cfg, f"Raid update - {brain.runs} raids", 0x7EE081, hwnd)
+            webhook_send(cfg, raid_title(brain), result_colour(brain), hwnd)
 
 
 def webhook_tick(cfg, hwnd):
@@ -2132,10 +2342,32 @@ def webhook_tick(cfg, hwnd):
                      text="It may be stuck: have a look.", force_shot=True)
 
 
+def session_seconds():
+    """How long the raid bot has been ON since the window opened (or since Reset): every on-stretch added up, so it
+    goes with the raid count. Paused while the bot is off."""
+    run = time.monotonic() - WEBHOOK["on_at"] if WEBHOOK["on_at"] is not None else 0.0
+    return WEBHOOK["on_total"] + run
+
+
+def session_reset():
+    """Reset (the WIN / LOSS panel): session time starts again from 0."""
+    WEBHOOK["on_total"] = 0.0
+    if WEBHOOK["on_at"] is not None:
+        WEBHOOK["on_at"] = time.monotonic()
+
+
+def webhook_off():
+    """The bot was switched off: bank this on-stretch into the session time."""
+    if WEBHOOK["on_at"] is not None:
+        WEBHOOK["on_total"] += time.monotonic() - WEBHOOK["on_at"]
+        WEBHOOK["on_at"] = None
+
+
 def webhook_on():
     """The bot was switched on: the timers start now."""
     WEBHOOK["last"] = time.monotonic()
-    WEBHOOK["on_at"] = time.monotonic()   # (session time: since the bot was switched on)
+    if WEBHOOK["on_at"] is None:
+        WEBHOOK["on_at"] = time.monotonic()   # (session time: this on-stretch, added to the earlier ones)
     WEBHOOK["progress"] = time.monotonic()
     WEBHOOK["stuck_told"] = False
     WEBHOOK["streak"] = 0
@@ -2310,6 +2542,7 @@ def main():
                     log(f"!! {count} Roblox windows are open and none was in front: using the first one it found. "
                         "Click the raid window and press F7 instead, so it knows which one.")
         else:
+            webhook_off()
             log("Bot is OFF.")
         set_title()
 
@@ -2653,7 +2886,18 @@ def main():
                         STATS_FILE.write_text(json.dumps(stats), encoding="utf-8")
                     except OSError:
                         pass
+                    KEY_CHECK.update(until=time.monotonic() + 15, done=False, used=True)   # (keys used: from the chest popup)
+                    key_check(img, obs.lines, stats, brain)   # (before the webhook, so its count has it)
                     webhook_after_raid(cfg, brain, lambda: runner.hwnd or find_roblox_window())
+                elif not (KEY_CHECK["done"] and KEY_CHECK["used"]) and obs.lines:
+                    key_check(img, obs.lines, stats, brain)
+                if brain.keys_used_new:   # (the big chest's "Key used" popup, seen by the brain)
+                    stats["keys_used"] = stats.get("keys_used", 0) + brain.keys_used_new
+                    brain.keys_used_new = 0
+                    try:
+                        STATS_FILE.write_text(json.dumps(stats), encoding="utf-8")
+                    except OSError:
+                        pass
                 webhook_tick(cfg, lambda: runner.hwnd or find_roblox_window())
                 if (brain.known_at is not None and time.monotonic() - brain.known_at > 90
                         and time.monotonic() - last_unknown > 300):

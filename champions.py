@@ -2230,10 +2230,12 @@ def webhook_shot(hwnd):
 
 
 def raid_title(brain):
-    """ "Raid update - 68 raids · Curse City (Default)" (the raid / path of the last counted raid, when known)."""
+    """ "Raid update - 68 raids · Curse City Tier 10 (Default)" (raid, tier and path of the last counted raid)."""
     title = f"Raid update - {brain.runs} raids"
     if getattr(brain, "last_raid", None):
-        title += f" · {brain.last_raid}" + (f" ({brain.last_path})" if brain.last_path else "")
+        tier = getattr(brain, "last_tier", None)
+        title += f" · {brain.last_raid}" + (f" Tier {tier}" if tier else "") + \
+                 (f" ({brain.last_path})" if brain.last_path else "")
     return title
 
 
@@ -2265,9 +2267,8 @@ def webhook_send(cfg, title, colour, hwnd=None, text=None, force_shot=False):
                     f"🕐 Session **{secs // 60}m {secs % 60:02d}s**")
     if brain is not None and brain.last_run_seconds:
         last = brain.last_run_seconds
-        how = {"win": "won", "lost": "lost (defeated)", "timeout": "lost (out of time/broke)"}.get(brain.last_result,
-                                                                                                  "done")
-        when.append(f"Last: {how} {int(last // 60)}m{int(last % 60):02d}s")
+        how = {"win": "Won", "lost": "Defeated", "timeout": "Out of time/broke"}.get(brain.last_result, "Done")
+        when.append(f"{how} in {int(last // 60)}m{int(last % 60):02d}s")
     if when:
         rows.append(" · ".join(when))
     a_wins, a_losses, a_pct, _, _ = wl_text(stats)

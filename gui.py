@@ -124,10 +124,13 @@ def round_box(parent, fill=PANEL, edge=CARD_EDGE, stripe=None, padx=(12, 10), pa
             cv.itemconfigure(win, height=max(1, h - 2 * pady))
 
     def fit(_e=None):
+        if not cv.winfo_exists():   # (a closed Tune / Cards / Guide window)
+            return False
         if not grow:
             want = inner.winfo_reqheight() + 2 * pady
             if want > 2 * pady and int(cv.cget("height")) != want:
                 cv.configure(height=want)
+        return True
 
     cv.bind("<Configure>", redraw)
     inner.bind("<Configure>", fit)
@@ -888,8 +891,22 @@ def main():
     RPill(chips, "? Guide", f_bold, open_guide).pack(side="right", padx=(0, 8))
 
     def refresh():
-        for fit in BOX_FITS:   # (rounded cards: follow their contents' height)
-            fit()
+        try:
+            refresh_now()
+        except Exception as exc:   # (never let one bad update stop the window from updating)
+            try:
+                C.log(f"!! window update: {type(exc).__name__}: {exc}")
+            except Exception:
+                pass
+        root.after(400, refresh)
+
+    def refresh_now():
+        for fit in list(BOX_FITS):   # (rounded cards: follow their contents' height; drop closed windows' ones)
+            try:
+                if fit() is False:
+                    BOX_FITS.remove(fit)
+            except tk.TclError:
+                BOX_FITS.remove(fit)
         try:
             while True:
                 add_line(*C.GUI_LOG.get_nowait())
@@ -955,7 +972,6 @@ def main():
         total = getattr(brain, "raid_total", None) if brain is not None else None
         raid_label.config(text=RAIDS.get(total, "Curse City / Marines") if on else "Curse City / Marines")
         draw_track(current, now_text)
-        root.after(400, refresh)
 
     def close():
         if C.ENABLED:

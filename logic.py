@@ -406,6 +406,7 @@ class Brain:
         self.keys_used_new = 0     # keys used not yet added to the all-time stats (the window does that)
         self.last_raid = None      # the last counted raid: "Curse City" / "Marines" (None: unknown)
         self.last_path = None      # its Curse City path: "Default" / "Path 2" (None: Marines or unknown)
+        self.last_tier = None      # its tier, read off the Results window ("Curse City (Tier 10)")
         self.last_results_at = None  # when the previous raid was counted (raids per hour: time between two)
         self.full_run = False      # this raid was followed from its first stage (its time counts for the average)
         self.last_cycle = None     # seconds since the raid before (None: not a back-to-back raid)
@@ -724,7 +725,18 @@ class Brain:
         self.note(f"Raid #{self.runs} {how}{took}: clicking Retry")
         total = self.raid_total if self.raid_total in (3, 4) else (
             3 if has_phrase(lines, "curse city", 0.8) else 4 if has_phrase(lines, "marines", 0.85) else None)
-        self.last_raid = {3: "Curse City", 4: "Marines"}.get(total)
+        raid = {3: "Curse City", 4: "Marines"}.get(total)
+        tier = None   # "Curse City (Tier 10)" on the Results window (OCR may read a 0 as O)
+        for text, _rect in lines:
+            m = re.search(r"tier\W*([0-9oO]{1,2})\b", text, re.I)
+            if m:
+                digits = m.group(1).replace("o", "0").replace("O", "0")
+                if digits.isdigit() and 1 <= int(digits) <= 30:
+                    tier = int(digits)
+                    break
+        if tier is None and raid == self.last_raid:
+            tier = self.last_tier   # (not read this time: same raid, most likely the same tier)
+        self.last_raid, self.last_tier = raid, tier
         path = self.path_mode if self.route_mode is not None else str(self.cfg.get("path", "1"))
         self.last_path = ("Default" if path == "1" else "Path 2") if total == 3 else None
         self.reset_run()

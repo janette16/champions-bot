@@ -1669,6 +1669,45 @@ def units_home(sct, rect):
     return int(cv2.countNonZero(cv2.inRange(hsv, (38, 110, 110), (90, 255, 255))))
 
 
+def camp_box(rect, x, y):
+    """The area around a camp spot where hovering shows the enemies' red health bars (they sit above the enemies,
+    so the box reaches well above the spot). Sized to the window, so any zoom / window size works."""
+    w, h = rect["width"], rect["height"]
+    x0 = max(rect["left"], int(x - 0.08 * w))
+    y0 = max(rect["top"], int(y - 0.22 * h))
+    x1 = min(rect["left"] + w, int(x + 0.08 * w))
+    y1 = min(rect["top"] + h, int(y + 0.05 * h))
+    return {"left": x0, "top": y0, "width": max(1, x1 - x0), "height": max(1, y1 - y0)}
+
+
+def red_bars(sct, rect, box):
+    """Bright red pixels in the box (the enemies' health bars), scaled to a 1920x1010 window. Measured on your
+    video: 0 on an empty or not-hovered camp, 166-417 while the mouse is over a live one."""
+    hsv = cv2.cvtColor(grab(sct, box), cv2.COLOR_BGR2HSV)
+    red = cv2.countNonZero(cv2.inRange(hsv, (0, 150, 170), (5, 255, 255))) + \
+        cv2.countNonZero(cv2.inRange(hsv, (170, 150, 170), (179, 255, 255)))
+    return red * (1920 * 1010) / max(1, rect["width"] * rect["height"])
+
+
+def camp_alive(sct, rect, x, y, before):
+    """Hover the camp (no click): a live camp shows its red health bars, the yellow outline and ATTACK under the
+    mouse; an empty spot shows nothing. `before` = the red in that box while the mouse was elsewhere (so red
+    things in the scene don't count). True / False."""
+    box = camp_box(rect, x, y)
+    _mouse_to(x, y)
+    pause(0.04)
+    _mouse(1, 0, MOUSEEVENTF_MOVE)    # (a small wiggle: Roblox notices the hover)
+    pause(0.03)
+    _mouse(-1, 0, MOUSEEVENTF_MOVE)
+    best = 0.0
+    for _ in range(3):                # (the bars take a moment to show)
+        pause(0.07)
+        best = max(best, red_bars(sct, rect, box) - before)
+        if best >= 40:
+            return True
+    return False
+
+
 def combat_strip(sct, rect):
     """(in_combat, leaving): the "In combat" pill at the top (pink outline) and the "Leaving combat" countdown
     ring under it (yellow). On your recordings: pill ~750 pink pixels in combat, ~140 out; ring ~100 yellow."""
@@ -2591,6 +2630,7 @@ def main():
         if on:
             farm["net"], farm["rounds"], farm["eye"] = 0.0, 0, None
             farm["home"], farm["ci"], farm["fast"] = None, 0, []
+            farm.update(hover_ok=True, blind_now=False, blind_fights=0, n=0, told_n=None)
             mine = foreground_roblox()
             runner.hwnd = mine or None
             mode = cfg.get("farm_mode", "sway")
@@ -2611,7 +2651,7 @@ def main():
                     "instead, so it knows which one.")
         else:
             if cfg.get("farm_mode", "sway") in ("camps3", "camps4"):
-                log(f"Rooftop farm is OFF after {farm.get('ci', 0)} camps.")
+                log(f"Rooftop farm is OFF after {farm.get('n', 0)} camps.")
             else:
                 log(f"Farm sway is OFF after {farm['rounds']} rounds.")
         set_title()
@@ -2648,18 +2688,76 @@ def main():
                 quick_click(*spot_afk)
                 pause(1.0)
                 return
+            spots = {j: (rect["left"] + int(camps[j][0] * rect["width"]),
+                         rect["top"] + int(camps[j][1] * rect["height"])) for j in order}
             i = order[farm["ci"] % len(order)]
+            farm["blind_now"] = False
+            if cfg.get("camp_hover", True) and farm.get("hover_ok", True):
+                # check before clicking: hover each camp (next one first) and click the first that's alive. None
+                # alive (all killed, not respawned yet): keep checking and click the moment one is back.
+                start = farm["ci"] % len(order)
+                tries = [order[(start + k) % len(order)] for k in range(len(order))]
+                waited_from = None
+                while True:
+                    check_stop()
+                    _mouse_to(rect["left"] + rect["width"] // 2, rect["top"] + int(0.06 * rect["height"]))
+                    pause(0.12)                # (mouse off the camps: what's red there anyway)
+                    before = {j: red_bars(s4, rect, camp_box(rect, *spots[j])) for j in tries}
+                    alive = next((j for j in tries if camp_alive(s4, rect, *spots[j], before[j])), None)
+                    if alive is not None:
+                        if waited_from is not None:
+                            log(f"Rooftop farm: the {CAMP_NAMES[alive]} camp is back after "
+                                f"{time.monotonic() - waited_from:.1f}s")
+                        i = alive
+                        farm["ci"] = order.index(i)
+                        break
+                    if waited_from is None:
+                        waited_from = time.monotonic()
+                        log("Rooftop farm: no camp is alive right now: waiting for one to respawn")
+                    if time.monotonic() - waited_from > float(cfg.get("camp_wait_max", 25.0)):
+                        # nothing for this long: maybe the hover can't be seen on this screen. Click like before.
+                        farm["blind_now"] = True
+                        log("Rooftop farm: no camp showed up for a while: clicking the next one anyway")
+                        break
+                    if time.monotonic() - farm.get("afk_check", 0.0) > 30.0:
+                        farm["afk_check"] = time.monotonic()
+                        spot_afk = afk_screen_spot(s4, rect)
+                        if spot_afk is not None:
+                            log("Rooftop farm: the AFK MODE screen came up, clicking it away")
+                            quick_click(*spot_afk)
+                            pause(1.0)
+                            return
+                    pause(0.25)
             fx, fy = camps[i]
             t0 = time.monotonic()
-            quick_click(rect["left"] + int(fx * rect["width"]), rect["top"] + int(fy * rect["height"]))
+            quick_click(*spots[i])
             farm["ci"] += 1
+            farm["n"] = farm.get("n", 0) + 1   # (camps visited: ci jumps around now that dead camps are skipped)
             # The camp is dead the moment the units dash back to the roof: lots of green around your character for
             # half a second (a unit just running past the roof to another camp flashes much shorter). Backups:
             # the "Leaving combat" ring, and a camp that never starts a fight (not respawned) is left after a while.
             scale = (1920 * 1010) / max(1, rect["width"] * rect["height"])
             hi_since, fought, gone, recent = None, False, False, []
+            # The mouse stays on this camp after the click, so its red health bars show while it's alive. Once
+            # they've been seen and then stay gone, the camp is dead: go to the next camp right away, from where the
+            # units are, instead of waiting for them to come back first.
+            cbox = camp_box(rect, *spots[i])
+            bars_seen, bars_gone = False, None
+            early = cfg.get("camp_hover", True) and farm.get("hover_ok", True)
             while True:
                 pause(0.05)
+                if early:
+                    red = red_bars(s4, rect, cbox)
+                    tnow = time.monotonic()
+                    if red >= 40:
+                        bars_seen, bars_gone = True, None
+                    elif bars_seen and red < 10:
+                        bars_gone = bars_gone or tnow
+                        if tnow - bars_gone >= 0.4 and tnow - t0 > 1.5:
+                            farm["fast"].append(tnow - t0)
+                            farm["early"] = farm.get("early", 0) + 1
+                            log(f"Rooftop farm: {CAMP_NAMES[i]} camp done in {tnow - t0:.1f}s (its bars are gone)")
+                            break                      # camp dead: on to the next live one now
                 g = units_home(s4, rect) * scale
                 if g < 30 and el_since(t0) > 0.3:
                     gone = True                    # the units really left the roof for this camp
@@ -2669,6 +2767,12 @@ def main():
                 if fighting:
                     farm["pill_seen"] = True       # (the "In combat" pill can be read on this screen)
                 if fighting and not leaving and el > 0.5:
+                    if not fought and farm.get("blind_now"):
+                        farm["blind_fights"] = farm.get("blind_fights", 0) + 1
+                        if farm["blind_fights"] >= 2 and farm.get("hover_ok", True):
+                            farm["hover_ok"] = False
+                            log("!! Rooftop farm: camps were alive but hovering didn't show it on this screen: "
+                                "going back to clicking camps in turn")
                     fought = True                  # a fight at this camp has started
                 recent.append((now, g))
                 while recent and now - recent[0][0] > 0.6:
@@ -2680,9 +2784,13 @@ def main():
                 # (only after a fight at THIS camp: units running across the roof to it don't count)
                 if gone and (fought or not farm.get("pill_seen")) and el > 3.0 and hi_since is not None:
                     farm["fast"].append(el)        # units are back: next camp now
+                    log(f"Rooftop farm: {CAMP_NAMES[i]} camp done in {el:.1f}s (units back"
+                        + (", bars never seen)" if early and not bars_seen else ")"))
                     break
                 if fought and leaving and el > 6.0:
                     farm["fast"].append(el)        # (backup) "Leaving combat" after this camp's fight
+                    log(f"Rooftop farm: {CAMP_NAMES[i]} camp done in {el:.1f}s (leaving combat"
+                        + (", bars never seen)" if early and not bars_seen else ")"))
                     break
                 if not fought and el > float(cfg.get("camp_idle", 9.0)):
                     farm["afk_check"] = 0.0        # (nothing happened: maybe the AFK screen is up, look next time)
@@ -2692,9 +2800,10 @@ def main():
                     break                          # no fight here: camp not there yet, try the next one
                 if el > float(cfg.get("camp_max", 40.0)):
                     break
-        if farm["ci"] % 20 == 0 and farm["fast"]:
+        if farm.get("n", 0) and farm["n"] % 20 == 0 and farm["fast"] and farm.get("told_n") != farm["n"]:
+            farm["told_n"] = farm["n"]
             avg = sum(farm["fast"][-20:]) / len(farm["fast"][-20:])
-            log(f"Rooftop farm: {farm['ci']} camps, about {avg:.1f}s each lately")
+            log(f"Rooftop farm: {farm['n']} camps, about {avg:.1f}s each lately")
 
     def farm_cycle():
         """One round: A for `hold`, wait, D for exactly as long as A really lasted (plus any leftover from earlier

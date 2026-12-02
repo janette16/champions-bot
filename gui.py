@@ -528,10 +528,10 @@ def main():
                 return
             cfg_["farm_mode"] = mode.get()
             C.save_user_config({"farm_mode": mode.get()})
-            C.log("F6 now runs: " + {"sway": "the sway farm", "camps3": "the rooftop farm, 3 camps",
+            C.log("F6 now runs: " + {"sway": "the sway farm", "camps3": "3 Camps (Roof/Street)",
                                      "camps4": "the rooftop farm, all 4 camps"}[mode.get()])
 
-        for value, text in (("sway", "Sway (A / D side to side)"), ("camps3", "Rooftop: 3 camps (no single mob)"),
+        for value, text in (("sway", "Sway (A / D side to side)"), ("camps3", "3 Camps (Roof/Street)"),
                             ("camps4", "Rooftop: all 4 camps")):
             tk.Radiobutton(win, text=text, variable=mode, value=value, command=set_mode, bg=BG, fg=TEXT,
                            selectcolor=PANEL, activebackground=BG, activeforeground=TEXT, font=f_base,

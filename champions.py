@@ -1596,6 +1596,20 @@ def castle_click(cfg, rect):
 # --- rooftop gem farm (F6 with a "camps" mode): left-click the mob camps around the building one after another ---
 
 CAMP_NAMES = ["top-left", "top-right", "right (single mob)", "bottom-right"]
+
+
+def three_camps():
+    """True for "3 Camps (Roof/Street)": its camps are just camp 1 / 2 / 3 (roof or street)."""
+    return (SHARED.get("cfg") or {}).get("farm_mode", "sway") == "camps3"
+
+
+def camp_name(i):
+    """How the log names camp i: "camp 2" for 3 Camps (Roof/Street), "top-right camp" on the 4-camp roof."""
+    return f"camp {[0, 1, 3].index(i) + 1}" if three_camps() and i in (0, 1, 3) else f"{CAMP_NAMES[i]} camp"
+
+
+def farm_name():
+    return "Camp farm" if three_camps() else "Rooftop farm"
 DEFAULT_CAMPS = [[0.151, 0.362], [0.656, 0.085], [0.740, 0.325], [0.893, 0.818]]  # (from your recording)
 
 
@@ -1606,7 +1620,7 @@ def start_camp_setup():
     CAMP_SETUP["order"] = [0, 1, 3] if mode == "camps3" else [0, 1, 2, 3]
     CAMP_SETUP["i"] = 0
     first = CAMP_SETUP["order"][0]
-    log(f"Setting the camp spots ({len(CAMP_SETUP['order'])}): put the mouse on the {CAMP_NAMES[first]} camp in "
+    log(f"Setting the camp spots ({len(CAMP_SETUP['order'])}): put the mouse on {'' if three_camps() else 'the '}{camp_name(first)} in "
         "Roblox and press F8.")
 
 
@@ -1630,13 +1644,14 @@ def save_camp_spot():
     save_user_config({"camps": camps})
     if SHARED.get("cfg") is not None:
         SHARED["cfg"]["camps"] = camps
-    log(f"{CAMP_NAMES[i].capitalize()} camp saved ({step + 1}/{len(order)}).")
+    log(f"{camp_name(i)[0].upper() + camp_name(i)[1:]} saved ({step + 1}/{len(order)}).")
     if step + 1 < len(order):
         CAMP_SETUP["i"] = step + 1
-        log(f"Now the {CAMP_NAMES[order[step + 1]]} camp: mouse on it, F8.")
+        log(f"Now {'' if three_camps() else 'the '}{camp_name(order[step + 1])}: mouse on it, F8.")
     else:
         CAMP_SETUP["i"] = None
-        log("All camp spots saved. Stand on the roof, camera all the way out, then F6.")
+        log("All camp spots saved. " + ("Keep the camera as it is now, then F6." if three_camps() else
+                                         "Stand on the roof, camera all the way out, then F6."))
 
 
 def el_since(t):
@@ -2636,8 +2651,9 @@ def main():
             mode = cfg.get("farm_mode", "sway")
             if mode in ("camps3", "camps4"):
                 n = 4 if mode == "camps4" else 3
-                log(f"Rooftop farm is ON ({n} camps): clicking the next camp as soon as your units come back. "
-                    "Stay on the roof, camera all the way out. F6 turns it off.")
+                log(f"{farm_name()} is ON ({n} camps): clicking the next live camp as soon as one is done. "
+                    + ("Keep the camera as it was when you set the camp spots. " if n == 3 else
+                       "Stay on the roof, camera all the way out. ") + "F6 turns it off.")
                 if not (load_user_config() or {}).get("camps"):
                     log("!! The camp spots were never set (Tune > Set camp spots): using rough default spots")
                 if not mine:
@@ -2651,7 +2667,7 @@ def main():
                     "instead, so it knows which one.")
         else:
             if cfg.get("farm_mode", "sway") in ("camps3", "camps4"):
-                log(f"Rooftop farm is OFF after {farm.get('n', 0)} camps.")
+                log(f"{farm_name()} is OFF after {farm.get('n', 0)} camps.")
             else:
                 log(f"Farm sway is OFF after {farm['rounds']} rounds.")
         set_title()
@@ -2684,7 +2700,7 @@ def main():
                 farm["afk_check"] = time.monotonic()
                 spot_afk = afk_screen_spot(s4, rect)
             if spot_afk is not None:
-                log("Rooftop farm: the AFK MODE screen came up, clicking it away")
+                log(f"{farm_name()}: the AFK MODE screen came up, clicking it away")
                 quick_click(*spot_afk)
                 pause(1.0)
                 return
@@ -2706,24 +2722,24 @@ def main():
                     alive = next((j for j in tries if camp_alive(s4, rect, *spots[j], before[j])), None)
                     if alive is not None:
                         if waited_from is not None:
-                            log(f"Rooftop farm: the {CAMP_NAMES[alive]} camp is back after "
+                            log(f"{farm_name()}: {camp_name(alive)} is back after "
                                 f"{time.monotonic() - waited_from:.1f}s")
                         i = alive
                         farm["ci"] = order.index(i)
                         break
                     if waited_from is None:
                         waited_from = time.monotonic()
-                        log("Rooftop farm: no camp is alive right now: waiting for one to respawn")
+                        log(f"{farm_name()}: no camp is alive right now: waiting for one to respawn")
                     if time.monotonic() - waited_from > float(cfg.get("camp_wait_max", 25.0)):
                         # nothing for this long: maybe the hover can't be seen on this screen. Click like before.
                         farm["blind_now"] = True
-                        log("Rooftop farm: no camp showed up for a while: clicking the next one anyway")
+                        log(f"{farm_name()}: no camp showed up for a while: clicking the next one anyway")
                         break
                     if time.monotonic() - farm.get("afk_check", 0.0) > 30.0:
                         farm["afk_check"] = time.monotonic()
                         spot_afk = afk_screen_spot(s4, rect)
                         if spot_afk is not None:
-                            log("Rooftop farm: the AFK MODE screen came up, clicking it away")
+                            log(f"{farm_name()}: the AFK MODE screen came up, clicking it away")
                             quick_click(*spot_afk)
                             pause(1.0)
                             return
@@ -2756,7 +2772,7 @@ def main():
                         if tnow - bars_gone >= 0.4 and tnow - t0 > 1.5:
                             farm["fast"].append(tnow - t0)
                             farm["early"] = farm.get("early", 0) + 1
-                            log(f"Rooftop farm: {CAMP_NAMES[i]} camp done in {tnow - t0:.1f}s (its bars are gone)")
+                            log(f"{farm_name()}: {camp_name(i)} done in {tnow - t0:.1f}s (its bars are gone)")
                             break                      # camp dead: on to the next live one now
                 g = units_home(s4, rect) * scale
                 if g < 30 and el_since(t0) > 0.3:
@@ -2771,7 +2787,7 @@ def main():
                         farm["blind_fights"] = farm.get("blind_fights", 0) + 1
                         if farm["blind_fights"] >= 2 and farm.get("hover_ok", True):
                             farm["hover_ok"] = False
-                            log("!! Rooftop farm: camps were alive but hovering didn't show it on this screen: "
+                            log(f"!! {farm_name()}: camps were alive but hovering didn't show it on this screen: "
                                 "going back to clicking camps in turn")
                     fought = True                  # a fight at this camp has started
                 recent.append((now, g))
@@ -2784,18 +2800,18 @@ def main():
                 # (only after a fight at THIS camp: units running across the roof to it don't count)
                 if gone and (fought or not farm.get("pill_seen")) and el > 3.0 and hi_since is not None:
                     farm["fast"].append(el)        # units are back: next camp now
-                    log(f"Rooftop farm: {CAMP_NAMES[i]} camp done in {el:.1f}s (units back"
+                    log(f"{farm_name()}: {camp_name(i)} done in {el:.1f}s (units back"
                         + (", bars never seen)" if early and not bars_seen else ")"))
                     break
                 if fought and leaving and el > 6.0:
                     farm["fast"].append(el)        # (backup) "Leaving combat" after this camp's fight
-                    log(f"Rooftop farm: {CAMP_NAMES[i]} camp done in {el:.1f}s (leaving combat"
+                    log(f"{farm_name()}: {camp_name(i)} done in {el:.1f}s (leaving combat"
                         + (", bars never seen)" if early and not bars_seen else ")"))
                     break
                 if not fought and el > float(cfg.get("camp_idle", 9.0)):
                     farm["afk_check"] = 0.0        # (nothing happened: maybe the AFK screen is up, look next time)
                     farm["skips"] = farm.get("skips", 0) + 1
-                    log(f"Rooftop farm: no fight at the {CAMP_NAMES[i]} camp (not respawned yet?): next camp"
+                    log(f"{farm_name()}: no fight at {camp_name(i)} (not respawned yet?): next camp"
                         + ("" if gone else " (the units never left the roof)"))
                     break                          # no fight here: camp not there yet, try the next one
                 if el > float(cfg.get("camp_max", 40.0)):
@@ -2803,7 +2819,7 @@ def main():
         if farm.get("n", 0) and farm["n"] % 20 == 0 and farm["fast"] and farm.get("told_n") != farm["n"]:
             farm["told_n"] = farm["n"]
             avg = sum(farm["fast"][-20:]) / len(farm["fast"][-20:])
-            log(f"Rooftop farm: {farm['n']} camps, about {avg:.1f}s each lately")
+            log(f"{farm_name()}: {farm['n']} camps, about {avg:.1f}s each lately")
 
     def farm_cycle():
         """One round: A for `hold`, wait, D for exactly as long as A really lasted (plus any leftover from earlier

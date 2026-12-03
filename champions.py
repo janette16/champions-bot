@@ -64,6 +64,8 @@ ROBLOX_PROCESS = "RobloxPlayerBeta.exe"
 VK_F7 = 0x76
 VK_F8 = 0x77
 VK_F6 = 0x75
+VK_F9 = 0x23   # (the End key: F9 opens Roblox's dev console)
+VK_F4 = 0x73   # auto raid (test): into a Curse City raid on your tier, then the raid bot
 
 # --- Win32 plumbing ---------------------------------------------------------------------------------------------
 
@@ -324,19 +326,33 @@ def autoclicker():
 
 
 def watch_f7():
-    was_down = was_down6 = was_down8 = was_downh = False
+    was_down = was_down6 = was_down8 = was_downh = was_down9 = was_down4 = False
     while True:
+        down4 = bool(user32.GetAsyncKeyState(VK_F4) & 0x8000)
+        if down4 and not was_down4:
+            log("F4 pressed")
+            if AUTORAID["on"]:
+                STOP.set()          # (F4 again: stop the auto raid)
+            else:
+                start_auto_raid_test()
+        was_down4 = down4
         down = bool(user32.GetAsyncKeyState(VK_F7) & 0x8000)
         if down and not was_down:
-            if ENABLED or FARMING:
-                STOP.set()
-            F7_PRESSED.set()
+            if AUTORAID["on"]:
+                log("F7: the auto raid (F4) is going in: F4 stops it")
+            else:
+                if ENABLED or FARMING:
+                    STOP.set()
+                F7_PRESSED.set()
         was_down = down
         down6 = bool(user32.GetAsyncKeyState(VK_F6) & 0x8000)
         if down6 and not was_down6:
-            if ENABLED or FARMING:
-                STOP.set()
-            FARM_PRESSED.set()
+            if AUTORAID["on"]:
+                log("F6: the auto raid (F4) is going in: F4 stops it")
+            else:
+                if ENABLED or FARMING:
+                    STOP.set()
+                FARM_PRESSED.set()
         was_down6 = down6
         k = click_key()
         downh = (not AUTOCLICK["capture"] and _down(k["vk"]) and _down(VK_CONTROL) == bool(k.get("ctrl"))
@@ -346,6 +362,22 @@ def watch_f7():
             log(f"Auto clicker ON (clicks where your mouse is, only in Roblox). {key_name(k)} stops it." if AUTOCLICK["on"]
                 else "Auto clicker OFF.")
         was_downh = downh
+        down9 = bool(user32.GetAsyncKeyState(VK_F9) & 0x8000)
+        if down9 and not was_down9:
+            log("End pressed")
+            if AUTORAID["on"]:
+                log("End: the auto raid (F4) is going in: F4 stops it")
+            elif GOTO["on"]:
+                STOP.set()          # (End again: stop the trip)
+            elif not (ENABLED or FARMING):
+                threading.Thread(target=goto_gem_spot, daemon=True, name="goto").start()
+            elif FARMING:
+                log("End: stopping the gem farm")    # (same as F6: also stops a reset trip on the way)
+                STOP.set()
+                FARM_PRESSED.set()
+            else:
+                log("End (go to the gem spot): stop the raid bot first (F7)")
+        was_down9 = down9
         down8 = bool(user32.GetAsyncKeyState(VK_F8) & 0x8000)
         if down8 and not was_down8 and CAMP_SETUP["i"] is not None:
             save_camp_spot()
@@ -366,6 +398,8 @@ US_SCAN.update(zip("zxcvbnm", range(0x2C, 0x33)))
 
 def scan_code(key):
     key = key.lower()
+    if key == "shift":
+        return 0x2A                   # (left Shift: in a recording, slow walk)
     if key in US_SCAN:
         return US_SCAN[key]
     if key in NAMED_KEYS:
@@ -503,6 +537,24 @@ def tap_key(key):
 
 def _mouse(dx, dy, flags):
     _send(INPUT(INPUT_MOUSE, _INPUTUNION(mi=MOUSEINPUT(dx, dy, 0, flags, 0, 0))))
+
+
+def arrow_tap(direction, seconds=0.03):
+    """A short tap of the left / right arrow key (Roblox: turns the camera ~3.5 degrees). Extended scan code."""
+    scan = 0x4B if direction == "left" else 0x4D
+    check_stop()
+    _send(_key_input(scan, 0x0001))
+    time.sleep(seconds)
+    _send(_key_input(scan, 0x0001 | KEYEVENTF_KEYUP))
+
+
+def scroll(notches):
+    """Mouse wheel over the window under the mouse: negative = towards you (Roblox: zoom out)."""
+    step = -120 if notches < 0 else 120
+    for _ in range(abs(int(notches))):
+        check_stop()
+        _send(INPUT(INPUT_MOUSE, _INPUTUNION(mi=MOUSEINPUT(0, 0, ctypes.c_ulong(step).value, 0x0800, 0, 0))))
+        time.sleep(0.03)
 
 
 def _mouse_to(x, y):
@@ -1650,6 +1702,19 @@ def save_camp_spot():
         log(f"Now {'' if three_camps() else 'the '}{camp_name(order[step + 1])}: mouse on it, F8.")
     else:
         CAMP_SETUP["i"] = None
+        if three_camps():
+            # (remember where the Sakura-Dori sign is in this view: the End trip turns the camera back to it, so
+            # the saved camp spots fit)
+            try:
+                with mss.MSS() as sct:
+                    sx = sign_x(sct, rect)
+                if sx is not None:
+                    save_user_config({"street_sign_x2": round(sx, 3)})
+                    if SHARED.get("cfg") is not None:
+                        SHARED["cfg"]["street_sign_x2"] = round(sx, 3)
+                    log(f"(Street view saved too: the End trip will turn the camera to this view, sign at {sx:.2f})")
+            except Exception:
+                pass
         log("All camp spots saved. " + ("Keep the camera as it is now, then F6." if three_camps() else
                                          "Stand on the roof, camera all the way out, then F6."))
 
@@ -1684,6 +1749,762 @@ def units_home(sct, rect):
     return int(cv2.countNonZero(cv2.inRange(hsv, (38, 110, 110), (90, 255, 255))))
 
 
+def gems_from_lines(lines):
+    """The gem total in the currency bar at the bottom (coins, gems, medals, stars): in the row that holds the
+    coins (the long number), the next number to its right. None if it can't be found."""
+    nums = []
+    for text, r in lines:
+        t = text.replace(" ", "").replace(".", ",")
+        if re.fullmatch(r"[0-9][0-9,]*", t):
+            nums.append((int(t.replace(",", "")), r, len(t.replace(",", ""))))
+    coins = [n for n in nums if n[2] >= 7]
+    if not coins:
+        return None
+    c = max(coins, key=lambda n: n[1][2] - n[1][0])     # (the widest long number: the coins)
+    cy, ch = (c[1][1] + c[1][3]) / 2, max(1, c[1][3] - c[1][1])
+    right = sorted((n for n in nums if n[1][0] > c[1][2] and abs((n[1][1] + n[1][3]) / 2 - cy) < 0.8 * ch),
+                   key=lambda n: n[1][0])
+    return right[0][0] if right else None
+
+
+def read_gems(sct, rect):
+    """The gem total from the bottom bar (read with OCR), or None."""
+    w, h = rect["width"], rect["height"]
+    box = {"left": rect["left"] + int(0.15 * w), "top": rect["top"] + int(0.78 * h),
+           "width": int(0.7 * w), "height": int(0.17 * h)}
+    img = grab(sct, box)
+    img = cv2.resize(img, None, fx=1.6, fy=1.6, interpolation=cv2.INTER_CUBIC)   # (small digits)
+    try:
+        return gems_from_lines(read_lines(img))
+    except Exception:
+        return None
+
+
+GEMS = {"start": None, "start_t": 0.0, "last": None, "last_t": 0.0, "checked": 0.0, "told": 0.0, "hist": [],
+        "fails": 0}
+
+
+def gems_reset():
+    GEMS.update(start=None, start_t=0.0, last=None, last_t=0.0, checked=0.0, told=0.0, hist=[], fails=0)
+
+
+def gems_rate(since_secs):
+    """Gems per hour over the last `since_secs` seconds (from the readings), or None."""
+    hist = GEMS["hist"]
+    if len(hist) < 2:
+        return None
+    now_t, now_v = hist[-1]
+    old = next(((t, v) for t, v in hist if now_t - t <= since_secs), None)
+    if old is None or now_t - old[0] < 60:
+        return None
+    return (now_v - old[1]) * 3600 / (now_t - old[0])
+
+
+def gems_tick(sct, rect):
+    """While a gem farm runs: read the gem total every 30s and log gems/hour every 5 minutes."""
+    now = time.monotonic()
+    if now - GEMS["checked"] < 30:
+        return
+    GEMS["checked"] = now
+    v = read_gems(sct, rect)
+    if v is None or (GEMS["last"] is not None and not (GEMS["last"] <= v <= GEMS["last"] + 20000)):
+        GEMS["fails"] += 1     # (misread, or gems were spent: ignore it; three in a row: start counting again)
+        if GEMS["fails"] >= 3 and v is not None:
+            GEMS.update(start=v, start_t=now, last=v, last_t=now, hist=[(now, v)], fails=0)
+        elif GEMS["fails"] == 6 and v is None:
+            log("!! Gems/hour: can't read the gem number in the bottom bar")
+        return
+    GEMS["fails"] = 0
+    if GEMS["start"] is None:
+        GEMS.update(start=v, start_t=now, told=now)
+        GEMS["first"] = v
+        log(f"💎 Gems: {v:,} now, counting from here (gems/hour every 5 minutes)")
+    GEMS.update(last=v, last_t=now)
+    GEMS["hist"].append((now, v))
+    GEMS["hist"] = [p for p in GEMS["hist"] if now - p[0] <= 3600]
+    SHARED["gems"] = dict(total=v, gained=v - GEMS["start"], mins=(now - GEMS["start_t"]) / 60)
+    if now - GEMS["told"] >= 300:
+        GEMS["told"] = now
+        mins = (now - GEMS["start_t"]) / 60
+        gained = v - GEMS["start"]
+        avg = gained * 60 / mins if mins > 0 else 0
+        recent = gems_rate(300)
+        log(f"💎 Gems: +{gained:,} in {mins:.0f}m ({avg:,.0f}/h"
+            + (f", last 5 min {recent:,.0f}/h" if recent is not None else "") + f") · total {v:,}")
+
+
+RGEMS = {"start": None, "start_t": 0.0, "last": None, "last_t": 0.0, "checked": 0.0, "runs0": 0, "secs": 0.0}
+
+
+def raid_gems_reset():
+    RGEMS.update(start=None, start_t=0.0, last=None, last_t=0.0, checked=0.0, runs0=0, secs=0.0)
+
+
+def raid_gems_tick(lines, brain):
+    """While raiding: the gem total is in the bottom bar the bot already reads; note it every 20s or so."""
+    now = time.monotonic()
+    if not lines or now - RGEMS["checked"] < 20:
+        return
+    v = gems_from_lines(lines)
+    if v is None:
+        return
+    RGEMS["checked"] = now
+    if RGEMS["start"] is None or v < RGEMS["last"] or v > RGEMS["last"] + 50000:
+        # (first reading, gems were spent, or a misread: count from here)
+        RGEMS.update(start=v, start_t=now, runs0=brain.runs, secs=0.0)
+    elif now - RGEMS["last_t"] < 90:
+        RGEMS["secs"] += now - RGEMS["last_t"]   # (only time the bot was on: a long gap = it was switched off)
+    RGEMS.update(last=v, last_t=now)
+
+
+def gems_display():
+    """For the window: ("14,880", "+1,240 this session") or ("-", "") while there's nothing to show."""
+    g = GEMS if FARMING and GEMS["start"] is not None else RGEMS
+    if g["start"] is None or g["last"] is None:
+        return "-", ""
+    gained = g["last"] - g["start"]
+    secs = g["secs"] if g is RGEMS else g["last_t"] - g["start_t"]
+    rate = f"{gained * 3600 / secs:,.0f}" if secs >= 120 else "-"
+    return rate, f"+{gained:,}"
+
+
+# --- End key: from Champion City to the street gem spot in Curse City (Travel, then the recorded walk) ---------------
+
+GOTO = {"on": False}
+# the recorded walk (from the moment you can move in Curse City): W held with Q dashes, then D, then W
+# Your recorded camera turn after the zoom-out (sakura.txt): (gap before the tap, how long the left arrow is held), seconds
+SIGN_TAPS = [(0.85, 0.026), (0.566, 0.023), (1.269, 0.044), (1.199, 0.039), (0.8, 0.038), (0.502, 0.034),
+             (0.44, 0.058), (0.413, 0.04), (0.378, 0.051), (0.499, 0.044), (2.202, 0.024)]
+GEM_WALK = [[0.0, "w", 7.99]] + [[t, "q", h] for t, h in ((1.342, 0.112), (1.989, 0.091), (2.603, 0.121),
+                                                          (3.259, 0.121), (3.883, 0.125), (4.519, 0.111),
+                                                          (5.148, 0.104), (5.786, 0.116), (6.396, 0.105))] + \
+           [[8.669, "d", 0.825], [10.549, "w", 0.614]]
+# where your clicks were on your 1920x1080 screen (only used if the text can't be read)
+GOTO_SPOTS = {"travel": (95 / 1920, 343 / 1080), "curse": (1601 / 1920, 576 / 1080), "go": (1180 / 1920, 821 / 1080)}
+
+
+def goto_find(sct, rect, words, region=None):
+    """Screen point of the first text that matches one of `words` (OCR), or None. region = (x0, y0, x1, y1) as
+    fractions of the window."""
+    x0, y0, x1, y1 = region or (0, 0, 1, 1)
+    box = {"left": rect["left"] + int(x0 * rect["width"]), "top": rect["top"] + int(y0 * rect["height"]),
+           "width": int((x1 - x0) * rect["width"]), "height": int((y1 - y0) * rect["height"])}
+    lines = read_lines(grab(sct, box))
+    for w in words:
+        hit = logic.has_phrase(lines, w, 0.8)
+        if hit:
+            a, b, c, d = hit[1]
+            return box["left"] + (a + c) // 2, box["top"] + (b + d) // 2
+    return None
+
+
+def behind_sign(sct, rect):
+    """Fast check (no reading): the camera is in the Sakura-Dori shop, behind its sign = the top of the view is
+    mostly the white sign with red letters. Measured on your videos: white 0.52-0.79 / red 0.11-0.22 there; any
+    other view while turning: white 0.07 at most."""
+    w, h = rect["width"], rect["height"]
+    box = {"left": rect["left"] + int(0.12 * w), "top": rect["top"] + int(0.04 * h),
+           "width": int(0.76 * w), "height": int(0.24 * h)}
+    band = grab(sct, box)
+    gray = cv2.cvtColor(band, cv2.COLOR_BGR2GRAY)
+    hsv = cv2.cvtColor(band, cv2.COLOR_BGR2HSV)
+    red = (cv2.inRange(hsv, (0, 120, 120), (8, 255, 255)) | cv2.inRange(hsv, (170, 120, 120), (179, 255, 255)))
+    return float((gray > 200).mean()) > 0.35 and float(red.mean()) / 255 > 0.05
+
+
+# Where the sign's red letters sit (middle, as a fraction of the window width) in a good farming view:
+# your screenshots 0.48-0.65; the "camps too close to the buttons" view was 0.77, just before the sign 0.86.
+SIGN_X_MIN, SIGN_X_MAX = 0.30, 0.78     # (letters only, pillars left out: your good views 0.33-0.77; the
+                                        # "camps too close to the buttons" one 0.83)
+
+
+def sign_x(sct, rect):
+    """None if the view behind the sign isn't there; else the middle (x, 0-1 of the window) of the red letters."""
+    w, h = rect["width"], rect["height"]
+    box = {"left": rect["left"] + int(0.12 * w), "top": rect["top"] + int(0.04 * h),
+           "width": int(0.88 * w), "height": int(0.24 * h)}
+    band = grab(sct, box)
+    hsv = cv2.cvtColor(band, cv2.COLOR_BGR2HSV)
+    red = (cv2.inRange(hsv, (0, 120, 120), (8, 255, 255)) | cv2.inRange(hsv, (170, 120, 120), (179, 255, 255)))
+    cut = int(0.76 * w)
+    gray = cv2.cvtColor(band[:, :cut], cv2.COLOR_BGR2GRAY)
+    if not (float((gray > 200).mean()) > 0.35 and float(red[:, :cut].mean()) / 255 > 0.05):
+        return None
+    # (only the letters on the white sign: the red pillars at the sides have no white around them)
+    gray_all = cv2.cvtColor(band, cv2.COLOR_BGR2GRAY)
+    red = red.copy()
+    red[:, (gray_all > 200).mean(axis=0) < 0.25] = 0
+    xs = np.nonzero(red)[1]
+    if len(xs) < 300:
+        return None
+    return (float(xs.mean()) + 0.12 * w) / w
+
+
+def big_sign(sct, rect):
+    """The SHOPPING STREET sign seen from behind (your farming view: the camera sits in the shop, the sign's text
+    is big across the top). The same sign far away / from the front is small, so it doesn't count. Screen point
+    of its text, or None."""
+    box = {"left": rect["left"], "top": rect["top"], "width": rect["width"], "height": int(0.55 * rect["height"])}
+    for text, (x0, y0, x1, y1) in read_lines(grab(sct, box)):
+        if (logic.phrase_score("shoppingstreet", logic.normalize(text)) >= 0.8 or
+                logic.phrase_score("shopping", logic.normalize(text)) >= 0.9):
+            if (y1 - y0) >= 0.03 * rect["height"]:      # (big letters: measured ~0.07 of the window from behind,
+                return box["left"] + (x0 + x1) // 2, box["top"] + (y0 + y1) // 2   # ~0.01 from the front)
+    return None
+
+
+def goto_click(sct, rect, name, words, region=None, tries=6):
+    for _ in range(tries):
+        spot = goto_find(sct, rect, words, region)
+        if spot:
+            click_at(*spot)
+            return True
+        pause(0.5)
+    if name not in GOTO_SPOTS:
+        log(f"(couldn't read the '{words[0]}' text)")
+        return False
+    fx, fy = GOTO_SPOTS[name]
+    log(f"(couldn't read the '{words[0]}' text: clicking where it normally is)")
+    click_at(rect["left"] + int(fx * rect["width"]), rect["top"] + int(fy * rect["height"]))
+    return False
+
+
+def goto_gem_spot():
+    """End key: Travel > Champion City, then Travel > Curse City (each time waiting for the loading screen), then
+    walk to the gem spot. End again stops it."""
+    GOTO["on"] = True
+    STOP.clear()
+    try:
+        hwnd = foreground_roblox() or find_roblox_window()
+        if hwnd is None or not focus(hwnd):
+            log("!! Go to gem spot: can't find the Roblox window")
+            return
+        rect = client_rect(hwnd)
+        if rect is None:
+            return
+        log("Go to gem spot: Travel > Champion City > Curse City, then the walk. End again stops it.")
+        ok = goto_retry(hwnd, rect)
+        mode = (SHARED.get("cfg") or {}).get("farm_mode", "sway")
+        if ok and mode == "camps3" and not (ENABLED or FARMING):
+            log("Go to gem spot: starting the camp farm (like F6)")
+            FARM_PRESSED.set()
+        elif ok:
+            log("Go to gem spot: pick '3 Camps (Roof/Street)' as the farm mode and it starts farming by itself")
+    except Stopped:
+        log("Go to gem spot: stopped.")
+    except Exception as exc:   # (show it instead of failing silently)
+        log(f"!! Go to gem spot: {type(exc).__name__}: {exc}")
+    finally:
+        GOTO["on"] = False
+        STOP.clear()
+
+
+def town_travel(sct, rect, town, key, open_menu=True, who="Go to gem spot"):
+    """Travel > town > its button, then wait for the loading screen to come and go. In the town you're
+    already in, the button says "Return" (back to that town's spawn, no loading screen)."""
+    if open_menu:
+        # (the Travel button: click the middle of its square (the globe), not the word under it)
+        hit = logic.has_phrase(lines_in(sct, rect, (0, 0.1, 0.2, 0.8)), "travel", 0.8)
+        if hit:
+            a, b, c, d = hit[1]
+            click_at((a + c) // 2, int(b - 1.6 * (d - b)))
+        else:
+            goto_click(sct, rect, "travel", ["travel"], region=(0, 0.1, 0.2, 0.8))
+        pause(1.5)
+    mid = {"left": rect["left"] + rect["width"] // 4, "top": rect["top"] + rect["height"] // 4,
+           "width": rect["width"] // 2, "height": rect["height"] // 2}
+    region = (0.3, 0.55, 0.9, 0.95)
+    ret, go = None, None
+    for attempt in range(3):
+        # (click the town: in the list on the left or its name on the map, either opens its panel;
+        # sometimes a click doesn't take, so up to 3 times)
+        # (the town's card in the list on the left: always clickable; the names on the map are only labels)
+        if not goto_click(sct, rect, key, [town.lower()], region=(0, 0.15, 0.3, 1.0)):
+            close_travel_menu(sct, rect)
+            return False
+        pause(1.0)
+        for _ in range(4):
+            ret = goto_find(sct, rect, ["return"], region)
+            go = None if ret else goto_find(sct, rect, ["travel", "teleport"], region)
+            if ret or go:
+                break
+            pause(0.4)
+        if ret or go:
+            break
+        log(f"{who}: {town}'s Travel button didn't show up, clicking {town} again")
+    if ret:
+        click_at(*ret)
+        log(f"{who}: already in {town}: Return (back to its spawn)")
+        pause(2.5)
+        return True
+    if go:
+        click_at(*go)
+    else:
+        log(f"!! {who}: {town}'s Travel button never showed up")
+        close_travel_menu(sct, rect)
+        return False
+    # the loading screen: plain dark blue with the game's logo (both towns start with it; measured
+    # brightness ~32). Seen, then gone = arrived. Not seen within 8s: go on anyway. No more than 20s.
+    t0, seen = time.monotonic(), False
+    while time.monotonic() - t0 < 20:
+        gray = cv2.cvtColor(grab(sct, mid), cv2.COLOR_BGR2GRAY)
+        loading = float(gray.mean()) < 45 and float(gray.std()) < 42
+        if loading:
+            seen = True
+        elif seen:
+            break                       # (loading screen gone)
+        elif time.monotonic() - t0 > 8:
+            break                       # (no loading screen seen)
+        pause(0.2)
+    if not seen:
+        # (no loading screen = the trip didn't happen: the menu may still be open. Don't walk off.)
+        log(f"!! {who}: no loading screen after clicking Travel: didn't get to {town}")
+        close_travel_menu(sct, rect)
+        return False
+    # the landing: the camera flies in with the game's buttons hidden. Landed = the Travel button is
+    # back on the left; then a moment more so the character can move. (No more than 12s.)
+    t1 = time.monotonic()
+    while time.monotonic() - t1 < 12:
+        # (the Travel button on the left, and not the Travel menu: its title also says "Travel")
+        if (goto_find(sct, rect, ["travel"], (0, 0.1, 0.2, 0.8))
+                and not travel_menu_open(sct, rect)):
+            break
+        pause(0.3)
+    pause(1.5)
+    log(f"{who}: in {town}" + ("" if seen else " (didn't see a loading screen)")
+        + f", landed after {time.monotonic() - t0:.1f}s")
+    return True
+
+def travel_menu_open(sct, rect):
+    return goto_find(sct, rect, ["coming soon", "home base"], (0, 0.15, 0.3, 1.0)) is not None
+
+def close_travel_menu(sct, rect):
+    if travel_menu_open(sct, rect):
+        click_at(rect["left"] + int(0.982 * rect["width"]), rect["top"] + int(0.09 * rect["height"]))
+        pause(1.0)
+
+
+
+# --- auto raid: from anywhere into a Curse City raid on your tier (your recording, read by text) -------------------
+
+RAID_GATE_WALK = [[0.0, "q", 0.12], [0.5, "q", 0.12]]     # (two dashes: right at the gate)
+RAID_GATE_STEP = [[0.0, "w", 0.07], [0.0, "d", 0.07]]      # (one small W+D step: only if "Raids / Play" isn't up)
+
+
+def raids_prompt(sct, rect):
+    """The "E  Raids / Play" prompt at the gate is showing."""
+    lines = lines_in(sct, rect, (0.2, 0.2, 0.95, 0.9))
+    return any(logic.normalize(t) == "play" for t, _ in lines) and logic.has_phrase(lines, "raids", 0.85)
+
+
+def lines_in(sct, rect, region):
+    """OCR lines of a part of the window, with their rects turned into screen points."""
+    x0, y0, x1, y1 = region
+    box = {"left": rect["left"] + int(x0 * rect["width"]), "top": rect["top"] + int(y0 * rect["height"]),
+           "width": int((x1 - x0) * rect["width"]), "height": int((y1 - y0) * rect["height"])}
+    out = []
+    for text, (a, b, c, d) in read_lines(grab(sct, box)):
+        out.append((text, (box["left"] + a, box["top"] + b, box["left"] + c, box["top"] + d)))
+    return out
+
+
+def find_raids_sign(sct, rect):
+    """The floating Raids sign in Champion City (orange icon, "Raids" under it; "Click to warp" shows only while
+    the mouse is on it): the screen point of its icon, or None. Every "Raids" seen is hovered to check, so the big
+    red RAIDS sign on the building doesn't count."""
+    region = (0.12, 0.05, 1.0, 0.85)                       # (not the buttons on the left)
+    lines = lines_in(sct, rect, region)
+    hit = logic.has_phrase(lines, "click to warp", 0.8)
+    if hit:                                                # (already hovered: "Raids" is just above it)
+        a, b, c, d = hit[1]
+        return (a + c) // 2, int(b - 1.0 * (d - b))        # (the word "Raids": that's what takes the click)
+    cands = [(t, r) for t, r in lines if logic.normalize(t) == "raids"]
+    cands.sort(key=lambda tr: tr[0].isupper())             # ("Raids" first, the building's "RAIDS" last)
+    for text, (a, b, c, d) in cands:
+        h = max(8, d - b)
+        icon = ((a + c) // 2, int(b - 1.4 * h))
+        _mouse_to(*icon)
+        pause(0.08)
+        _mouse(1, 0, MOUSEEVENTF_MOVE)
+        _mouse(-1, 0, MOUSEEVENTF_MOVE)
+        pause(0.35)
+        near = (max(0.0, (a - rect["left"]) / rect["width"] - 0.08), max(0.0, (b - rect["top"]) / rect["height"] - 0.05),
+                min(1.0, (c - rect["left"]) / rect["width"] + 0.08), min(1.0, (d - rect["top"]) / rect["height"] + 0.12))
+        if logic.has_phrase(lines_in(sct, rect, near), "click to warp", 0.75):
+            return (a + c) // 2, int(b + 0.2 * h)          # (the word "Raids": that's what takes the click)
+    return None
+
+
+def tier_lines(sct, rect):
+    """The tier list's rows: {tier number: (screen point, locked?)}."""
+    lines = lines_in(sct, rect, (0.40, 0.15, 0.95, 0.90))
+    rows = {}
+    for text, (a, b, c, d) in lines:
+        m = re.match(r"\s*tier\s*([0-9oOlI]{1,2})\b", text, re.I)
+        if not m:
+            continue
+        digits = m.group(1).replace("o", "0").replace("O", "0").replace("l", "1").replace("I", "1")
+        locked = any("clear tier" in t.lower() and 0 < (bb - d) < 2.5 * (d - b) and abs(aa - a) < 80
+                     for t, (aa, bb, cc, dd) in lines)
+        rows[int(digits)] = (((a + c) // 2, (b + d) // 2), locked)
+    return rows
+
+
+def enter_raid(hwnd, rect, raid="curse", tier=1):
+    """Blue Planet > Champion City (resets the camera), turn to the Raids sign, warp, walk to the gate (W+D), E,
+    Curse City, your tier, Select Raid, Start; then T (auto attack) once the raid starts. True when in."""
+    who = "Auto raid"
+    with mss.MSS() as sct:
+        # on a raid's results screen: Return (it lands in Champion City with the camera reset: no Blue Planet trip)
+        lines = lines_in(sct, rect, (0.0, 0.5, 1.0, 1.0))
+        ret = next((r for t, r in lines if logic.normalize(t) == "return"), None)
+        if ret and (logic.has_phrase(lines, "retry", 0.8) or logic.has_phrase(lines, "next tier", 0.8)):
+            a, b, c, d = ret
+            log(f"{who}: results screen: Return (to Champion City)")
+            click_at((a + c) // 2, (b + d) // 2)
+            mid = {"left": rect["left"] + rect["width"] // 4, "top": rect["top"] + rect["height"] // 4,
+                   "width": rect["width"] // 2, "height": rect["height"] // 2}
+            t0, seen = time.monotonic(), False
+            while time.monotonic() - t0 < 40:
+                gray = cv2.cvtColor(grab(sct, mid), cv2.COLOR_BGR2GRAY)
+                dark = float(gray.mean()) < 45 and float(gray.std()) < 42
+                if dark:
+                    seen = True
+                elif seen and goto_find(sct, rect, ["travel"], (0, 0.1, 0.2, 0.8)):
+                    break
+                pause(0.3)
+            else:
+                log(f"!! {who}: didn't land in Champion City after Return")
+                return False
+            pause(1.5)
+            log(f"{who}: in Champion City (after Return), landed after {time.monotonic() - t0:.1f}s")
+        else:
+            if not town_travel(sct, rect, "Blue Planet", "blue", who=who):
+                return False
+            if not town_travel(sct, rect, "Champion City", "champion", who=who):
+                return False
+        if not focus(hwnd):
+            return False
+        # turn left until the Raids sign shows (your recording: 4 short taps)
+        spot = find_raids_sign(sct, rect)
+        taps = 0
+        while spot is None and taps < 60:
+            arrow_tap("left" if taps < 40 else "right", 0.05)
+            taps += 1
+            pause(0.35)
+            spot = find_raids_sign(sct, rect)
+        if spot is None:
+            log(f"!! {who}: couldn't find the Raids sign (Click to warp)")
+            return False
+        log(f"{who}: Raids sign found ({taps} taps), warping")
+        for attempt in range(4):
+            click_at(*spot)
+            pause(2.6)
+            again = find_raids_sign(sct, rect)  # (still there: the click didn't take)
+            if not again:
+                break
+            log(f"{who}: still outside: clicking Raids again")
+            spot = again
+        else:
+            log(f"!! {who}: clicking the Raids sign doesn't warp")
+            return False
+        # two dashes (Q, Q) to the gate, then E once "Raids / Play" shows (a small W+D step if not)
+        focus(hwnd)
+        play_timed(RAID_GATE_WALK)
+        pause(0.6)
+        for step in range(4):
+            if raids_prompt(sct, rect):
+                break
+            log(f"{who}: no 'Raids / Play' yet: one small step closer")
+            play_timed(RAID_GATE_STEP)
+            pause(0.4)
+        play_timed([[0.0, "e", 0.11]])
+        name = {"curse": "curse city", "marines": "marines"}[raid]
+        card = None
+        for attempt in range(4):
+            for _ in range(6):
+                card = goto_find(sct, rect, [name], (0.15, 0.15, 0.85, 0.90))
+                if card:
+                    break
+                pause(0.5)
+            if card:
+                break
+            log(f"{who}: the raid menu didn't open, pressing E again")
+            play_timed([[0.0, "e", 0.11]])
+        if not card:
+            log(f"!! {who}: the raid menu never opened (not at the gate?)")
+            return False
+        click_at(*card)
+        pause(1.2)
+        # the tier: the list opens at your last tier. Scroll it all the way up (mouse on it), then down step by
+        # step until your tier shows, then click it
+        lx, ly = rect["left"] + int(0.65 * rect["width"]), rect["top"] + int(0.50 * rect["height"])
+        _mouse_to(lx, ly)
+        pause(0.15)
+        _mouse(1, 0, MOUSEEVENTF_MOVE)
+        _mouse(-1, 0, MOUSEEVENTF_MOVE)
+        pause(0.1)
+        rows = tier_lines(sct, rect)
+        if tier not in rows:
+            for _ in range(4):
+                scroll(10)               # (up: to Tier 1)
+                pause(0.15)
+            pause(0.5)
+        chosen = None
+        for step in range(30):
+            rows = tier_lines(sct, rect)
+            if tier in rows:
+                if rows[tier][1]:
+                    log(f"!! {who}: Tier {tier} is locked (clear the tier before it first)")
+                    return False
+                chosen = rows[tier][0]
+                break
+            if step % 5 == 0:
+                log(f"{who}: tiers in view: {sorted(rows) or 'none read'}, scrolling to Tier {tier}")
+            _mouse_to(lx, ly)
+            pause(0.05)
+            scroll(-2)                   # (down: higher tiers)
+            pause(0.4)
+        if chosen is None:
+            log(f"!! {who}: couldn't find Tier {tier} in the list")
+            return False
+        click_at(*chosen)
+        pause(0.8)
+        if not goto_click(sct, rect, "select raid", ["select raid"]):
+            log(f"!! {who}: no Select Raid button")
+            return False
+        pause(1.5)
+        start = None
+        for _ in range(8):
+            for text, (a, b, c, d) in lines_in(sct, rect, (0.5, 0.3, 1.0, 0.95)):
+                if logic.normalize(text) == "start":
+                    start = ((a + c) // 2, (b + d) // 2)
+            if start:
+                break
+            pause(0.5)
+        if not start:
+            log(f"!! {who}: no Start button in the party panel")
+            return False
+        click_at(*start)
+        log(f"{who}: Curse City Tier {tier}: started, loading")
+        # wait for the raid (countdown / Raid - Stage), then T for auto attack (once: it stays on after Retry)
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 90:
+            lines = lines_in(sct, rect, (0.25, 0.0, 0.75, 0.35))
+            if (logic.has_phrase(lines, "starting in", 0.8) or logic.has_phrase(lines, "raid stage", 0.8)
+                    or logic.has_phrase(lines, "stage 1", 0.85)):
+                break
+            pause(0.5)
+        else:
+            log(f"!! {who}: the raid didn't start within 90s")
+            return False
+        focus(hwnd)
+        play_timed([[0.0, "t", 0.12]])
+        log(f"{who}: in the raid, auto attack on (T)")
+        return True
+
+
+AUTORAID = {"on": False}
+
+
+def auto_raid_test():
+    """F4: enter a Curse City raid on your tier (set in Tune), then turn the raid bot on (like F7). F4 stops it."""
+    AUTORAID["on"] = True
+    STOP.clear()
+    try:
+        hwnd = foreground_roblox() or find_roblox_window()
+        if hwnd is None or not focus(hwnd):
+            log("!! Auto raid: can't find the Roblox window")
+            return
+        rect = client_rect(hwnd)
+        if rect is None:
+            return
+        tier = int((SHARED.get("cfg") or {}).get("auto_tier", 1) or 1)
+        log(f"Auto raid: going into Curse City Tier {tier} (Blue Planet > Champion City > Raids). F4 stops it.")
+        if enter_raid(hwnd, rect, "curse", tier) and not ENABLED:
+            log("Auto raid: turning the raid bot on (like F7)")
+            F7_PRESSED.set()
+    except Stopped:
+        log("Auto raid: stopped.")
+    except Exception as exc:
+        log(f"!! Auto raid: {type(exc).__name__}: {exc}")
+    finally:
+        AUTORAID["on"] = False
+        STOP.clear()
+
+
+def start_auto_raid_test():
+    if AUTORAID["on"] or GOTO["on"] or ENABLED or FARMING:
+        log("!! Auto raid: stop the raid bot / gem farm / gem trip first")
+        return
+    threading.Thread(target=auto_raid_test, daemon=True, name="autoraid").start()
+
+def goto_run(hwnd, rect):
+    """Champion City (or Return there), Curse City, the walk, zoom out. True if the Sakura-Dori sign is in view at
+    the end. F7 / F6 / End stop it (Stopped)."""
+    PILL_BASE["pink"] = None             # (new view: calibrated again after the camp scan)
+    if True:
+        with mss.MSS() as sct:
+            mid = {"left": rect["left"] + rect["width"] // 4, "top": rect["top"] + rect["height"] // 4,
+                   "width": rect["width"] // 2, "height": rect["height"] // 2}
+
+            def travel(town, key, open_menu=True):
+                return town_travel(sct, rect, town, key, open_menu)
+
+            # first Champion City (from anywhere: a fresh start, and it resets the gem gains), then Curse City.
+            # If a trip doesn't happen: stop here (the whole trip is done again from the start).
+            if not travel("Champion City", "champion"):
+                return False
+            if not travel("Curse City", "curse"):
+                return False
+            log("Go to gem spot: walking to the gem spot")
+            if not focus(hwnd):
+                log("!! Go to gem spot: couldn't bring Roblox to the front")
+                return False
+            play_timed(GEM_WALK)
+            # part 2: zoom all the way out (the game stops at its limit, so too many notches don't matter). The walk
+            # always ends facing the same way, so the camera lands behind the Sakura-Dori shop sign every time.
+            pause(0.5)
+            _mouse_to(rect["left"] + rect["width"] // 2, rect["top"] + rect["height"] // 2)
+            pause(0.1)
+            scroll(-40)
+            pause(1.0)
+            # part 3: turn the camera with arrow taps until the big "SHOPPING STREET" sign (the Sakura-Dori shop:
+            # the camera ends up behind it, your farming view) is in view. From the end of the walk: the left arrow
+            # (as in your video); then a few small taps so the sign sits where it does in your view.
+            # first: your recorded taps (11 x left arrow, same holds and gaps as your recording). The same tap
+            # doesn't always turn the camera the same amount, so it looks before every tap: it stops when the sign's
+            # red letters sit where they do in your farming view, and fixes it with small taps if not.
+            want = (SHARED.get("cfg") or {}).get("street_sign_x2") or (load_user_config() or {}).get("street_sign_x2")
+            lo, hi = SIGN_X_MIN, SIGN_X_MAX
+            if want:     # (the view you saved the camp spots in: aim for it, a bit of room either side)
+                lo, hi = max(0.30, float(want) - 0.07), min(SIGN_X_MAX, float(want) + 0.07)
+            flips = {"n": 0, "last": None}
+
+            def sign_state():
+                x = sign_x(sct, rect)
+                if x is None:
+                    return "none", x
+                if flips["n"] >= 6 and 0.28 <= x <= 0.80:
+                    return "good", x       # (keeps jumping over the exact spot: any good farming view will do)
+                if x > hi:
+                    return "early", x      # (sign only on the right side: camps too close to the buttons: more left)
+                if x < lo:
+                    return "past", x       # (turned too far: back to the right)
+                return "good", x
+
+            def settled_good():
+                pause(0.4)
+                return sign_state()[0] == "good"
+
+            lined, done_taps, last = False, 0, "none"
+            for gap, hold in SIGN_TAPS:
+                t_gap = time.monotonic()
+                while time.monotonic() - t_gap < gap:
+                    last = sign_state()[0]
+                    if last == "good" and settled_good():
+                        lined = True
+                    if lined or last == "past":
+                        break
+                    time.sleep(0.04)
+                if lined or last == "past":
+                    break
+                arrow_tap("left", hold)
+                done_taps += 1
+            if lined:
+                log(f"Go to gem spot: camera behind the Sakura-Dori sign ({done_taps} recorded taps, sign at "
+                    f"{sign_x(sct, rect) or 0:.2f})")
+            nudges, blind = 0, 0
+            seen_before = last != "none"
+            for step in range(0 if lined else 140):
+                pause(0.35)
+                st, x = sign_state()
+                if st == "good" and settled_good():
+                    lined = True
+                    log(f"Go to gem spot: camera behind the Sakura-Dori sign ({done_taps} recorded taps + "
+                        f"{nudges} small taps, sign at {sign_x(sct, rect) or 0:.2f})")
+                    break
+                if st in ("early", "past"):
+                    d = "left" if st == "early" else "right"
+                    if flips["last"] and flips["last"] != d:
+                        flips["n"] += 1
+                    flips["last"] = d
+                    arrow_tap(d, 0.025)
+                else:
+                    # (sign not in view: if it was seen, it went past to the left -> back right; else keep turning
+                    # left; after a full turn without it, the other way)
+                    blind += 1
+                    seen_before = seen_before or last != "none"
+                    go_right = (seen_before and last in ("past", "good")) or blind > 100
+                    arrow_tap("right" if go_right else "left", 0.03)
+                if st != "none":
+                    last, seen_before = st, True
+                nudges += 1
+            if not lined:
+                log("!! Go to gem spot: couldn't get the camera behind the Sakura-Dori sign")
+            pause(0.8)
+            sign = None
+            for _ in range(3):
+                sign = (behind_sign(sct, rect) and big_sign(sct, rect)) or (behind_sign(sct, rect) and "seen")
+                if sign:
+                    break
+                pause(0.5)
+        if sign:
+            # (one extra tiny left tap, so camp 1 comes out from behind the buttons on the left)
+            arrow_tap("left", 0.025)
+            pause(0.5)
+            log("Go to gem spot: at the gem spot, zoomed out, the Sakura-Dori sign is in view: finding the camps")
+            with mss.MSS() as s5:
+                camps_ok = find_street_camps(s5, rect)
+            if not camps_ok:
+                log("!! Go to gem spot: didn't find all 3 camps (not at the right spot?)")
+                return False
+            log("Go to gem spot: ready to farm")
+        else:
+            log("!! Go to gem spot: at the gem spot and zoomed out, but the Sakura-Dori sign isn't in view")
+        return bool(sign)
+
+
+def goto_retry(hwnd, rect, tries=3):
+    """The whole trip (Champion City > Curse City > walk > camera > camp scan); if any part didn't work out (lag,
+    landed somewhere else, camps not found), the whole trip again, up to `tries` times. True when it worked."""
+    for attempt in range(1, tries + 1):
+        if goto_run(hwnd, rect):
+            return True
+        if attempt < tries:
+            log(f"Go to gem spot: that didn't work out: doing the whole trip again ({attempt + 1}/{tries})")
+    log(f"!! Go to gem spot: didn't work {tries} times in a row: stopping here (send me the log / a video)")
+    return False
+
+
+def farm_webhook(cfg, hwnd, farm, title):
+    """A webhook message about the gem farm: camps, kills, gems gained and per hour (this round and in all)."""
+    url = cfg.get("webhook_url", "")
+    if not webhook_ok(url):
+        return
+    now = time.monotonic()
+    r_secs = max(1.0, now - farm.get("round_t", now))
+    t_secs = max(1.0, now - farm.get("start_t", now))
+    rows = [f"🏕 **{farm.get('round_camps', 0)}** camps · ⚔ **{farm.get('round_camps', 0) * 4}** kills this round "
+            f"({int(r_secs // 60)}m {int(r_secs % 60):02d}s)"]
+    base = farm.get("round_gems") if farm.get("round_gems") is not None else GEMS["start"]
+    if GEMS["last"] is not None and base is not None:
+        got = GEMS["last"] - base
+        rows.append(f"💎 **+{got:,}** gems this round · **{got * 3600 / r_secs:,.0f}**/h")
+    if GEMS["last"] is not None and GEMS["start"] is not None:
+        allg = GEMS["last"] - GEMS["start"]
+        rows.append(f"-# All: {farm.get('n', 0)} camps · {farm.get('n', 0) * 4} kills · +{allg:,} gems · "
+                    f"{allg * 3600 / t_secs:,.0f}/h · {int(t_secs // 3600)}h {int(t_secs % 3600 // 60):02d}m · "
+                    f"{farm.get('resets', 0)} resets · total {GEMS['last']:,}")
+    embed = {"title": title, "color": 0x7FB2FF, "description": "\n".join(rows),
+             "footer": {"text": "Champions Raid Bot - by XinRosa"},
+             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    image = webhook_shot(hwnd) if cfg.get("webhook_shot", True) else None
+    if image is not None:
+        embed["image"] = {"url": "attachment://raid.jpg"}
+    webhook_post(url, {"embeds": [embed]}, image)
+
+
 def camp_box(rect, x, y):
     """The area around a camp spot where hovering shows the enemies' red health bars (they sit above the enemies,
     so the box reaches well above the spot). Sized to the window, so any zoom / window size works."""
@@ -1709,6 +2530,7 @@ def camp_alive(sct, rect, x, y, before):
     mouse; an empty spot shows nothing. `before` = the red in that box while the mouse was elsewhere (so red
     things in the scene don't count). True / False."""
     box = camp_box(rect, x, y)
+    white0 = white_marks(sct, rect, box)
     _mouse_to(x, y)
     pause(0.04)
     _mouse(1, 0, MOUSEEVENTF_MOVE)    # (a small wiggle: Roblox notices the hover)
@@ -1720,7 +2542,171 @@ def camp_alive(sct, rect, x, y, before):
         best = max(best, red_bars(sct, rect, box) - before)
         if best >= 40:
             return True
+        # (next to the red pillars the red bars hardly change the red count: the white ATTACK sign that shows
+        # under a hovered camp counts too)
+        if white_marks(sct, rect, box) - white0 >= 90:
+            return True
     return False
+
+
+def white_marks(sct, rect, box):
+    """White text / icons in the box (the ATTACK sign, the health numbers), scaled to a 1920x1010 window."""
+    hsv = cv2.cvtColor(grab(sct, box), cv2.COLOR_BGR2HSV)
+    n = cv2.countNonZero(cv2.inRange(hsv, (0, 0, 215), (179, 50, 255)))
+    return n * (1920 * 1010) / max(1, rect["width"] * rect["height"])
+
+
+def scan_camps(sct, rect, want=3):
+    """Find the camps by hovering (no clicks): sweep the mouse over the street; where a live camp is under the
+    mouse its red health bars show up. Nearby hits are one camp. Returns up to `want` spots (x, y as 0-1 of the
+    window), left to right."""
+    w, h, L, T = rect["width"], rect["height"], rect["left"], rect["top"]
+
+    def box_at(px, py):
+        x0, y0 = max(L, int(px - 0.04 * w)), max(T, int(py - 0.12 * h))
+        x1, y1 = min(L + w, int(px + 0.04 * w)), min(T + h, int(py + 0.03 * h))
+        return {"left": x0, "top": y0, "width": max(1, x1 - x0), "height": max(1, y1 - y0)}
+
+    def red_mask(img):
+        hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+        return (cv2.inRange(hsv, (0, 150, 170), (5, 255, 255)) | cv2.inRange(hsv, (170, 150, 170), (179, 255, 255)))
+
+    scale = (1920 * 1010) / max(1, w * h)
+    _mouse_to(L + w // 2, T + int(0.12 * h))         # (mouse on the sign: nothing hovered)
+    pause(0.35)
+    base = red_mask(grab(sct, rect))
+
+    def base_red(b):
+        return cv2.countNonZero(base[b["top"] - T:b["top"] - T + b["height"],
+                                     b["left"] - L:b["left"] - L + b["width"]]) * scale
+
+    hsv0 = cv2.cvtColor(grab(sct, rect), cv2.COLOR_BGR2HSV)
+    base_w = cv2.inRange(hsv0, (0, 0, 215), (179, 50, 255))
+
+    def base_white(b):
+        return cv2.countNonZero(base_w[b["top"] - T:b["top"] - T + b["height"],
+                                       b["left"] - L:b["left"] - L + b["width"]]) * scale
+
+    def hover_score(fx, fy):
+        """Hover one point: how much a camp shows up there (its red bars, or the white ATTACK sign). 0 = none."""
+        px, py = L + int(fx * w), T + int(fy * h)
+        b = box_at(px, py)
+        _mouse_to(px, py)
+        pause(0.03)
+        _mouse(1, 0, MOUSEEVENTF_MOVE)
+        _mouse(-1, 0, MOUSEEVENTF_MOVE)
+        for _ in range(2):
+            pause(0.06)
+            red = red_bars(sct, rect, b) - base_red(b)
+            if red >= 40:
+                return red
+            white = white_marks(sct, rect, b) - base_white(b)
+            if white >= 90:
+                return white * 0.45    # (counts a bit less than the red bars)
+        return 0.0
+
+    # (only where the camps are: the left part (camps 1 and 2) and the right part (camp 3), up to the beam
+    # under the sign, as you drew it. The middle and the bottom never have a camp. Starts just right of the
+    # buttons on the left: a camp spot on a button can't be hovered or clicked.)
+    xs = [0.125 + 0.025 * k for k in range(10)] + [0.60 + 0.025 * k for k in range(15)]
+    ys = [0.38, 0.42, 0.46, 0.50, 0.54, 0.58]
+    hits = []
+    for r, fy in enumerate(ys):
+        for fx in (xs if r % 2 == 0 else xs[::-1]):
+            v = hover_score(fx, fy)
+            if v > 0:
+                hits.append((fx, fy, v))
+    # then a small separate sweep at camp 1's corner (just right of and under the Champions button), finer
+    for b_ in range(6):
+        for a_ in range(5):
+            fx, fy = 0.10 + 0.01 * a_, 0.52 + 0.02 * b_
+            if fx < 0.118 and fy < 0.535:
+                continue               # (that's on the Champions button)
+            v = hover_score(fx, fy)
+            if v > 0:
+                hits.append((fx, fy, v))
+    # nearby hits = one camp
+    groups = []
+    for fx, fy, v in sorted(hits, key=lambda t: -t[2]):
+        for g in groups:
+            if abs(g["x"] - fx) < 0.06 and abs(g["y"] - fy) < 0.09:
+                g["pts"].append((fx, fy, v))
+                g["x"] = sum(p[0] * p[2] for p in g["pts"]) / sum(p[2] for p in g["pts"])
+                g["y"] = sum(p[1] * p[2] for p in g["pts"]) / sum(p[2] for p in g["pts"])
+                break
+        else:
+            groups.append({"x": fx, "y": fy, "pts": [(fx, fy, v)]})
+    groups.sort(key=lambda g: -sum(p[2] for p in g["pts"]))
+    # (one camp per place: camp 1 = left, low; camp 2 = left, up at the beam; camp 3 = right. So a camp whose
+    # mobs stand apart can't count as two camps, and the right one can't be left out.)
+    def pick(cond):
+        return next((g for g in groups if cond(g)), None)
+    right = pick(lambda g: g["x"] >= 0.55)
+    # (camp 2 = the strongest one on the left that isn't down in camp 1's corner; camp 1 = clearly left of it)
+    # (the beam stays at the same height whichever way the camera turns: camp 2 is up at it, camp 1 lower and
+    # to its left. Turning only moves them sideways, so no fixed left/right limits.)
+    left_up = pick(lambda g: g["x"] < 0.55 and g["y"] <= 0.48)
+    left_low = pick(lambda g: g["x"] < 0.55 and g["y"] > 0.48 and left_up is not None
+                    and g["x"] < left_up["x"] - 0.04)
+    if left_up is not None and left_low is None:
+        log("Camp scan: camp 1 (left, by the Champions button) not found")
+    if want == 3:
+        groups = [g for g in (left_low, left_up, right) if g is not None]
+        if right is None:
+            log("Camp scan: nothing found on the right (camp 3)")
+    found = []
+    for g in groups:
+        if len(found) >= want:
+            break
+        # (check the hits the way the farm will: hover with its own check; the first spot that passes is the
+        # camp's spot. Strongest first.)
+        ok_spot = None
+        for fx, fy, v in sorted(g["pts"], key=lambda q: -q[2])[:5]:
+            px, py = L + int(fx * w), T + int(fy * h)
+            _mouse_to(L + w // 2, T + int(0.12 * h))
+            pause(0.12)
+            before = red_bars(sct, rect, camp_box(rect, px, py))
+            for _ in range(3):         # (Roblox can take a moment to notice the hover after a jump)
+                if camp_alive(sct, rect, px, py, before):
+                    ok_spot = (fx, fy)
+                    break
+            if ok_spot:
+                break
+        if ok_spot is None:
+            # (seen in the sweep but the check didn't catch it: use the strongest hit anyway, like before)
+            p = max(g["pts"], key=lambda q: q[2])
+            ok_spot = (p[0], p[1])
+            log(f"Camp scan: camp near ({p[0]:.2f}, {p[1]:.2f}): the double-check missed it, using it anyway")
+        found.append((round(ok_spot[0], 4), round(ok_spot[1], 4)))
+    _mouse_to(L + w // 2, T + int(0.12 * h))
+    return sorted(found)
+
+
+def find_street_camps(sct, rect):
+    """After the End trip / a reset: find the 3 camps and save them as the camp spots (the view is never exactly
+    the same, so the old spots can be off). Camps that are dead right now don't show: scans again a few times."""
+    best = []
+    for attempt in range(1):
+        found = scan_camps(sct, rect)
+        if len(found) > len(best):
+            best = found
+        if len(best) >= 3:
+            break
+        log(f"Camp scan: found {len(found)} of 3 camps")
+    if not best:
+        log("!! Camp scan: no camps found: keeping the saved camp spots")
+        return False
+    camps = list((load_user_config() or {}).get("camps") or [list(c) for c in DEFAULT_CAMPS])
+    camps = [list(c) for c in camps] + [list(c) for c in DEFAULT_CAMPS[len(camps):]]
+    for j, spot in zip([0, 1, 3], best):
+        camps[j] = [spot[0], spot[1]]
+    save_user_config({"camps": camps})
+    if SHARED.get("cfg") is not None:
+        SHARED["cfg"]["camps"] = camps
+    pill_calibrate(sct, rect)
+    log("Camp scan: " + ", ".join(f"camp {k + 1} at ({c[0]:.2f}, {c[1]:.2f})" for k, c in enumerate(best))
+        + ("" if len(best) >= 3 else " (the rest: kept the saved spots)"))
+    return len(best) >= 3
 
 
 def combat_strip(sct, rect):
@@ -1737,7 +2723,29 @@ def combat_strip(sct, rect):
     ring = hsv[int(bh * 0.45):, int(bw * 0.46):]
     yellow = cv2.countNonZero(cv2.inRange(ring, (18, 140, 170), (35, 255, 255)))
     scale = (1920 * 1010) / max(1, w * h)  # (the counts above were measured on a 1920x1010 window)
-    return pink * scale > 400, yellow * scale > 30
+    pink, yellow = pink * scale, yellow * scale
+    if PILL_BASE.get("raw"):
+        return pink, yellow
+    base = PILL_BASE.get("pink")
+    if base is not None:
+        # (street: the sign's red letters sit right where the pill shows: compare with how that spot looked when
+        # there was no fight, instead of counting red)
+        return abs(pink - base) > 300, (yellow - PILL_BASE.get("yellow", 0.0)) > 30
+    return pink > 400, yellow > 30
+
+
+PILL_BASE = {"pink": None, "yellow": 0.0, "raw": False}
+
+
+def pill_calibrate(sct, rect):
+    """Street view: remember how the "In combat" spot looks with no fight (the sign's letters are there)."""
+    PILL_BASE["raw"] = True
+    try:
+        vals = [combat_strip(sct, rect) for _ in range(3)]
+    finally:
+        PILL_BASE["raw"] = False
+    PILL_BASE["pink"] = sorted(v[0] for v in vals)[1]
+    PILL_BASE["yellow"] = sorted(v[1] for v in vals)[1]
 
 
 def afk_screen_spot(sct, rect):
@@ -2342,6 +3350,111 @@ def webhook_send(cfg, title, colour, hwnd=None, text=None, force_shot=False):
     return True
 
 
+# --- auto rejoin: Roblox disconnected (or closed): wait, open your server again, carry on ------------------------
+
+REJOIN = {"missing_since": None, "last_check": 0.0}
+kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+
+
+def rejoin_uri(link):
+    """Your server link -> the roblox:// link that opens it in the Roblox app. Private server share links
+    (roblox.com/share?code=...&type=Server), old private links (...?privateServerLinkCode=...) and the plain game
+    page (roblox.com/games/<id>) all work. None if it isn't one of those."""
+    link = (link or "").strip()
+    m = re.search(r"[?&]code=([A-Za-z0-9_-]+)", link)
+    if "share" in link and m:
+        kind = re.search(r"[?&]type=([A-Za-z]+)", link)
+        return f"roblox://navigation/share_links?code={m.group(1)}&type={kind.group(1) if kind else 'Server'}"
+    g = re.search(r"/games/(\d+)", link)
+    if g:
+        c = re.search(r"privateServerLinkCode=([A-Za-z0-9_-]+)", link)
+        return f"roblox://experiences/start?placeId={g.group(1)}" + (f"&linkCode={c.group(1)}" if c else "")
+    return None
+
+
+def disconnect_in(lines):
+    """Roblox's own "Disconnected" / "Join Error" box (with its Error Code and Leave / Reconnect): its text, or
+    None."""
+    for words in ("error code", "lost connection", "join error", "kicked from this experience",
+                  "please check your internet"):
+        hit = logic.has_phrase(lines, words, 0.85)
+        if hit:
+            return hit[0] if isinstance(hit[0], str) else words
+    if logic.has_phrase(lines, "disconnected", 0.9) and (logic.has_phrase(lines, "reconnect", 0.85)
+                                                         or logic.has_phrase(lines, "leave", 0.9)):
+        return "disconnected"
+    return None
+
+
+def screen_disconnect(sct, rect):
+    """Reads the middle of the window (where Roblox puts that box): disconnect_in for it."""
+    w, h = rect["width"], rect["height"]
+    box = {"left": rect["left"] + int(0.2 * w), "top": rect["top"] + int(0.2 * h),
+           "width": int(0.6 * w), "height": int(0.6 * h)}
+    return disconnect_in(read_lines(grab(sct, box)))
+
+
+def kill_roblox(hwnd):
+    """Close that one Roblox window's program (not any other Roblox you have open)."""
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    handle = kernel32.OpenProcess(0x0001, False, pid.value)   # PROCESS_TERMINATE
+    if handle:
+        try:
+            kernel32.TerminateProcess(handle, 0)
+        finally:
+            kernel32.CloseHandle(handle)
+
+
+def rejoin_webhook(cfg, title, text, colour, hwnd=None):
+    url = cfg.get("webhook_url", "")
+    if not webhook_ok(url):
+        return
+    embed = {"title": title, "color": colour, "description": text,
+             "footer": {"text": "Champions Raid Bot - by XinRosa"},
+             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    image = webhook_shot(hwnd) if hwnd else None
+    if image is not None:
+        embed["image"] = {"url": "attachment://raid.jpg"}
+    try:
+        webhook_post(url, {"embeds": [embed]}, image)
+    except Exception as exc:
+        log(f"(webhook: {exc})")
+
+
+def rejoin_wait_game():
+    """After opening the server: the Roblox window, then the game loaded (its Travel button on the left).
+    Returns the window, or None (not in after 4 minutes, or Roblox said it can't join)."""
+    t0 = time.monotonic()
+    hwnd = None
+    while time.monotonic() - t0 < 90:
+        hwnd = find_roblox_window()
+        if hwnd:
+            break
+        pause(2.0)
+    if not hwnd:
+        log("!! Rejoin: Roblox didn't open")
+        return None
+    with mss.MSS() as sct:
+        while time.monotonic() - t0 < 240:
+            pause(3.0)
+            hwnd = find_roblox_window()
+            if not hwnd:
+                continue
+            rect = client_rect(hwnd)
+            if rect is None:
+                continue
+            bad = screen_disconnect(sct, rect)
+            if bad:
+                log(f"!! Rejoin: Roblox says: {bad}")
+                return None
+            if goto_find(sct, rect, ["travel"], (0, 0.1, 0.2, 0.8)):
+                pause(3.0)                  # (a moment more: the character can move)
+                return hwnd
+    log("!! Rejoin: the game didn't finish loading")
+    return None
+
+
 def webhook_test():
     """The Test button in Tune: one message now, with a screenshot if Roblox is open."""
     cfg = SHARED.get("cfg") or {}
@@ -2642,10 +3755,17 @@ def main():
         global FARMING
         FARMING = on
         STOP.clear()
+        if not on:
+            PILL_BASE["pink"] = None     # (the street's "In combat" calibration is only for that view)
+        else:
+            REJOIN["joined_at"] = time.monotonic()   # ("Reconnect every X min" counts from here)
         if on:
             farm["net"], farm["rounds"], farm["eye"] = 0.0, 0, None
             farm["home"], farm["ci"], farm["fast"] = None, 0, []
-            farm.update(hover_ok=True, blind_now=False, blind_fights=0, n=0, told_n=None)
+            farm.update(hover_ok=True, blind_now=False, blind_fights=0, n=0, told_n=None, round_camps=0, resets=0,
+                        round_t=time.monotonic(), start_t=time.monotonic(), round_gems=None,
+                        prog_t=None, last_i=None)
+            gems_reset()
             mine = foreground_roblox()
             runner.hwnd = mine or None
             mode = cfg.get("farm_mode", "sway")
@@ -2666,17 +3786,174 @@ def main():
                 log("!! No Roblox window was in front: using the first one it found. Click the farm window and press F6 "
                     "instead, so it knows which one.")
         else:
+            if GEMS["start"] is not None and GEMS["last"] is not None and GEMS["last_t"] > GEMS["start_t"]:
+                mins = (GEMS["last_t"] - GEMS["start_t"]) / 60
+                gained = GEMS["last"] - GEMS["start"]
+                log(f"💎 Gems this farm: +{gained:,} in {mins:.0f}m (about {gained * 60 / max(mins, 0.1):,.0f}/h)")
             if cfg.get("farm_mode", "sway") in ("camps3", "camps4"):
                 log(f"{farm_name()} is OFF after {farm.get('n', 0)} camps.")
             else:
                 log(f"Farm sway is OFF after {farm['rounds']} rounds.")
         set_title()
 
+    def rejoin_on():
+        return bool(cfg.get("rejoin_on")) and bool(cfg.get("rejoin_link"))
+
+    def rejoin_check(hwnd, sct_=None, rect=None):
+        """While the raid bot / gem farm runs: Roblox closed for 20s, or its Disconnected box up (looked for every
+        15s): rejoin. True if it rejoined (or tried): the caller starts its round again."""
+        if not rejoin_on():
+            return False
+        now = time.monotonic()
+        if hwnd is None:
+            REJOIN["missing_since"] = REJOIN["missing_since"] or now
+            if now - REJOIN["missing_since"] > 20:
+                rejoin_now("Roblox closed")
+                return True
+            return False
+        REJOIN["missing_since"] = None
+        if rect is None or now - REJOIN["last_check"] < 15:
+            return False
+        REJOIN["last_check"] = now
+        if sct_ is None:
+            with mss.MSS() as s7:
+                why = screen_disconnect(s7, rect)
+        else:
+            why = screen_disconnect(sct_, rect)
+        if why:
+            rejoin_now(why, hwnd)
+            return True
+        return False
+
+    def planned_reconnect_due():
+        """"Reconnect every X min" (Tune): Roblox uses more memory the longer it runs; a fresh join now and then.
+        Gem farm only for now (it goes back to the spot by itself; the raid bot can't start raids by itself yet)."""
+        every = float(cfg.get("rejoin_every_min", 0) or 0)
+        if every <= 0 or not rejoin_on() or not FARMING or cfg.get("farm_mode") != "camps3":
+            return False
+        REJOIN.setdefault("joined_at", time.monotonic())
+        return time.monotonic() - REJOIN["joined_at"] > every * 60
+
+    def rejoin_now(reason, hwnd=None, planned=False):
+        """Wait the time you set, close that Roblox, open your server again (3 tries), then carry on: the gem farm
+        does the trip and farms; the raid bot waits for a raid (or, if you chose it, the gem farm instead)."""
+        wait = 3.0 if planned else max(5.0, float(cfg.get("rejoin_wait", 120) or 120))
+        uri = rejoin_uri(cfg.get("rejoin_link", ""))
+        was_raid = ENABLED
+        if planned:
+            log(f"Planned reconnect ({reason}): rejoining your server now")
+        else:
+            log(f"!! Disconnected ({reason}): rejoining in {wait:.0f}s (F7 / F6 cancels)")
+            rejoin_webhook(cfg, "Disconnected", f"{reason}\nRejoining in {wait:.0f}s", 0xFF6B6B, hwnd)
+        if not uri:
+            log("!! Rejoin: the server link in Tune isn't one I can open: rejoin it yourself")
+            (switch if was_raid else farm_switch)(False)
+            return
+        new = None
+        for attempt in range(1, 4):
+            pause(wait if attempt == 1 else 30.0)
+            old = find_roblox_window()
+            if old:
+                kill_roblox(old)
+                pause(4.0)
+            log(f"Rejoin: opening your server ({attempt}/3)")
+            try:
+                os.startfile(uri)
+            except OSError as exc:
+                log(f"!! Rejoin: couldn't open Roblox: {exc}")
+                continue
+            new = rejoin_wait_game()
+            if new:
+                break
+        REJOIN.update(missing_since=None, last_check=time.monotonic(), joined_at=time.monotonic())
+        if not new:
+            log("!! Rejoin: couldn't get back in after 3 tries: stopping")
+            rejoin_webhook(cfg, "Could not rejoin", "Tried 3 times. The bot is off.", 0xFF6B6B,
+                           find_roblox_window())
+            (switch if was_raid else farm_switch)(False)
+            return
+        log("Rejoined")
+        runner.hwnd = new
+        focus(new)
+        rect = client_rect(new)
+        then = cfg.get("rejoin_then", "same")
+        street = cfg.get("farm_mode") == "camps3"
+        if was_raid and then != "farm":
+            log("Rejoined: the raid bot is on and waits for a raid (start one; starting raids by itself is not "
+                "in yet)")
+            rejoin_webhook(cfg, "Rejoined", "Back in. The raid bot waits for a raid.", 0x7EE081, new)
+            return
+        if not street:
+            log("Rejoined: the gem farm needs '3 Camps (Roof/Street)' at the street spot to go back by itself: "
+                "farm off")
+            rejoin_webhook(cfg, "Rejoined", "Back in. Gem farm off (only the street farm goes back by itself).",
+                           0xFFB020, new)
+            (switch if was_raid else farm_switch)(False)
+            return
+        if was_raid:
+            switch(False)
+        rejoin_webhook(cfg, "Rejoined", "Back in. Going to the gem spot, then farming.", 0x7EE081, new)
+        ok = goto_retry(new, rect) if rect else False
+        if not ok:
+            log("!! Rejoin: couldn't get to the gem spot: farm off")
+            farm_switch(False)
+            return
+        if not FARMING:
+            farm_switch(True)
+        farm.update(ci=0, last_i=None, prog_t=None)
+
+    def stuck_watch():
+        """A webhook if the raid bot / gem farm runs but nothing happens (no camp done, no raid finished) for 10
+        minutes: so you know, even away from the PC. Once per stuck spell."""
+        last_key, last_t, told = None, time.monotonic(), False
+        while True:
+            time.sleep(20)
+            try:
+                if not (ENABLED or FARMING):
+                    last_key, last_t, told = None, time.monotonic(), False
+                    continue
+                key = (bool(ENABLED), brain.runs, farm.get("n", 0), farm.get("resets", 0))
+                if key != last_key:
+                    last_key, last_t, told = key, time.monotonic(), False
+                    continue
+                mins = float(cfg.get("stuck_minutes", 10) or 10)
+                if not told and time.monotonic() - last_t > mins * 60:
+                    told = True
+                    what = "raid finished" if ENABLED else "camp done"
+                    log(f"!! Nothing happened for {mins:.0f} min (no {what}): stuck or disconnected?")
+                    rejoin_webhook(cfg, "Bot stuck?", f"No {what} for {mins:.0f} minutes. Check Roblox "
+                                   "(disconnected?) and the log.", 0xFF6B6B, find_roblox_window())
+            except Exception as exc:
+                log(f"(stuck check: {exc})")
+
+    threading.Thread(target=stuck_watch, daemon=True, name="stuck").start()
+
+    def trip_or_rejoin(hwnd, rect):
+        """The trip back to the gem spot (reset / something's off). If Roblox is disconnected (its box is up) or the
+        trip fails 3 times (e.g. the game's buttons are gone: a disconnect), and auto rejoin is on: rejoin your
+        server instead (it goes back to the spot by itself). Else the farm stops."""
+        if rejoin_on():
+            with mss.MSS() as s9:
+                why = screen_disconnect(s9, rect)
+            if why:
+                rejoin_now(why, hwnd)
+                return
+        if goto_retry(hwnd, rect):
+            return
+        if rejoin_on():
+            rejoin_now("the trip back to the gem spot failed 3 times (disconnected?)", hwnd)
+            return
+        log(f"!! {farm_name()}: the reset trip didn't work 3 times: the camp farm stops here "
+            "(turn on Auto rejoin in Tune and it rejoins instead)")
+        FARM_PRESSED.set()       # (turns the farm off, like F6)
+
     def camps_cycle():
         """One camp: click it, then the moment the units dash back to the roof (the camp is dead) go on to the next
         one. If they never come back (camp not there), it moves on after camp_max seconds."""
         hwnd = runner.window()
         if hwnd is None:
+            if rejoin_check(None):
+                return
             if time.monotonic() - farm["told"] > 30:
                 farm["told"] = time.monotonic()
                 log("!! Can't see the Roblox window (closed or minimized)")
@@ -2691,9 +3968,35 @@ def main():
         if rect is None:
             time.sleep(1)
             return
+        if rejoin_check(hwnd, rect=rect):
+            return
+        if planned_reconnect_due():
+            # (a safe moment: between camps; let this fight end first, like before a reset)
+            t_w = time.monotonic()
+            with mss.MSS() as s8:
+                while time.monotonic() - t_w < 15.0:
+                    f_now, l_now = combat_strip(s8, rect)
+                    if not f_now or l_now:
+                        break
+                    pause(0.5)
+            rejoin_now(f"every {float(cfg.get('rejoin_every_min', 0)):g} min", hwnd, planned=True)
+            return
+        # (street: nothing done for 45s = something went wrong (camera moved, a camp spot is off...): reset)
+        if (cfg.get("farm_mode") == "camps3" and int(cfg.get("street_reset_kills", 0) or 0) > 0
+                and PILL_BASE.get("pink") is not None):
+            if farm.get("prog_n") != farm.get("round_camps", 0) or not farm.get("prog_t"):
+                farm["prog_n"], farm["prog_t"] = farm.get("round_camps", 0), time.monotonic()
+            elif time.monotonic() - farm["prog_t"] > 45.0:
+                log(f"{farm_name()}: no camp done for 45s: something's off, resetting (Champion City > Curse City > "
+                    "gem spot)")
+                farm["prog_t"] = None
+                trip_or_rejoin(hwnd, rect)
+                farm.update(ci=0, last_i=None)
+                return
         camps = cfg.get("camps") or DEFAULT_CAMPS
         order = [0, 1, 2, 3] if cfg.get("farm_mode") == "camps4" else [0, 1, 3]
         with mss.MSS() as s4:
+            gems_tick(s4, rect)
             # the game's AFK screen can come up (it doesn't count clicks as activity): close it first
             spot_afk = None
             if time.monotonic() - farm.get("afk_check", 0.0) > 30.0:   # (reading text takes a moment: not every camp)
@@ -2719,7 +4022,11 @@ def main():
                     _mouse_to(rect["left"] + rect["width"] // 2, rect["top"] + int(0.06 * rect["height"]))
                     pause(0.12)                # (mouse off the camps: what's red there anyway)
                     before = {j: red_bars(s4, rect, camp_box(rect, *spots[j])) for j in tries}
-                    alive = next((j for j in tries if camp_alive(s4, rect, *spots[j], before[j])), None)
+                    # (never click the camp the units are still fighting: a 2nd click on it = Retreat. The one
+                    # clicked last is skipped while the "In combat" pill is up and not counting down.)
+                    fighting_now, leaving_now = combat_strip(s4, rect)
+                    busy = farm.get("last_i") if (fighting_now and not leaving_now) else None
+                    alive = next((j for j in tries if j != busy and camp_alive(s4, rect, *spots[j], before[j])), None)
                     if alive is not None:
                         if waited_from is not None:
                             log(f"{farm_name()}: {camp_name(alive)} is back after "
@@ -2746,7 +4053,14 @@ def main():
                     pause(0.25)
             fx, fy = camps[i]
             t0 = time.monotonic()
+            if farm.get("last_i") == i and not farm.get("blind_now"):
+                # (same camp as last time: only if the fight there is over, else this click would be Retreat)
+                fighting_now, leaving_now = combat_strip(s4, rect)
+                if fighting_now and not leaving_now:
+                    pause(0.3)
+                    return
             quick_click(*spots[i])
+            farm["last_i"] = i
             farm["ci"] += 1
             farm["n"] = farm.get("n", 0) + 1   # (camps visited: ci jumps around now that dead camps are skipped)
             # The camp is dead the moment the units dash back to the roof: lots of green around your character for
@@ -2769,10 +4083,19 @@ def main():
                         bars_seen, bars_gone = True, None
                     elif bars_seen and red < 10:
                         bars_gone = bars_gone or tnow
-                        if tnow - bars_gone >= 0.4 and tnow - t0 > 1.5:
+                        # (street: some of a camp walk away from the spot during the fight (ranged ones back,
+                        # melee to the front), so its bars leave the mouse while they're alive: only "done" once the
+                        # "In combat" pill is gone or counting down too)
+                        still_fighting = False
+                        if PILL_BASE.get("pink") is not None:
+                            f_now, l_now = combat_strip(s4, rect)
+                            still_fighting = f_now and not l_now
+                        if tnow - bars_gone >= 0.4 and tnow - t0 > 1.5 and not still_fighting:
                             farm["fast"].append(tnow - t0)
                             farm["early"] = farm.get("early", 0) + 1
-                            log(f"{farm_name()}: {camp_name(i)} done in {tnow - t0:.1f}s (its bars are gone)")
+                            farm["round_camps"] = farm.get("round_camps", 0) + 1
+                            log(f"{farm_name()}: {camp_name(i)} done in {tnow - t0:.1f}s (its bars are gone) · "
+                                f"{farm['round_camps']} camps / {farm['round_camps'] * 4} kills")
                             break                      # camp dead: on to the next live one now
                 g = units_home(s4, rect) * scale
                 if g < 30 and el_since(t0) > 0.3:
@@ -2798,15 +4121,20 @@ def main():
                 # going past) is much smaller or shorter, so it doesn't count.
                 hi_since = (hi_since or now) if (len(recent) >= 6 and len(strong) >= 0.7 * len(recent)) else None
                 # (only after a fight at THIS camp: units running across the roof to it don't count)
-                if gone and (fought or not farm.get("pill_seen")) and el > 3.0 and hi_since is not None:
+                min_el = 6.0 if PILL_BASE.get("pink") is not None else 3.0   # (street fights take 8-11s)
+                if gone and (fought or not farm.get("pill_seen")) and el > min_el and hi_since is not None:
                     farm["fast"].append(el)        # units are back: next camp now
+                    farm["round_camps"] = farm.get("round_camps", 0) + 1
                     log(f"{farm_name()}: {camp_name(i)} done in {el:.1f}s (units back"
-                        + (", bars never seen)" if early and not bars_seen else ")"))
+                        + (", bars never seen)" if early and not bars_seen else ")")
+                        + f" · {farm['round_camps']} camps / {farm['round_camps'] * 4} kills")
                     break
                 if fought and leaving and el > 6.0:
                     farm["fast"].append(el)        # (backup) "Leaving combat" after this camp's fight
+                    farm["round_camps"] = farm.get("round_camps", 0) + 1
                     log(f"{farm_name()}: {camp_name(i)} done in {el:.1f}s (leaving combat"
-                        + (", bars never seen)" if early and not bars_seen else ")"))
+                        + (", bars never seen)" if early and not bars_seen else ")")
+                        + f" · {farm['round_camps']} camps / {farm['round_camps'] * 4} kills")
                     break
                 if not fought and el > float(cfg.get("camp_idle", 9.0)):
                     farm["afk_check"] = 0.0        # (nothing happened: maybe the AFK screen is up, look next time)
@@ -2816,6 +4144,25 @@ def main():
                     break                          # no fight here: camp not there yet, try the next one
                 if el > float(cfg.get("camp_max", 40.0)):
                     break
+        reset_at = int(cfg.get("street_reset_kills", 0) or 0)
+        if (reset_at > 0 and cfg.get("farm_mode") == "camps3" and farm.get("round_camps", 0) * 4 >= reset_at):
+            farm["resets"] = farm.get("resets", 0) + 1
+            log(f"{farm_name()}: {farm['round_camps'] * 4} kills: resetting (Champion City > Curse City > gem spot)")
+            # (finish the fight first: wait until the "In combat" pill is gone or counting down, max 15s)
+            t_w = time.monotonic()
+            log(f"{farm_name()}: waiting for the fight to end first (max 15s)")
+            with mss.MSS() as s6:
+                while time.monotonic() - t_w < 15.0:
+                    fighting_now, leaving_now = combat_strip(s6, rect)
+                    if not fighting_now or leaving_now:
+                        break
+                    pause(0.5)
+            if time.monotonic() - t_w > 1.0:
+                log(f"{farm_name()}: waited {time.monotonic() - t_w:.0f}s for the fight to end before the reset")
+            farm_webhook(cfg, hwnd, farm, f"Gem farm · {farm['round_camps'] * 4} kills · reset #{farm['resets']}")
+            trip_or_rejoin(hwnd, rect)
+            farm.update(round_camps=0, round_t=time.monotonic(), round_gems=GEMS["last"], ci=0)
+            return
         if farm.get("n", 0) and farm["n"] % 20 == 0 and farm["fast"] and farm.get("told_n") != farm["n"]:
             farm["told_n"] = farm["n"]
             avg = sum(farm["fast"][-20:]) / len(farm["fast"][-20:])
@@ -2837,6 +4184,10 @@ def main():
             time.sleep(1)
             return
         hold, wait = float(cfg.get("farm_hold", 1.0)), float(cfg.get("farm_wait", 3.0))
+        rect_g = client_rect(hwnd)
+        if rect_g is not None:
+            with mss.MSS() as sg:
+                gems_tick(sg, rect_g)
         if farm["rounds"] == 0 and farm["eye"] is None:
             farm_setup(hwnd)
         eye = farm["eye"]
@@ -2975,12 +4326,17 @@ def main():
                 next_tick = time.monotonic() + (0.1 if getattr(brain, "fast_gate", None) else cfg["tick"])
 
                 obs, rect, img, both = look(sct, runner, brain, cfg)
+                if rejoin_on():
+                    rw = find_roblox_window()
+                    if rejoin_check(rw, sct, rect if obs is not None else (client_rect(rw) if rw else None)):
+                        continue
                 if obs is None:
                     if time.monotonic() - runner.told_missing > 30:
                         runner.told_missing = time.monotonic()
                         log("!! Can't see the Roblox window (closed, minimized or can't be brought to the front)")
                     continue
                 SHARED["hud"], SHARED["hud_t"] = obs.hud, time.monotonic()
+                raid_gems_tick(obs.lines, brain)
                 before = brain.runs
                 actions = brain.tick(obs)
                 for note in brain.take_notes():

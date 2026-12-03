@@ -297,6 +297,8 @@ def main():
     tk.Frame(xrow, bg=EDGE, width=1).pack(side="left", fill="y", padx=(0, 18))
     mini_cell("KEYS OBTAINED", CYAN)
     mini_cell("KEYS USED", TEXT)
+    tk.Frame(xrow, bg=EDGE, width=1).pack(side="left", fill="y", padx=(0, 18))
+    mini_cell("GEMS / HOUR", "#7fb2ff")
     reset_lbl = tk.Label(wl, text="↺ Reset", bg=PANEL, fg=MUTED, font=f_small, cursor="hand2", padx=10)
     reset_lbl.pack(side="right", anchor="n", pady=6)  # (packed first so the five cells leave room for it)
     for i, (name, col) in enumerate((("WINS", GREEN), ("LOSSES", RED), ("WIN %", TEXT),
@@ -333,6 +335,7 @@ def main():
             brain.last_run_seconds = None
         run_since[0] = time.time() if C.ENABLED else None
         C.session_reset()   # (the webhook's session time too)
+        C.raid_gems_reset()
         if stats is not None:
             for k in WL_KEYS:
                 stats.pop(k, None)
@@ -465,6 +468,37 @@ def main():
         top_win.bind_all("<MouseWheel>", lambda e: wheel(e) if str(e.widget).startswith(str(top_win)) else None)
         body = win
 
+        # auto raid (test): from anywhere into a Curse City raid on your tier, then the raid bot goes on
+        win = section(body, "AUTO RAID (TEST)")
+        ar_tier = tk.StringVar(value=str(int((C.SHARED.get("cfg") or {}).get("auto_tier", 1) or 1)))
+        arow_ = tk.Frame(win, bg=BG)
+        arow_.pack(fill="x", padx=16)
+        tk.Label(arow_, text="Curse City  Tier", bg=BG, fg=TEXT, font=f_base).pack(side="left")
+        tk.Entry(arow_, textvariable=ar_tier, width=4, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
+                 highlightbackground=EDGE, highlightthickness=1, font=f_base, justify="right").pack(side="left",
+                                                                                               padx=6)
+        ar_note = tk.Label(win, text="", bg=BG, fg=MUTED, font=f_base)
+
+        def save_tier():
+            try:
+                t_ = int(float(ar_tier.get() or 0))
+                assert 1 <= t_ <= 30
+            except (ValueError, AssertionError):
+                ar_note.config(text="tier: a number", fg=RED)
+                return
+            cfg_ = C.SHARED.get("cfg")
+            if cfg_ is not None:
+                cfg_["auto_tier"] = t_
+            C.save_user_config({"auto_tier": t_})
+            ar_note.config(text="saved - F4 in Roblox to go", fg=GREEN)
+
+        accent_btn(arow_, "Save", save_tier).pack(side="left")
+        ar_note.pack(anchor="w", padx=16)
+        tk.Label(win, text="From anywhere: Blue Planet > Champion City, turns to the Raids sign, warps, walks to the "
+                 "gate, picks Curse City + your tier, Start, T for auto attack, then turns the raid bot on (F7). "
+                 "F4 starts it, F4 again stops it.", bg=BG, fg=MUTED, font=f_base, wraplength=280, justify="left").pack(
+                 anchor="w", padx=16, pady=(4, 0))
+
         # heal wait before Next Stage
         win = section(body, "HEAL WAIT (before the boss)")
         cfgh = C.SHARED.get("cfg") or {}
@@ -541,6 +575,113 @@ def main():
         pill(camprow, "Set camp spots", C.start_camp_setup, ACCENT).pack(side="left")
         tk.Label(win, text="Choose the farm above first. Then click it, and in Roblox put the mouse on each camp "
                  "the log asks for and press F8. Stand on the roof with the camera all the way out first.",
+                 bg=BG, fg=MUTED, font=f_base, wraplength=280, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
+        # street spot: every N kills, End's trip (Champion City > Curse City > gem spot) resets the gem cap
+        cfgr = C.SHARED.get("cfg") or {}
+        rk0 = int(cfgr.get("street_reset_kills", 0) or 0)
+        reset_on = tk.BooleanVar(value=rk0 > 0)
+        reset_n = tk.StringVar(value=str(rk0 or 800))
+        rrow = tk.Frame(win, bg=BG)
+        rrow.pack(fill="x", padx=12, pady=(8, 0))
+        tk.Checkbutton(rrow, text="Street: reset every", variable=reset_on, bg=BG, fg=TEXT, selectcolor=PANEL,
+                       activebackground=BG, activeforeground=TEXT, font=f_base).pack(side="left")
+        tk.Entry(rrow, textvariable=reset_n, width=5, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
+                 highlightbackground=EDGE, highlightthickness=1, font=f_base, justify="right").pack(side="left", padx=4)
+        tk.Label(rrow, text="kills", bg=BG, fg=TEXT, font=f_base).pack(side="left")
+        rrow2 = tk.Frame(win, bg=BG)
+        rrow2.pack(fill="x", padx=16, pady=(6, 0))
+        rnote = tk.Label(rrow2, text="", bg=BG, fg=MUTED, font=f_base)
+
+        def apply_reset():
+            try:
+                n = int(float(reset_n.get() or 0))
+                assert n >= 4
+            except (ValueError, AssertionError):
+                rnote.config(text="a number of kills (4 per camp)", fg=RED)
+                return
+            value = n if reset_on.get() else 0
+            cfg_ = C.SHARED.get("cfg")
+            if cfg_ is not None:
+                cfg_["street_reset_kills"] = value
+            C.save_user_config({"street_reset_kills": value})
+            C.log(f"Street reset: every {n} kills ({n // 4} camps)" if value else "Street reset: off")
+            rnote.config(text="saved", fg=GREEN)
+
+        accent_btn(rrow2, "Apply", apply_reset).pack(side="left")
+        rnote.pack(side="left", padx=8)
+        tk.Label(win, text="3 Camps at the street spot only. Every N kills (4 per camp) it travels Champion City > "
+                 "Curse City and walks back (same as the End key), which resets the gem cap, then farms on.",
+                 bg=BG, fg=MUTED, font=f_base, wraplength=280, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
+
+        # auto rejoin: Roblox disconnected / closed -> wait, open your server again, carry on
+        win = section(body, "AUTO REJOIN")
+        cfgj = C.SHARED.get("cfg") or {}
+        rj_on = tk.BooleanVar(value=bool(cfgj.get("rejoin_on")))
+        rj_wait = tk.StringVar(value=str(int(float(cfgj.get("rejoin_wait", 120) or 120))))
+        rj_link = tk.StringVar(value=str(cfgj.get("rejoin_link", "")))
+        rj_then = tk.StringVar(value=str(cfgj.get("rejoin_then", "same")))
+        rj_every = tk.StringVar(value=str(int(float(cfgj.get("rejoin_every_min", 0) or 0))))
+        jrow = tk.Frame(win, bg=BG)
+        jrow.pack(fill="x", padx=12)
+        tk.Checkbutton(jrow, text="Rejoin after", variable=rj_on, bg=BG, fg=TEXT, selectcolor=PANEL,
+                       activebackground=BG, activeforeground=TEXT, font=f_base).pack(side="left")
+        tk.Entry(jrow, textvariable=rj_wait, width=5, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
+                 highlightbackground=EDGE, highlightthickness=1, font=f_base, justify="right").pack(side="left", padx=4)
+        tk.Label(jrow, text="seconds", bg=BG, fg=TEXT, font=f_base).pack(side="left")
+        lrow = tk.Frame(win, bg=BG)
+        lrow.pack(fill="x", padx=16, pady=(6, 0))
+        tk.Label(lrow, text="Server link:", bg=BG, fg=TEXT, font=f_base).pack(side="left")
+        tk.Entry(lrow, textvariable=rj_link, width=26, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
+                 highlightbackground=EDGE, highlightthickness=1, font=f_base, show="•").pack(side="left", padx=6)
+        erow = tk.Frame(win, bg=BG)
+        erow.pack(fill="x", padx=16, pady=(6, 0))
+        tk.Label(erow, text="Also reconnect every", bg=BG, fg=TEXT, font=f_base).pack(side="left")
+        tk.Entry(erow, textvariable=rj_every, width=5, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
+                 highlightbackground=EDGE, highlightthickness=1, font=f_base, justify="right").pack(side="left", padx=4)
+        tk.Label(erow, text="min (0 = off)", bg=BG, fg=TEXT, font=f_base).pack(side="left")
+        tk.Label(win, text="After rejoining:", bg=BG, fg=TEXT, font=f_base).pack(anchor="w", padx=16, pady=(6, 0))
+        for value, text in (("same", "Carry on (gem farm: back to the spot and farm; raid bot: waits for a raid)"),
+                            ("farm", "Gem farm at the street spot (also if the raid bot was on)")):
+            tk.Radiobutton(win, text=text, variable=rj_then, value=value, bg=BG, fg=TEXT, selectcolor=PANEL,
+                           activebackground=BG, activeforeground=TEXT, font=f_base, anchor="w", wraplength=270,
+                           justify="left").pack(anchor="w", padx=12)
+        arow = tk.Frame(win, bg=BG)
+        arow.pack(fill="x", padx=16, pady=(6, 0))
+        jnote = tk.Label(arow, text="", bg=BG, fg=MUTED, font=f_base)
+
+        def apply_rejoin():
+            try:
+                wsec = int(float(rj_wait.get() or 0))
+                assert 5 <= wsec <= 3600
+            except (ValueError, AssertionError):
+                jnote.config(text="seconds: 5 to 3600", fg=RED)
+                return
+            try:
+                every = int(float(rj_every.get() or 0))
+                assert every == 0 or 10 <= every <= 1440
+            except (ValueError, AssertionError):
+                jnote.config(text="reconnect every: 0, or 10 to 1440 min", fg=RED)
+                return
+            link = rj_link.get().strip()
+            if rj_on.get() and not C.rejoin_uri(link):
+                jnote.config(text="paste your private server link", fg=RED)
+                return
+            changes = {"rejoin_on": bool(rj_on.get()), "rejoin_wait": wsec, "rejoin_link": link,
+                       "rejoin_then": rj_then.get(), "rejoin_every_min": every}
+            cfg_ = C.SHARED.get("cfg")
+            if cfg_ is not None:
+                cfg_.update(changes)
+            C.save_user_config(changes)
+            C.log(f"Auto rejoin: on, {wsec}s after a disconnect" if rj_on.get() else "Auto rejoin: off")
+            jnote.config(text="saved", fg=GREEN)
+
+        accent_btn(arow, "Apply", apply_rejoin).pack(side="left")
+        jnote.pack(side="left", padx=8)
+        tk.Label(win, text="When Roblox disconnects (its Disconnected / Error Code box) or closes, the bot waits this "
+                 "long, closes that Roblox, opens your server link again and carries on. 3 tries. Reconnect every X "
+                 "min: a fresh join now and then (Roblox uses more memory the longer it runs; gem farm for now). "
+                 "Best link: open your private server's share link in the browser once and copy the long link it "
+                 "turns into (it has privateServerLinkCode= in it). Your link stays on this PC only.",
                  bg=BG, fg=MUTED, font=f_base, wraplength=280, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
 
         # auto clicker key
@@ -851,19 +992,19 @@ def main():
                  "3.  Press it again, or F7, to stop at once. While it is ON it uses your keyboard and mouse: leave the PC alone.\n\n"
                  "4.  F6 starts and stops the gem farm (Tune picks which one).\n\n"
                  "5.  Ctrl+K (change it in Tune) turns the auto clicker on/off (clicks where your mouse is, only in Roblox).\n\n"
-                 "6.  Path (the button with the arrow): Default, or Path 2 if Default doesn't work well for you (Curse City). "
-                 "It applies from the next raid. Marines is the same for both.\n\n"
+                 "6.  Path (the button with the arrow): Default (New), or Default (Old) if New doesn't work well for you "
+                 "(Curse City). It applies from the next raid. Marines is the same for both.\n\n"
                  "If something goes wrong, send the lines in the log (or champions.log) to XinRosa.")
         tk.Label(win, text=steps, bg=BG, fg=TEXT, font=f_base, wraplength=300, justify="left").pack(anchor="w", padx=14,
                                                                                                    pady=(0, 4))
 
     # Path: which Curse City path the bot plays (Marines is the same for both). Click it: a list opens.
-    PATHS = (("1", "Default", "Default"), ("2", "Path 2", "Path 2"))
+    PATHS = (("new", "Default (New)", "Default (New)"), ("1", "Default (Old)", "Default (Old)"))
 
     def route_text():
         cfg = C.SHARED.get("cfg") or {}
-        cur = str(cfg.get("path", "1"))
-        return next((short for key, short, _ in PATHS if key == cur), "Default") + "  ▾"
+        cur = "1" if str(cfg.get("path", "new")) == "1" else "new"
+        return next(short for key, short, _ in PATHS if key == cur) + "  ▾"
 
     def set_path(key):
         cfg = C.SHARED.get("cfg")
@@ -872,7 +1013,7 @@ def main():
         cfg["path"] = key
         C.save_user_config({"path": key})
         route_chip.set(text=route_text())
-        C.log("Curse City: " + ("Default path" if key == "1" else "Path 2")
+        C.log("Curse City: " + ("Default (Old)" if key == "1" else "Default (New)")
               + (": from the next raid" if C.ENABLED else ""))
 
     path_menu = tk.Menu(root, tearoff=0, bg=PANEL, fg=TEXT, activebackground=ACCENT, activeforeground=BG,
@@ -967,6 +1108,11 @@ def main():
                     ratio.create_line(3, 3, split, 3, fill=GREEN, width=5, capstyle="round")
             now_x, all_x = extra_numbers(brain.session), extra_numbers(stats)
             for name, (v, a) in mini.items():
+                if name == "GEMS / HOUR":
+                    rate, sub = C.gems_display()
+                    v.config(text=rate)
+                    a.config(text=sub)
+                    continue
                 v.config(text=str(now_x[name]))
                 a.config(text=f"all time {all_x[name]}")
         total = getattr(brain, "raid_total", None) if brain is not None else None

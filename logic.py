@@ -142,7 +142,7 @@ DEFAULT_CONFIG = {
 # paths to pick from in the window ("path": "1" or "2"); Marines is the same for both. Nothing here is
 # shared with the Consistent routes above: these are separate copies, changed only on purpose.
 DEFAULT_CONFIG["route"] = "speedrun"   # (always: the Consistent / Speedrun switch is gone)
-DEFAULT_CONFIG["path"] = "1"           # Curse City: "1" = the classic speedrun path, "2" = the lantern path
+DEFAULT_CONFIG["path"] = "new"         # Curse City: "new" = Default (New); "1" = Default (Old), the classic speedrun path
 DEFAULT_CONFIG["speedrun"] = {
     # Marines: the same castle-banner click, then your speedrun recording right away (no walk-up wait: your Qs are
     # in the recording). The boss part is an exact copy of the Consistent one (its own copy, changed separately).
@@ -230,6 +230,26 @@ DEFAULT_CONFIG["speedrun"]["curse_path1"] = dict(
                               [5.163, "w", 0.475], [5.358, "q", 0.155], [6.722, "a", 0.92], [8.479, "s", 0.11],
                               [8.674, "a", 0.082], [9.036, "w", 1.178]]},
                       ] for n in (1, 2, 3)},
+)
+
+
+# DEFAULT (NEW) path (was "Curse part 1"): part 1 = XinRosa's "thisssssss" recording, then his "frfrfr2" recording,
+# cut at the jump:
+# stages 1 and 2: up to the jump right after part 1, the rest once area 2 opens; stage 3: up to the jump, then the
+# "After_jump" recording once area 2 opens. The boss: the Default one.
+_NEW_P1 = [[0.0, "a", 0.17], [0.181, "s", 0.506], [0.614, "d", 1.083], [0.923, "space", 0.156], [1.112, "q", 0.154], [1.698, "a", 0.462], [2.245, "s", 1.367], [2.397, "space", 0.159], [2.546, "q", 0.174], [3.695, "w", 0.166], [3.825, "d", 1.229], [5.17, "s", 1.163]]   # (part 1: from the stage's start)
+_CP1_A = [[0.0, "a", 0.694], [1.0, "w", 1.811], [1.38, "q", 0.135], [2.871, "a", 0.293], [3.251, "w", 1.047], [3.389, "q", 0.152], [4.31, "a", 2.63], [4.801, "q", 0.149], [6.968, "w", 2.473], [7.181, "q", 0.162], [8.117, "q", 0.147], [9.727, "space", 0.167]]
+_CP1_B = [[0.0, "a", 0.246], [0.547, "w", 2.846], [3.576, "d", 0.708], [4.472, "w", 1.243]]
+_CP1_B2 = [[0.0, "d", 0.592], [0.037, "w", 0.735], [0.253, "q", 0.126], [1.346, "a", 0.916], [1.449, "w", 0.792], [1.728, "q", 0.113], [2.694, "d", 0.809], [2.82, "w", 0.74], [2.993, "q", 0.164], [4.514, "w", 0.692], [4.551, "a", 0.644], [4.771, "q", 0.149], [5.757, "d", 0.548], [5.831, "w", 0.553], [5.951, "q", 0.148]]   # (stages 1 and 2: once area 3 opens)
+_CP1_C = [[0.0, "a", 0.33], [0.846, "w", 1.471], [1.387, "q", 0.123], [2.702, "d", 1.706], [4.551, "w", 0.799], [5.475, "a", 0.819], [6.425, "w", 1.048], [6.64, "q", 0.133], [10.01, "w", 0.355]]   # (stage 3, after the jump: "After_jump", once area 2 opens)
+DEFAULT_CONFIG["speedrun"]["curse_new"] = dict(
+    copy.deepcopy(DEFAULT_CONFIG["speedrun"]["curse_path1"]),
+    timeline={n: [{"gate": None, "gap": 0, "keys": _NEW_P1}, {"gate": None, "gap": 0.452, "keys": _CP1_A}]
+              + ([{"gate": 2, "gap": 0, "keys": _CP1_B}, {"gate": 3, "gap": 0, "keys": _CP1_B2}] if n != "3"
+                 else [{"gate": 2, "gap": 0, "keys": _CP1_C}])
+              for n, parts in DEFAULT_CONFIG["speedrun"]["curse_path1"]["timeline"].items()},
+    # boss: XinRosa's "bsssss" recording, from the boss stage's start (it ends at the chests: the bot does the E)
+    boss_timeline=[[0.0, "d", 0.834], [0.008, "s", 0.808], [0.123, "q", 0.107], [0.525, "q", 0.181], [0.95, "a", 3.169], [1.077, "s", 2.472], [1.653, "q", 0.339], [2.211, "q", 0.199], [2.95, "q", 0.245], [4.021, "s", 0.195], [4.138, "d", 1.054], [5.124, "w", 4.423]],
 )
 
 
@@ -422,11 +442,13 @@ class Brain:
         switching while a raid runs only changes the next raid."""
         if self.route_mode is None:
             self.route_mode = "speedrun"          # (always now: the Consistent routes aren't used any more)
-            self.path_mode = str(self.cfg.get("path", "1"))
+            self.path_mode = str(self.cfg.get("path", "new"))
         if self.route_mode == "speedrun":
             sp = self.cfg.get("speedrun") or {}
             if name == "curse" and self.path_mode == "1" and sp.get("curse_path1"):
-                return sp["curse_path1"]
+                return sp["curse_path1"]          # Default (Old)
+            if name == "curse" and sp.get("curse_new"):
+                return sp["curse_new"]            # Default (New) (also for any old, removed path choice)
             return sp.get(name) or {}
         return self.cfg.get(name) or {}
 
@@ -640,6 +662,15 @@ class Brain:
             return [("click", self.cont_spot, "Click to continue")]
         if self.cont_seen is not None and now - self.cont_seen < 1.0:
             return []
+        # raid cooldown: the Retry button is grey with a timer ("Retry 0:42", a lock): wait until it's plain Retry
+        for text, rect in obs.lines:
+            m = re.search(r"retry\W*([0-9]{1,2})\s*[:.;]\s*([0-9]{2})", text, re.I)
+            if m:
+                left = int(m.group(1)) * 60 + int(m.group(2))
+                if self._cool("raid-cd", now, 15.0):
+                    self.note(f"Raid cooldown: Retry unlocks in {left // 60}:{left % 60:02d}, waiting")
+                self.retry_at = None
+                return []
         again = self.retry_at is not None and now - self.retry_at < 20  # the first Retry click did not take
         retry = None
         for text, rect in obs.lines:  # the button says just "Retry"; the banner under it is longer
@@ -737,8 +768,8 @@ class Brain:
         if tier is None and raid == self.last_raid:
             tier = self.last_tier   # (not read this time: same raid, most likely the same tier)
         self.last_raid, self.last_tier = raid, tier
-        path = self.path_mode if self.route_mode is not None else str(self.cfg.get("path", "1"))
-        self.last_path = ("Default" if path == "1" else "Path 2") if total == 3 else None
+        path = self.path_mode if self.route_mode is not None else str(self.cfg.get("path", "new"))
+        self.last_path = ("Default (Old)" if path == "1" else "Default (New)") if total == 3 else None
         self.reset_run()
         self.retry_at = now
         self.expect, self.expect_since, self.expect_for = 1, now, 90  # loading + the countdown: ignore old bars

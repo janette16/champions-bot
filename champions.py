@@ -66,6 +66,7 @@ VK_F7 = 0x76
 VK_F8 = 0x77
 VK_F6 = 0x75
 VK_F9 = 0x23   # (the End key: F9 opens Roblox's dev console)
+VK_F5 = 0x74   # Geto (test): Champion City > Curse City > your recorded walk to Geto
 VK_F4 = 0x73   # auto raid (test): into a Curse City raid on your tier, then the raid bot
 
 # --- Win32 plumbing ---------------------------------------------------------------------------------------------
@@ -206,6 +207,7 @@ class Stopped(BaseException):
 STOP = threading.Event()
 F7_PRESSED = threading.Event()
 REJOINING = {"on": False}            # a rejoin (and its way back into the raid / gem spot) is going on
+GETO = {"on": False}                 # F5: the Geto trip (test) is going on
 ENABLED = False
 FARMING = False                      # F6: the gem-farm sway (left, wait, right), a separate mode from the raid bot
 FARM_PRESSED = threading.Event()
@@ -328,20 +330,29 @@ def autoclicker():
 
 
 def watch_f7():
-    was_down = was_down6 = was_down8 = was_downh = was_down9 = was_down4 = False
+    was_down = was_down6 = was_down8 = was_downh = was_down9 = was_down4 = was_down5 = False
     while True:
-        if REJOINING["on"]:
-            # during a rejoin (and the trip back into the raid / to the gem spot): F4, F7, F6 or End stop it all,
-            # and nothing new starts on top of it
-            hit = [name for name, vk in (("F4", VK_F4), ("F7", VK_F7), ("F6", VK_F6), ("End", VK_F9))
+        if REJOINING["on"] or GETO["on"] or QUEUE["on"]:
+            # during a rejoin (and the trip back into the raid / to the gem spot) or the Geto trip: F4, F5, F7, F6
+            # or End stop it all, and nothing new starts on top of it
+            hit = [name for name, vk in (("F4", VK_F4), ("F5", VK_F5), ("F7", VK_F7), ("F6", VK_F6), ("End", VK_F9))
                    if user32.GetAsyncKeyState(vk) & 0x8000]
-            fresh = [n for n in hit if not {"F4": was_down4, "F7": was_down, "F6": was_down6, "End": was_down9}[n]]
-            if fresh and not STOP.is_set():
-                log(f"{fresh[0]} pressed: stopping the rejoin. The bot is off.")
+            fresh = [n for n in hit if not {"F4": was_down4, "F5": was_down5, "F7": was_down, "F6": was_down6,
+                                            "End": was_down9}[n]]
+            if fresh and not (STOP.is_set() and QUEUE["stop"] == QUEUE["on"]):
+                log(f"{fresh[0]} pressed: stopping the " + ("queue" if QUEUE["on"] else "rejoin" if REJOINING["on"]
+                                                            else "Geto trip") + ". The bot is off.")
+                QUEUE["stop"] = QUEUE["on"]
                 STOP.set()
             was_down4, was_down, was_down6, was_down9 = ("F4" in hit), ("F7" in hit), ("F6" in hit), ("End" in hit)
+            was_down5 = "F5" in hit
             time.sleep(0.015)
             continue
+        down5 = bool(user32.GetAsyncKeyState(VK_F5) & 0x8000)
+        if down5 and not was_down5:
+            log("F5 pressed")
+            start_queue()
+        was_down5 = down5
         down4 = bool(user32.GetAsyncKeyState(VK_F4) & 0x8000)
         if down4 and not was_down4:
             log("F4 pressed")
@@ -2330,8 +2341,14 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
             log(f"!! {who}: the raid didn't start within 90s")
             return False
         focus(hwnd)
-        play_timed([[0.0, "t", 0.12]])
-        log(f"{who}: in the raid, auto attack on (T)")
+        pause(1.0)
+        on, _ = auto_attack_on(sct, rect)
+        if on is None:
+            play_timed([[0.0, "t", 0.12]])          # (button not read: T, as before)
+            log(f"{who}: in the raid, auto attack on (T)")
+        else:
+            set_auto_attack(sct, rect, True, who)   # (only T if it's off: after Geto it's already on)
+            log(f"{who}: in the raid")
         return True
 
 
@@ -2372,6 +2389,479 @@ def auto_raid_test():
     finally:
         AUTORAID["on"] = False
         STOP.clear()
+
+
+# Geto: your recorded walk from the Curse City spawn to him (getoo_v2.txt), up to where you pressed T; plus a T
+# with the Q at 18.45 (auto attack on near the end of the walk; it was turned off on landing)
+GETO_WALK = [[0.0, "w", 3.975], [0.281, "q", 0.129], [0.797, "q", 0.146], [1.26, "q", 0.126], [1.718, "q", 0.127],
+             [2.162, "q", 0.14], [2.562, "q", 0.137], [3.077, "q", 0.129], [3.556, "q", 0.127], [4.305, "a", 3.933],
+             [4.53, "q", 0.096], [4.925, "q", 0.175], [5.437, "q", 0.134], [5.873, "q", 0.147], [6.385, "q", 0.143],
+             [6.864, "q", 0.135], [7.314, "q", 0.133], [7.901, "q", 0.107], [9.042, "w", 1.386], [10.478, "a", 1.073],
+             [10.691, "q", 0.141], [11.228, "q", 0.129], [12.087, "s", 2.919], [12.199, "q", 0.12], [12.661, "q", 0.131],
+             [13.136, "q", 0.119], [13.603, "q", 0.12], [14.058, "q", 0.137], [14.729, "q", 0.104], [15.473, "w", 0.765],
+             [15.637, "q", 0.11], [16.286, "a", 1.595], [16.542, "q", 0.143], [17.079, "q", 0.154], [17.628, "q", 0.095],
+             [18.341, "a", 0.302], [18.447, "q", 0.108], [18.45, "t", 0.12], [19.048, "d", 0.484]]
+
+
+GETO_INFO = {"due": None}   # when Geto is back (time.monotonic()), from his "Respawns in m:ss"
+
+
+def respawn_left(sct, rect):
+    """Seconds until Geto is back, from "Respawns in 4:49" (over him, or on the rewards window), or None."""
+    for text, _ in lines_in(sct, rect, (0.0, 0.0, 1.0, 0.75)):
+        m = re.search(r"respawn\w*\s*in\W*([0-9]{1,2})\s*[:.;]\s*([0-9]{2})", text, re.I)
+        if m:
+            return int(m.group(1)) * 60 + int(m.group(2))
+    return None
+
+
+def geto_dead(sct, rect):
+    """He's dead: "Respawns in m:ss" over him, or his bar at 0."""
+    lines = lines_in(sct, rect, (0.0, 0.0, 1.0, 0.75))
+    if logic.has_phrase(lines, "respawns in", 0.8):
+        return True
+    bar = geto_bar(sct, rect)
+    return bool(bar and bar[0] == 0)
+
+
+def chest_prompt(sct, rect):
+    """The chest's "E  Chest  Open" prompt: True if it shows."""
+    lines = lines_in(sct, rect, (0.05, 0.25, 0.95, 0.9))
+    return any(logic.normalize(t) == "open" for t, _ in lines) or bool(logic.has_phrase(lines, "chest open", 0.8))
+
+
+def auto_attack_on(sct, rect):
+    """The round Auto button (bottom right, next to your units, "Auto" under it): True = on (blue), False = off
+    (grey), None = not found. Returns (state, how blue) for the log."""
+    lines = lines_in(sct, rect, (0.55, 0.78, 0.97, 1.0))
+    hit = next((r for t, r in lines if logic.normalize(t) == "auto"), None)
+    if not hit:
+        return None, 0.0
+    a, b, c, d = hit
+    th = max(8, d - b)
+    size = int(th * 4.5)                         # (the button above the word: about 4-5 times the word's height)
+    box = {"left": (a + c) // 2 - size // 2, "top": b - size + int(size * 0.25),   # (lower 3/4: not the T badge)
+           "width": size, "height": int(size * 0.75)}
+    hsv = cv2.cvtColor(grab(sct, box), cv2.COLOR_BGR2HSV)
+    blue = float((cv2.inRange(hsv, (85, 110, 110), (115, 255, 255)) > 0).mean())
+    return blue > 0.14, blue      # (your pictures: off 0.04, on 0.29)
+
+
+def set_auto_attack(sct, rect, want, who):
+    """Press T until the Auto button shows what you want (2 tries). True when it does."""
+    for _ in range(2):
+        on, blue = auto_attack_on(sct, rect)
+        if on is None:
+            log(f"!! {who}: can't see the Auto button (bottom right)")
+            return False
+        if on == want:
+            log(f"{who}: auto attack is {'on' if on else 'off'} (Auto button {'blue' if on else 'grey'}, "
+                f"{blue:.2f})")
+            return True
+        log(f"{who}: auto attack is {'on' if on else 'off'} ({blue:.2f}): T")
+        play_timed([[0.0, "t", 0.12]])
+        pause(0.8)
+    on, blue = auto_attack_on(sct, rect)
+    if on != want:
+        log(f"!! {who}: auto attack still {'on' if on else 'off'} after T ({blue:.2f})")
+    return on == want
+
+
+def geto_bar(sct, rect):
+    """Geto's health bar at the top ("Spirit User", 48,513/48,513): (hp, max) or None."""
+    lines = lines_in(sct, rect, (0.2, 0.0, 0.8, 0.2))
+    if not logic.has_phrase(lines, "spirit user", 0.8):
+        return None
+    for text, _ in lines:
+        m = re.search(r"([0-9][0-9,.]*)\s*/\s*([0-9][0-9,.]*)", text)
+        if m:
+            hp, top = (int(re.sub(r"[^0-9]", "", g) or 0) for g in m.groups())
+            if top > 0:
+                return hp, top
+    return None
+
+
+def rewards_continue(sct, rect):
+    """The rewards window (Gold, Cursed Fruit, ... "Click to continue..."): the point to click, or None."""
+    lines = lines_in(sct, rect, (0.1, 0.3, 0.9, 1.0))
+    hit = logic.has_phrase(lines, "click to continue", 0.8)
+    if not hit:
+        return None
+    a, b, c, d = hit[1]
+    return (a + c) // 2, (b + d) // 2
+
+
+def geto_run(hwnd, rect, who="Geto"):
+    """Champion City > Curse City, auto attack off, your walk, T when his health bar shows, the step to the chest
+    (only while he's alive), wait for him to die, E, then wait for the rewards (up to 2 min: you also get them by
+    yourself after a while) and click "Click to continue". True when the rewards were claimed."""
+    with mss.MSS() as sct:
+        if not town_travel(sct, rect, "Champion City", "champion", who=who):
+            return False
+        if not town_travel(sct, rect, "Curse City", "curse", who=who):
+            return False
+        if not focus(hwnd):
+            log(f"!! {who}: couldn't bring Roblox to the front")
+            return False
+        set_auto_attack(sct, rect, False, who)      # (off for the walk: no stopping to fight on the way)
+        log(f"{who}: walking to Geto (your recording, 20s)")
+        play_timed(GETO_WALK)
+        log(f"{who}: walk done: waiting for his health bar")
+        t0, told = time.monotonic(), 0.0
+        wait_max = float((SHARED.get("cfg") or {}).get("geto_wait", 60) or 0)
+        just_died = None          # (he died a moment ago, e.g. killed on the way in: still claim his chest)
+        while True:
+            bar = geto_bar(sct, rect)
+            if bar and bar[0] > 0:
+                break
+            if rewards_continue(sct, rect):
+                just_died = 0
+                break
+            left = respawn_left(sct, rect)
+            if left is not None:
+                GETO_INFO["due"] = time.monotonic() + left
+                if left >= 140:                     # (died in the last ~2.5 min: his chest / rewards are still ours)
+                    just_died = 300 - left
+                    log(f"{who}: he just died (back in {left // 60}:{left % 60:02d}): claiming his chest")
+                    break
+                if left > wait_max:
+                    log(f"{who}: he's dead, back in {left // 60}:{left % 60:02d} (more than your {wait_max:.0f}s "
+                        f"wait): not waiting")
+                    return "later"
+                if time.monotonic() - told > 20:
+                    told = time.monotonic()
+                    log(f"{who}: he's back in {left // 60}:{left % 60:02d}: waiting")
+            if time.monotonic() - t0 > 330:
+                log(f"!! {who}: no health bar after 5.5 min (not there, or already dead?)")
+                return False
+            if time.monotonic() - told > 30:
+                told = time.monotonic()
+                log(f"{who}: no health bar yet" + (f" ({bar[0]}/{bar[1]:,})" if bar else ""))
+            pause(1.0)
+        t1 = time.monotonic()
+
+        def over():
+            return geto_dead(sct, rect) or rewards_continue(sct, rect) is not None
+
+        dead = just_died is not None
+        if not dead:
+            log(f"{who}: his health bar is up ({bar[0]:,}/{bar[1]:,}): checking auto attack is on")
+            focus(hwnd)
+            set_auto_attack(sct, rect, True, who)
+            t1 = time.monotonic()
+            # your step to the chest (S, D) comes 5.5s after T, as recorded: only if he's still alive by then
+            while time.monotonic() - t1 < 5.5:
+                if over():
+                    dead = True
+                    break
+                pause(0.4)
+        if not dead:
+            log(f"{who}: the step to the chest (E, S, E, D, E E E)")
+            focus(hwnd)
+            play_timed([[0.0, "e", 0.08], [0.15, "s", 0.362], [0.6, "e", 0.08], [0.8, "d", 0.306],
+                        [1.25, "e", 0.08], [1.45, "e", 0.08], [1.65, "e", 0.08]])
+            told1 = time.monotonic()
+            while not over():
+                if time.monotonic() - t1 > 180:
+                    log(f"!! {who}: still alive after 3 min: giving up")
+                    return False
+                if time.monotonic() - told1 > 30:
+                    told1 = time.monotonic()
+                    b2 = geto_bar(sct, rect)
+                    log(f"{who}: still fighting" + (f" ({b2[0]:,}/{b2[1]:,})" if b2 else ""))
+                pause(0.7)
+        if just_died is None:
+            log(f"{who}: dead after {time.monotonic() - t1:.0f}s: E, then waiting for the rewards")
+            GETO_INFO["due"] = time.monotonic() + 300      # (5 min; the "Respawns in" timer below is more exact)
+            timer_read = False
+        else:
+            timer_read = just_died > 0
+        # the rewards come by themselves up to ~2 min after he dies: wait that long (from his death)
+        claim_for = 180 - (just_died or 0)
+        # E a few times anyway, E whenever the chest's "E Open" shows; the rewards come by themselves too
+        # (1-120s after he dies when you're not at the chest): wait for them, then Click to continue
+        t2, last_e = time.monotonic(), 0.0
+        pressed = 0
+        while time.monotonic() - t2 < max(20, claim_for):
+            if not timer_read:
+                left = respawn_left(sct, rect)
+                if left is not None:
+                    GETO_INFO["due"] = time.monotonic() + left
+                    timer_read = True
+            spot = rewards_continue(sct, rect)
+            if spot:
+                log(f"{who}: rewards after {time.monotonic() - t2:.0f}s: Click to continue")
+                for _ in range(3):
+                    click_at(*spot)
+                    pause(1.2)
+                    spot = rewards_continue(sct, rect)
+                    if not spot:
+                        break
+                log(f"{who}: rewards claimed")
+                return True
+            if pressed < 3 and time.monotonic() - last_e > 1.5 or chest_prompt(sct, rect):
+                focus(hwnd)
+                play_timed([[i * 0.15, "e", 0.08] for i in range(4)])
+                pressed += 1
+                last_e = time.monotonic()
+            pause(0.6)
+        log(f"!! {who}: no rewards window ({time.monotonic() - t2:.0f}s after he died)")
+        return False
+
+
+def geto_test():
+    """F5: geto_run on its own (test)."""
+    GETO["on"] = True
+    STOP.clear()
+    try:
+        hwnd = foreground_roblox() or find_roblox_window()
+        if hwnd is None or not focus(hwnd):
+            log("!! Geto: can't find the Roblox window")
+            return
+        rect = client_rect(hwnd)
+        if rect is None:
+            return
+        log("Geto: Champion City > Curse City, then your walk to Geto. F5 stops it.")
+        geto_run(hwnd, rect)
+        log("Geto: done")
+    except Stopped:
+        log("Geto: stopped.")
+    except Exception as exc:
+        log(f"!! Geto: {type(exc).__name__}: {exc}")
+    finally:
+        GETO["on"] = False
+        STOP.clear()
+
+
+# --- the queue (F5): Geto, raids and the gem farm in the order you set in Tune, round and round ---------------
+
+QUEUE = {"on": False, "stop": False}
+DEFAULT_QUEUE = [{"type": "geto"}, {"type": "raid", "until": "geto"}]
+
+
+def queue_list(cfg):
+    q = cfg.get("queue")
+    return q if isinstance(q, list) and q else DEFAULT_QUEUE
+
+
+def step_name(step):
+    t = step.get("type")
+    if t == "geto":
+        return "Geto"
+    if t == "gem":
+        return f"Gem farm: {int(step.get('kills', 800) or 800)} kills"
+    until = step.get("until", "geto")
+    if until == "raids":
+        return f"Raid: {int(step.get('n', 1) or 1)} raid(s)"
+    if until == "minutes":
+        return f"Raid: {int(step.get('n', 10) or 10)} min (finishes the raid it's in)"
+    return "Raid: until Geto is back (finishes the raid it's in)"
+
+
+def qwait(seconds):
+    """A pause the queue's stop cuts short (the raid bot / gem farm use STOP themselves while they run)."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if QUEUE["stop"]:
+            raise Stopped()
+        time.sleep(0.1)
+
+
+def bot_mode(want_raid=None, want_farm=None):
+    """Turn the raid bot / gem farm on or off like F7 / F6 would (the main loop does it), and wait for it."""
+    for want, event, now in ((want_raid, F7_PRESSED, lambda: ENABLED), (want_farm, FARM_PRESSED, lambda: FARMING)):
+        if want is None or now() == want:
+            continue
+        event.set()
+        t0 = time.monotonic()
+        while now() != want and time.monotonic() - t0 < 6:
+            qwait(0.1)
+
+
+def leave_results(sct, rect, who="Queue"):
+    """On a raid's results screen: Return (to Champion City, a public server). True if it went back (or there
+    was no results screen)."""
+    lines = lines_in(sct, rect, (0.0, 0.5, 1.0, 1.0))
+    ret = next((r for t, r in lines if logic.normalize(t) == "return"), None)
+    if not ret:
+        return True
+    a, b, c, d = ret
+    log(f"{who}: results screen: Return (to Champion City)")
+    click_at((a + c) // 2, (b + d) // 2)
+    mid = {"left": rect["left"] + rect["width"] // 4, "top": rect["top"] + rect["height"] // 4,
+           "width": rect["width"] // 2, "height": rect["height"] // 2}
+    t0, seen = time.monotonic(), False
+    while time.monotonic() - t0 < 40:
+        gray = cv2.cvtColor(grab(sct, mid), cv2.COLOR_BGR2GRAY)
+        if float(gray.mean()) < 45 and float(gray.std()) < 42:
+            seen = True
+        elif seen and goto_find(sct, rect, ["travel"], (0, 0.1, 0.2, 0.8)):
+            pause(1.5)
+            return True
+        pause(0.3)
+    log(f"!! {who}: didn't land in Champion City after Return")
+    return False
+
+
+def queue_rejoin(reason, planned):
+    """Ask the main loop to rejoin your server (Auto rejoin's way) and wait until that's done. True if it did."""
+    cfg = SHARED.get("cfg") or {}
+    if not (cfg.get("rejoin_link") and (planned or cfg.get("rejoin_on"))):
+        return False
+    REJOIN["pending"] = (reason, "planned" if planned else "queue")
+    t0 = time.monotonic()
+    while REJOIN.get("pending") and time.monotonic() - t0 < 30:
+        qwait(0.3)
+    while REJOINING["on"] and time.monotonic() - t0 < 720:
+        qwait(0.5)
+    return REJOIN.get("last_ok", False)
+
+
+def queue_raid(hwnd, rect, step):
+    brain = SHARED.get("brain")
+    tier = int((SHARED.get("cfg") or {}).get("auto_tier", 1) or 1)
+    if not enter_raid(hwnd, rect, "curse", tier):
+        return False
+    until = step.get("until", "geto")
+    n = float(step.get("n", 1) or 1)
+    runs0, t0 = brain.runs, time.monotonic()
+
+    def leave():
+        if until == "raids":
+            return brain.runs - runs0 >= n
+        if until == "minutes":
+            return time.monotonic() - t0 >= n * 60
+        due = GETO_INFO["due"]
+        return due is None or time.monotonic() >= due - 45      # (the trip to him takes about 45s)
+
+    brain.leave_fn = leave
+    try:
+        bot_mode(want_raid=True)
+        brain.left_at = None
+        while getattr(brain, "left_at", None) is None:
+            if not ENABLED and not REJOINING["on"] and not REJOIN.get("pending"):
+                log("!! Queue: the raid bot went off: stopping the queue")
+                return None
+            qwait(1.0)
+        log("Queue: raid step done")
+        bot_mode(want_raid=False)
+        return True
+    finally:
+        brain.leave_fn = None
+
+
+def queue_gem(hwnd, rect, step):
+    cfg = SHARED.get("cfg") or {}
+    if cfg.get("farm_mode") != "camps3":
+        log("!! Queue: the gem step needs '3 Camps (Roof/Street)' as the farm mode (Tune): skipping it")
+        return False
+    kills = int(step.get("kills", 800) or 800)
+    with mss.MSS() as sct:
+        set_auto_attack(sct, rect, False, "Queue: gem farm")    # (off: the gem farm clicks the camps itself)
+    if not goto_retry(hwnd, rect):
+        return False
+    bot_mode(want_farm=True)
+    farm = SHARED.get("farm") or {}
+    told = time.monotonic()
+    while farm.get("n", 0) * 4 < kills:
+        if not FARMING and not REJOINING["on"] and not REJOIN.get("pending"):
+            log("!! Queue: the gem farm went off: stopping the queue")
+            return None
+        if time.monotonic() - told > 300:
+            told = time.monotonic()
+            log(f"Queue: gem farm {farm.get('n', 0) * 4}/{kills} kills")
+        qwait(2.0)
+    log(f"Queue: gem step done ({farm.get('n', 0) * 4} kills)")
+    bot_mode(want_farm=False)
+    return True
+
+
+def queue_run():
+    QUEUE.update(on=True, stop=False)
+    STOP.clear()
+    cfg = SHARED.get("cfg") or {}
+    steps = queue_list(cfg)
+    log("Queue is ON (F5 stops it): " + " > ".join(step_name(x) for x in steps) + " > (again)")
+    fails, i, prev = 0, 0, None
+    try:
+        while True:
+            step = steps[i % len(steps)]
+            hwnd = find_roblox_window()
+            rect = client_rect(hwnd) if hwnd else None
+            if hwnd is None or rect is None or not focus(hwnd):
+                log("!! Queue: can't find the Roblox window")
+                qwait(10)
+                fails += 1
+            else:
+                kind = step.get("type")
+                log(f"Queue: step {i % len(steps) + 1}/{len(steps)}: {step_name(step)}")
+                ok = True
+                if kind != "raid":
+                    with mss.MSS() as sct:
+                        ok = leave_results(sct, rect)
+                    if ok and prev == "raid" and cfg.get("queue_private"):
+                        log("Queue: back to your private server first (after a raid you land in a public one)")
+                        if queue_rejoin("queue: back to your private server", True):
+                            hwnd = find_roblox_window()
+                            rect = client_rect(hwnd) if hwnd else rect
+                if ok:
+                    if kind == "geto":
+                        ok = geto_run(hwnd, rect, who="Queue: Geto")
+                        if ok == "later":
+                            ok = True
+                    elif kind == "gem":
+                        ok = queue_gem(hwnd, rect, step)
+                    else:
+                        ok = queue_raid(hwnd, rect, step)
+                if ok is None:
+                    return
+                if ok:
+                    fails, prev = 0, kind
+                else:
+                    fails += 1
+                    with mss.MSS() as sct:
+                        why = screen_disconnect(sct, client_rect(find_roblox_window() or hwnd) or rect)
+                    if why:
+                        log(f"Queue: disconnected ({why}): rejoining, then this step again")
+                        if not queue_rejoin(why, False):
+                            log("!! Queue: disconnected and couldn't rejoin (Auto rejoin on in Tune?): stopping")
+                            return
+                        continue
+                    log(f"!! Queue: '{step_name(step)}' didn't work out: on to the next step")
+            if fails >= 3:
+                log("!! Queue: 3 steps in a row didn't work: stopping the queue (send me the log)")
+                return
+            i += 1
+    except Stopped:
+        log("Queue: stopped.")
+    except Exception as exc:
+        log(f"!! Queue: {type(exc).__name__}: {exc}")
+    finally:
+        brain = SHARED.get("brain")
+        if brain is not None:
+            brain.leave_fn = None
+        QUEUE.update(on=False, stop=False)
+        try:
+            if ENABLED:
+                F7_PRESSED.set()
+            if FARMING:
+                FARM_PRESSED.set()
+        finally:
+            STOP.clear()
+
+
+def start_queue():
+    if AUTORAID["on"] or GOTO["on"] or ENABLED or FARMING or GETO["on"]:
+        log("!! Queue: stop the raid bot / gem farm / gem trip / auto raid first")
+        return
+    threading.Thread(target=queue_run, daemon=True, name="queue").start()
+
+
+def start_geto_test():
+    if AUTORAID["on"] or GOTO["on"] or ENABLED or FARMING:
+        log("!! Geto: stop the raid bot / gem farm / gem trip / auto raid first")
+        return
+    threading.Thread(target=geto_test, daemon=True, name="geto").start()
 
 
 def start_auto_raid_test():
@@ -3156,19 +3646,23 @@ CARD_TEXTS_FILE = ROOT / "card_texts.json"  # the same, for the Cards window (sh
 
 def record_cards(texts):
     """Every card pick: note each card's name and description as the game shows it (no extra waiting: it uses
-    what was already read to pick). One entry per card, kept up to date in cards_seen.txt; cards that aren't on
-    the bot's list are marked NEW. The Cards window shows these real descriptions."""
+    what was already read to pick). One entry per card, kept up to date in cards_seen.txt. Only cards on the
+    bot's list (and your own added ones): unknown text isn't guessed at any more (it read unit names as "new
+    cards"). The Cards window shows these real descriptions."""
     try:
         saved = json.loads(CARD_TEXTS_FILE.read_text(encoding="utf-8")) if CARD_TEXTS_FILE.exists() else {}
     except (OSError, ValueError):
         saved = {}
+    changed = False
+    for k in [k for k in saved if k.startswith("NEW: ")]:    # (old guesses: gone)
+        saved.pop(k)
+        changed = True
     custom = []
     try:
         custom = [n for n in load_user_config().get("custom_cards", []) if isinstance(n, str)]
     except Exception:
         pass
     entries = [(name, words, desc) for name, words, desc in KNOWN_CARDS] + [(n, [n.lower()], "") for n in custom]
-    changed = False
     for text in texts:
         clean = " ".join(text.split())
         norm = logic.normalize(clean)
@@ -3177,24 +3671,20 @@ def record_cards(texts):
         name = next((n for n, words, _ in entries
                      if any(logic.phrase_score(logic.normalize(w), norm) >= (0.9 if len(w) <= 5 else 0.82)
                             for w in words)), None)
-        if name is None and len(clean.split()) < 3:
-            continue   # a card always has a name AND a description: a lone word is something else (a unit's name)
-        if name is None:  # not on the list: use the first words (the card's name) as its key
-            name = "NEW: " + " ".join(clean.split()[:3])
-            if any(k.startswith("NEW: ") and logic.normalize(k[5:]) == logic.normalize(name[5:]) for k in saved):
-                continue
+        if name is None:
+            continue   # not on the list: skipped (people add new cards themselves in the Cards window)
         old = saved.get(name)
         if old is not None and len(clean) <= len(old):
             continue           # already have it (keep the fullest read)
         saved[name] = clean
         changed = True
         if old is None:
-            log(("New card seen" if name.startswith("NEW: ") else "Card text saved") + f" to cards_seen.txt: {clean[:90]}")
+            log(f"Card text saved to cards_seen.txt: {clean[:90]}")
     if not changed:
         return
     try:
         CARD_TEXTS_FILE.write_text(json.dumps(saved, indent=1, ensure_ascii=False), encoding="utf-8")
-        lines = ["Cards the bot has seen (name, then the text the game shows). NEW = not on the bot's list yet.",
+        lines = ["Cards the bot has seen (name, then the text the game shows).",
                  f"Updated {time.strftime('%Y-%m-%d %H:%M')}", ""]
         for name in sorted(saved, key=lambda n: (not n.startswith("NEW: "), n.lower())):
             lines.append(f"{name}\n    {saved[name]}\n")
@@ -3997,6 +4487,7 @@ def main():
 
     farm = {"net": 0.0, "rounds": 0, "told": 0.0, "eye": None, "pxps": 0.0, "bad": 0, "off_px": 0.0,
             "home": None, "ci": 0, "fast": []}
+    SHARED["farm"] = farm               # (the queue reads its kill count)
 
     def farm_look(hwnd):
         """The Roblox window as a grey picture (None if it can't be captured)."""
@@ -4115,16 +4606,16 @@ def main():
         REJOIN.setdefault("joined_at", time.monotonic())
         return time.monotonic() - REJOIN["joined_at"] > every * 60
 
-    def rejoin_now(reason, hwnd=None, planned=False, raid=False, depth=0):
+    def rejoin_now(reason, hwnd=None, planned=False, raid=False, depth=0, queue=False):
         """(F4 / F7 / F6 / End stop it all while it runs: see REJOINING.)"""
         outer = REJOINING["on"]
         REJOINING["on"] = True
         try:
-            rejoin_steps(reason, hwnd, planned, raid, depth)
+            rejoin_steps(reason, hwnd, planned, raid, depth, queue)
         finally:
             REJOINING["on"] = outer
 
-    def rejoin_steps(reason, hwnd=None, planned=False, raid=False, depth=0):
+    def rejoin_steps(reason, hwnd=None, planned=False, raid=False, depth=0, queue=False):
         """Wait the time you set, close that Roblox, open your server again (3 tries), then carry on: the gem farm
         does the trip and farms; the raid bot waits for a raid (or, if you chose it, the gem farm instead)."""
         wait = 3.0 if planned else max(5.0, float(cfg.get("rejoin_wait", 120) or 120))
@@ -4169,7 +4660,11 @@ def main():
         runner.hwnd = new
         focus(new)
         rect = client_rect(new)
-        then = cfg.get("rejoin_then", "same")
+        if queue:
+            REJOIN["last_ok"] = True
+            log("Rejoined: the queue carries on")
+            return
+        then = "same" if QUEUE["on"] else cfg.get("rejoin_then", "same")
         street = cfg.get("farm_mode") == "camps3"
         if was_raid and then != "farm":
             # back into a raid by itself (like F4): Curse City on your tier, T, then the raid bot carries on
@@ -4626,7 +5121,12 @@ def main():
                     else:
                         farm_switch(not FARMING)
                 if REJOIN.get("pending") and not AUTORAID["on"]:
-                    rejoin_now(REJOIN.pop("pending"), find_roblox_window(), raid=True)   # (F4 got disconnected)
+                    job = REJOIN.pop("pending")
+                    if isinstance(job, tuple):          # (the queue: rejoin, then it carries on by itself)
+                        REJOIN["last_ok"] = False
+                        rejoin_now(job[0], find_roblox_window(), planned=job[1] == "planned", queue=True)
+                    else:
+                        rejoin_now(job, find_roblox_window(), raid=True)   # (F4 got disconnected)
                     continue
                 if FARMING:
                     if cfg.get("farm_mode", "sway") in ("camps3", "camps4"):

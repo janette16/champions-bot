@@ -503,6 +503,7 @@ class Brain:
         self.picked_at = None
         self.last_click = {}
         self.retry_at = None
+        self.left_at = None        # the queue's raid step is over: it left this results screen to Return (no Retry)
         self.results_seen = None
         self.res_open_at = None    # when it first tried to open the Results window (from the RAID COMPLETED banner)
         self.key_used_seen = False  # this raid's big chest took a key ("Key used" on its Items Obtained popup)
@@ -653,8 +654,18 @@ class Brain:
         return self.on_other(obs)
 
     # -- results / retry --
+    def leaving(self):
+        """The queue (F5) wants out after this raid: Return instead of Retry (leave_fn is set by the queue)."""
+        fn = getattr(self, "leave_fn", None)
+        try:
+            return bool(fn and fn())
+        except Exception:
+            return False
+
     def on_results(self, obs):
         now = obs.now
+        if getattr(self, "left_at", None) is not None:
+            return []          # (done: the queue clicks Return and goes on)
         if self.retry_at is not None and now - self.retry_at < 2.0:
             return []
         if self.cont_seen is not None and now - self.cont_seen < 1.0 and self.cont_spot and self._cool("continue", now, 1.2):
@@ -665,7 +676,7 @@ class Brain:
         # raid cooldown: the Retry button is grey with a timer ("Retry 0:42", a lock): wait until it's plain Retry
         for text, rect in obs.lines:
             m = re.search(r"retry\W*([0-9]{1,2})\s*[:.;]\s*([0-9]{2})", text, re.I)
-            if m:
+            if m and not self.leaving():
                 left = int(m.group(1)) * 60 + int(m.group(2))
                 if self._cool("raid-cd", now, 15.0):
                     self.note(f"Raid cooldown: Retry unlocks in {left // 60}:{left % 60:02d}, waiting")
@@ -753,7 +764,9 @@ class Brain:
         self.last_timed = timed
         took = f" ({int(self.last_run_seconds // 60)}m{int(self.last_run_seconds % 60):02d}s)" if self.last_run_seconds else ""
         how = {"win": "won", "lost": "lost (defeat)", "timeout": "lost (out of time)"}.get(result, "done")
-        self.note(f"Raid #{self.runs} {how}{took}: clicking Retry")
+        leave = self.leaving()
+        self.note(f"Raid #{self.runs} {how}{took}: " + ("queue: this raid step is done (Return, no Retry)" if leave
+                                                         else "clicking Retry"))
         total = self.raid_total if self.raid_total in (3, 4) else (
             3 if has_phrase(lines, "curse city", 0.8) else 4 if has_phrase(lines, "marines", 0.85) else None)
         raid = {3: "Curse City", 4: "Marines"}.get(total)
@@ -771,6 +784,9 @@ class Brain:
         path = self.path_mode if self.route_mode is not None else str(self.cfg.get("path", "new"))
         self.last_path = ("Default (Old)" if path == "1" else "Default (New)") if total == 3 else None
         self.reset_run()
+        if leave:
+            self.left_at = now
+            return []
         self.retry_at = now
         self.expect, self.expect_since, self.expect_for = 1, now, 90  # loading + the countdown: ignore old bars
         return [("click", spot, "Retry")]

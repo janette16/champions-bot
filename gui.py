@@ -499,6 +499,185 @@ def main():
                  "F4 starts it, F4 again stops it.", bg=BG, fg=MUTED, font=f_base, wraplength=280, justify="left").pack(
                  anchor="w", padx=16, pady=(4, 0))
 
+        # the queue (F5): Geto / raid / gem farm steps in your order, round and round
+        win = section(body, "QUEUE (F5)")
+        tk.Label(win, text="F5 runs these steps top to bottom, then starts again at step 1. It loops until you "
+                 "stop it (F5, or F4 / F6 / F7 / End).", bg=BG, fg=MUTED, font=f_base, wraplength=280,
+                 justify="left").pack(anchor="w", padx=16, pady=(0, 4))
+        cfgq = C.SHARED.get("cfg") or {}
+        steps = [dict(x) for x in C.queue_list(cfgq)]
+        qbox = tk.Listbox(win, height=6, bg=PANEL, fg=TEXT, selectbackground=ACCENT, selectforeground=BG,
+                          relief="flat", highlightthickness=1, highlightbackground=EDGE, font=f_base,
+                          activestyle="none", exportselection=False)
+        qbox.pack(fill="x", padx=16)
+        qnote = tk.Label(win, text="", bg=BG, fg=MUTED, font=f_base, wraplength=280, justify="left")
+
+        def q_refresh(sel=None):
+            qbox.delete(0, "end")
+            for n_, st in enumerate(steps):
+                qbox.insert("end", f"{n_ + 1}. {C.step_name(st)}")
+            if sel is not None and steps:
+                qbox.selection_set(max(0, min(sel, len(steps) - 1)))
+
+        def q_save(msg="saved"):
+            cfg_ = C.SHARED.get("cfg")
+            if cfg_ is not None:
+                cfg_["queue"] = [dict(x) for x in steps]
+            C.save_user_config({"queue": [dict(x) for x in steps]})
+            qnote.config(text=msg, fg=GREEN)
+
+        def q_sel():
+            cur = qbox.curselection()
+            return cur[0] if cur else None
+
+        q_rmode = tk.StringVar(value="geto")
+        q_rn = tk.StringVar(value="2")
+        q_rmin = tk.StringVar(value="10")
+        q_kills = tk.StringVar(value="800")
+
+        def q_num(var, lo, hi, what):
+            try:
+                v = int(float(var.get() or 0))
+                assert lo <= v <= hi
+                return v
+            except (ValueError, AssertionError):
+                qnote.config(text=f"{what}: {lo} to {hi}", fg=RED)
+                return None
+
+        def q_add(kind):
+            if len(steps) >= 20:
+                qnote.config(text="20 steps at most", fg=RED)
+                return
+            if kind == "geto":
+                st = {"type": "geto"}
+            elif kind == "gem":
+                k = q_num(q_kills, 4, 100000, "gem kills")
+                if k is None:
+                    return
+                st = {"type": "gem", "kills": k}
+            else:
+                mode = q_rmode.get()
+                st = {"type": "raid", "until": mode}
+                if mode == "raids":
+                    v = q_num(q_rn, 1, 999, "raids")
+                    if v is None:
+                        return
+                    st["n"] = v
+                elif mode == "minutes":
+                    v = q_num(q_rmin, 1, 1440, "minutes")
+                    if v is None:
+                        return
+                    st["n"] = v
+            at = q_sel()
+            at = len(steps) if at is None else at + 1      # (after the selected step, else at the end)
+            steps.insert(at, st)
+            q_refresh(at)
+            q_save(f"added: {C.step_name(st)}")
+
+        def q_move(d):
+            i_ = q_sel()
+            if i_ is None or not (0 <= i_ + d < len(steps)):
+                return
+            steps[i_], steps[i_ + d] = steps[i_ + d], steps[i_]
+            q_refresh(i_ + d)
+            q_save()
+
+        def q_remove():
+            i_ = q_sel()
+            if i_ is None:
+                qnote.config(text="click a step in the list first", fg=RED)
+                return
+            if len(steps) == 1:
+                qnote.config(text="the queue needs at least 1 step", fg=RED)
+                return
+            steps.pop(i_)
+            q_refresh(i_)
+            q_save()
+
+        q_refresh()
+        erow_ = tk.Frame(win, bg=BG)
+        erow_.pack(fill="x", padx=16, pady=(4, 0))
+        pill(erow_, "Up", lambda: q_move(-1)).pack(side="left")
+        pill(erow_, "Down", lambda: q_move(1)).pack(side="left", padx=6)
+        pill(erow_, "Remove", q_remove).pack(side="left")
+        tk.Label(win, text="Add a step (goes after the one you clicked):", bg=BG, fg=TEXT, font=f_base).pack(
+            anchor="w", padx=16, pady=(8, 0))
+        addrow = tk.Frame(win, bg=BG)
+        addrow.pack(fill="x", padx=16, pady=(2, 0))
+        pill(addrow, "+ Geto", lambda: q_add("geto"), ACCENT).pack(side="left")
+        pill(addrow, "+ Raid", lambda: q_add("raid"), ACCENT).pack(side="left", padx=6)
+        pill(addrow, "+ Gem", lambda: q_add("gem"), ACCENT).pack(side="left")
+        tk.Label(win, text="New raid step lasts (pick this, then + Raid; every step keeps its own):", bg=BG,
+                 fg=TEXT, font=f_base, wraplength=280, justify="left").pack(anchor="w", padx=16, pady=(6, 0))
+
+        def q_radio(value, text, var=None, unit=""):
+            row = tk.Frame(win, bg=BG)
+            row.pack(fill="x", padx=12)
+            tk.Radiobutton(row, text=text, variable=q_rmode, value=value, bg=BG, fg=TEXT, selectcolor=PANEL,
+                           activebackground=BG, activeforeground=TEXT, font=f_base).pack(side="left")
+            if var is not None:
+                tk.Entry(row, textvariable=var, width=5, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
+                         highlightbackground=EDGE, highlightthickness=1, font=f_base, justify="right").pack(
+                    side="left", padx=4)
+                tk.Label(row, text=unit, bg=BG, fg=TEXT, font=f_base).pack(side="left")
+
+        q_radio("geto", "until Geto is back")
+        q_radio("raids", "", q_rn, "raids")
+        q_radio("minutes", "", q_rmin, "minutes")
+        tk.Label(win, text="A raid step never leaves in the middle of a raid: it decides on the results screen, "
+                 "Retry (one more) or Return (step done).\n"
+                 "• Until Geto is back: after each raid, Geto back (or back within 45s)? Return and go to him; "
+                 "if not, Retry.\n"
+                 "• Raids: exactly that many raids, whether Geto is back or not.\n"
+                 "• Minutes: keeps starting raids until the time is up; the last raid is always finished (10 min "
+                 "with 8 min raids = 2 raids).", bg=BG, fg=MUTED, font=f_base, wraplength=280,
+                 justify="left").pack(anchor="w", padx=16, pady=(2, 0))
+        grow_ = tk.Frame(win, bg=BG)
+        grow_.pack(fill="x", padx=16, pady=(6, 0))
+        tk.Label(grow_, text="New gem step:", bg=BG, fg=TEXT, font=f_base).pack(side="left")
+        tk.Entry(grow_, textvariable=q_kills, width=6, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
+                 highlightbackground=EDGE, highlightthickness=1, font=f_base, justify="right").pack(side="left",
+                                                                                               padx=4)
+        tk.Label(grow_, text="kills (then the next step)", bg=BG, fg=TEXT, font=f_base).pack(side="left")
+        q_wait = tk.StringVar(value=str(int(float(cfgq.get("geto_wait", 60) or 0))))
+        q_priv = tk.BooleanVar(value=bool(cfgq.get("queue_private")))
+        wrow_ = tk.Frame(win, bg=BG)
+        wrow_.pack(fill="x", padx=16, pady=(8, 0))
+        tk.Label(wrow_, text="Geto dead: wait if he's back within", bg=BG, fg=TEXT, font=f_base).pack(side="left")
+        tk.Entry(wrow_, textvariable=q_wait, width=4, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
+                 highlightbackground=EDGE, highlightthickness=1, font=f_base, justify="right").pack(side="left",
+                                                                                               padx=4)
+        tk.Label(wrow_, text="s", bg=BG, fg=TEXT, font=f_base).pack(side="left")
+        tk.Checkbutton(win, text="After a raid, rejoin my private server before Geto / gem farm (uses Auto "
+                       "rejoin's link and way)", variable=q_priv, bg=BG, fg=TEXT, selectcolor=PANEL,
+                       activebackground=BG, activeforeground=TEXT, font=f_base, wraplength=270, justify="left",
+                       anchor="w").pack(anchor="w", padx=12, pady=(4, 0))
+        srow_ = tk.Frame(win, bg=BG)
+        srow_.pack(fill="x", padx=16, pady=(6, 0))
+
+        def q_opts():
+            w_ = q_num(q_wait, 0, 300, "Geto wait (seconds)")
+            if w_ is None:
+                return
+            if q_priv.get() and not (C.SHARED.get("cfg") or {}).get("rejoin_link"):
+                qnote.config(text="set your server link in Auto rejoin first", fg=RED)
+                return
+            changes = {"geto_wait": w_, "queue_private": bool(q_priv.get())}
+            cfg_ = C.SHARED.get("cfg")
+            if cfg_ is not None:
+                cfg_.update(changes)
+            C.save_user_config(changes)
+            qnote.config(text="saved", fg=GREEN)
+
+        accent_btn(srow_, "Apply", q_opts).pack(side="left")
+        qnote.pack(anchor="w", padx=16, pady=(4, 0))
+        tk.Label(win, text="Raids: Curse City on your Auto raid tier. Geto: kills him, opens the chest, claims the "
+                 "rewards; if he's dead and back later than your wait, it skips him and goes on (it remembers when "
+                 "he's back). Gem: the '3 Camps (Roof/Street)' farm. After a raid you land in a public server: "
+                 "tick the box to go back to your private one first. After a disconnect it rejoins and carries on "
+                 "(Auto rejoin on).",
+                 bg=BG, fg=MUTED, font=f_base, wraplength=280, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
+
         # heal wait before Next Stage
         win = section(body, "HEAL WAIT (before the boss)")
         cfgh = C.SHARED.get("cfg") or {}
@@ -587,7 +766,7 @@ def main():
                        activebackground=BG, activeforeground=TEXT, font=f_base).pack(side="left")
         tk.Entry(rrow, textvariable=reset_n, width=5, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
                  highlightbackground=EDGE, highlightthickness=1, font=f_base, justify="right").pack(side="left", padx=4)
-        tk.Label(rrow, text="kills", bg=BG, fg=TEXT, font=f_base).pack(side="left")
+        tk.Label(rrow, text="kills (0 = nonstop)", bg=BG, fg=TEXT, font=f_base).pack(side="left")
         rrow2 = tk.Frame(win, bg=BG)
         rrow2.pack(fill="x", padx=16, pady=(6, 0))
         rnote = tk.Label(rrow2, text="", bg=BG, fg=MUTED, font=f_base)
@@ -595,22 +774,25 @@ def main():
         def apply_reset():
             try:
                 n = int(float(reset_n.get() or 0))
-                assert n >= 4
+                assert n == 0 or n >= 4
             except (ValueError, AssertionError):
-                rnote.config(text="a number of kills (4 per camp)", fg=RED)
+                rnote.config(text="a number of kills (4 per camp), or 0 = nonstop", fg=RED)
                 return
             value = n if reset_on.get() else 0
+            if n == 0:
+                reset_on.set(False)
             cfg_ = C.SHARED.get("cfg")
             if cfg_ is not None:
                 cfg_["street_reset_kills"] = value
             C.save_user_config({"street_reset_kills": value})
-            C.log(f"Street reset: every {n} kills ({n // 4} camps)" if value else "Street reset: off")
+            C.log(f"Street reset: every {n} kills ({n // 4} camps)" if value else "Street reset: off (farms nonstop)")
             rnote.config(text="saved", fg=GREEN)
 
         accent_btn(rrow2, "Apply", apply_reset).pack(side="left")
         rnote.pack(side="left", padx=8)
         tk.Label(win, text="3 Camps at the street spot only. Every N kills (4 per camp) it travels Champion City > "
-                 "Curse City and walks back (same as the End key), which resets the gem cap, then farms on.",
+                 "Curse City and walks back (same as the End key), which resets the gem cap, then farms on. 0 or "
+                 "unticked: it farms nonstop with no reset trip (gems per hour drop after about 800 kills: the gem cap).",
                  bg=BG, fg=MUTED, font=f_base, wraplength=280, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
 
         # auto rejoin: Roblox disconnected / closed -> wait, open your server again, carry on

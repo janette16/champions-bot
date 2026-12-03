@@ -25,6 +25,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from ctypes import wintypes
@@ -204,6 +205,7 @@ class Stopped(BaseException):
 
 STOP = threading.Event()
 F7_PRESSED = threading.Event()
+REJOINING = {"on": False}            # a rejoin (and its way back into the raid / gem spot) is going on
 ENABLED = False
 FARMING = False                      # F6: the gem-farm sway (left, wait, right), a separate mode from the raid bot
 FARM_PRESSED = threading.Event()
@@ -328,6 +330,18 @@ def autoclicker():
 def watch_f7():
     was_down = was_down6 = was_down8 = was_downh = was_down9 = was_down4 = False
     while True:
+        if REJOINING["on"]:
+            # during a rejoin (and the trip back into the raid / to the gem spot): F4, F7, F6 or End stop it all,
+            # and nothing new starts on top of it
+            hit = [name for name, vk in (("F4", VK_F4), ("F7", VK_F7), ("F6", VK_F6), ("End", VK_F9))
+                   if user32.GetAsyncKeyState(vk) & 0x8000]
+            fresh = [n for n in hit if not {"F4": was_down4, "F7": was_down, "F6": was_down6, "End": was_down9}[n]]
+            if fresh and not STOP.is_set():
+                log(f"{fresh[0]} pressed: stopping the rejoin. The bot is off.")
+                STOP.set()
+            was_down4, was_down, was_down6, was_down9 = ("F4" in hit), ("F7" in hit), ("F6" in hit), ("End" in hit)
+            time.sleep(0.015)
+            continue
         down4 = bool(user32.GetAsyncKeyState(VK_F4) & 0x8000)
         if down4 and not was_down4:
             log("F4 pressed")
@@ -2155,6 +2169,13 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
     Curse City, your tier, Select Raid, Start; then T (auto attack) once the raid starts. True when in."""
     who = "Auto raid"
     with mss.MSS() as sct:
+        def dropped():
+            """Roblox's Disconnected box is up: stop here (auto rejoin takes over if it's on)."""
+            why = screen_disconnect(sct, rect)
+            if why:
+                log(f"!! {who}: disconnected ({why})")
+            return why
+
         # on a raid's results screen: Return (it lands in Champion City with the camera reset: no Blue Planet trip)
         lines = lines_in(sct, rect, (0.0, 0.5, 1.0, 1.0))
         ret = next((r for t, r in lines if logic.normalize(t) == "return"), None)
@@ -2189,6 +2210,8 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
         spot = find_raids_sign(sct, rect)
         taps = 0
         while spot is None and taps < 60:
+            if taps % 15 == 14 and dropped():
+                return False
             arrow_tap("left" if taps < 40 else "right", 0.05)
             taps += 1
             pause(0.35)
@@ -2232,6 +2255,8 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
             log(f"{who}: the raid menu didn't open, pressing E again")
             play_timed([[0.0, "e", 0.11]])
         if not card:
+            if dropped():
+                return False
             log(f"!! {who}: the raid menu never opened (not at the gate?)")
             return False
         click_at(*card)
@@ -2260,6 +2285,8 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
                 chosen = rows[tier][0]
                 break
             if step % 5 == 0:
+                if dropped():
+                    return False
                 log(f"{who}: tiers in view: {sorted(rows) or 'none read'}, scrolling to Tier {tier}")
             _mouse_to(lx, ly)
             pause(0.05)
@@ -2288,8 +2315,12 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
         click_at(*start)
         log(f"{who}: Curse City Tier {tier}: started, loading")
         # wait for the raid (countdown / Raid - Stage), then T for auto attack (once: it stays on after Retry)
-        t0 = time.monotonic()
+        t0, looked = time.monotonic(), time.monotonic()
         while time.monotonic() - t0 < 90:
+            if time.monotonic() - looked > 10:
+                looked = time.monotonic()
+                if dropped():
+                    return False
             lines = lines_in(sct, rect, (0.25, 0.0, 0.75, 0.35))
             if (logic.has_phrase(lines, "starting in", 0.8) or logic.has_phrase(lines, "raid stage", 0.8)
                     or logic.has_phrase(lines, "stage 1", 0.85)):
@@ -2321,9 +2352,19 @@ def auto_raid_test():
             return
         tier = int((SHARED.get("cfg") or {}).get("auto_tier", 1) or 1)
         log(f"Auto raid: going into Curse City Tier {tier} (Blue Planet > Champion City > Raids). F4 stops it.")
-        if enter_raid(hwnd, rect, "curse", tier) and not ENABLED:
+        ok = enter_raid(hwnd, rect, "curse", tier)
+        if ok and not ENABLED:
             log("Auto raid: turning the raid bot on (like F7)")
             F7_PRESSED.set()
+        elif not ok:
+            with mss.MSS() as s9:
+                why = screen_disconnect(s9, client_rect(hwnd) or rect)
+            cfg_ = SHARED.get("cfg") or {}
+            if why and cfg_.get("rejoin_on") and cfg_.get("rejoin_link"):
+                log("Auto raid: disconnected: auto rejoin takes over (it goes back into the raid)")
+                REJOIN["pending"] = why
+            elif why:
+                log("!! Auto raid: disconnected (auto rejoin is off in Tune)")
     except Stopped:
         log("Auto raid: stopped.")
     except Exception as exc:
@@ -3372,6 +3413,215 @@ def rejoin_uri(link):
     return None
 
 
+LOGIN_FILE = ROOT / "rejoin_login.dat"    # the saved Roblox login (Tune > Auto rejoin): locked to this Windows user
+
+
+class _Blob(ctypes.Structure):
+    _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+
+def _dpapi(data, lock):
+    """Windows' own lock (the one Chrome uses for saved passwords): only this Windows user on this PC can open it
+    again. A copied file is useless anywhere else."""
+    crypt32 = ctypes.windll.crypt32
+    extra = b"XinRosa rejoin login"
+    src_buf = ctypes.create_string_buffer(data, len(data))
+    ext_buf = ctypes.create_string_buffer(extra, len(extra))
+    src = _Blob(len(data), ctypes.cast(src_buf, ctypes.POINTER(ctypes.c_char)))
+    ext = _Blob(len(extra), ctypes.cast(ext_buf, ctypes.POINTER(ctypes.c_char)))
+    out = _Blob()
+    fn = crypt32.CryptProtectData if lock else crypt32.CryptUnprotectData
+    if not fn(ctypes.byref(src), None, ctypes.byref(ext), None, None, 0x1, ctypes.byref(out)):
+        raise OSError("Windows couldn't " + ("lock" if lock else "open") + " the saved login (saved on another PC "
+                      "or Windows user? Save it again)")
+    try:
+        return ctypes.string_at(out.pbData, out.cbData)
+    finally:
+        ctypes.windll.kernel32.LocalFree(ctypes.cast(out.pbData, ctypes.c_void_p))
+
+
+def _rbx(url, cookie, body=None):
+    """A Roblox web request with the saved login (POSTs get Roblox's X-CSRF-TOKEN first: one 403, then again).
+    Returns (headers, body bytes)."""
+    csrf = None
+    for _ in range(2):
+        headers = {"Cookie": f".ROBLOSECURITY={cookie}", "Referer": "https://www.roblox.com/",
+                   "Origin": "https://www.roblox.com", "User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        if csrf:
+            headers["X-CSRF-TOKEN"] = csrf
+        req = urllib.request.Request(url, data=data, headers=headers, method="GET" if body is None else "POST")
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                return r.headers, r.read()
+        except urllib.error.HTTPError as e:
+            token = e.headers.get("x-csrf-token")
+            if e.code == 403 and token and token != csrf:
+                csrf = token
+                continue
+            if e.code == 401:
+                raise OSError("Roblox says the saved login isn't valid any more (logged out?): save it again in "
+                              "Tune") from None
+            raise OSError(f"Roblox answered {e.code} ({url.split('/')[2]})") from None
+    raise OSError("Roblox kept refusing the request")
+
+
+def _clean_cookie(text):
+    text = (text or "").strip().strip('"').strip()
+    if text.lower().startswith(".roblosecurity="):
+        text = text.split("=", 1)[1].strip()
+    return text.split(";")[0].strip()
+
+
+def login_save(text):
+    """Tune > Save login: check it with Roblox (whose account is it?), then save it locked to this PC.
+    Returns the account name. Raises OSError with a plain reason."""
+    cookie = _clean_cookie(text)
+    if len(cookie) < 100:
+        raise OSError("that isn't a .ROBLOSECURITY cookie (too short)")
+    _, raw = _rbx("https://users.roblox.com/v1/users/authenticated", cookie)
+    name = (json.loads(raw) or {}).get("name") or "?"
+    blob = _dpapi(json.dumps({"cookie": cookie, "name": name}).encode(), True)
+    LOGIN_FILE.write_bytes(base64.b64encode(blob))
+    return name
+
+
+def login_load():
+    """The saved login {"cookie", "name"}, or None."""
+    try:
+        return json.loads(_dpapi(base64.b64decode(LOGIN_FILE.read_bytes()), False))
+    except FileNotFoundError:
+        return None
+
+
+def login_name():
+    """Whose login is saved ("" if none, "?" if it can't be opened on this PC)."""
+    try:
+        data = login_load()
+    except (OSError, ValueError):
+        return "?"
+    return (data or {}).get("name", "")
+
+
+def login_clear():
+    try:
+        LOGIN_FILE.unlink()
+    except FileNotFoundError:
+        pass
+
+
+def login_place(link, cookie):
+    """Your server link -> (placeId, linkCode or None). A share link (roblox.com/share?code=...) is asked from
+    Roblox with the saved login."""
+    link = (link or "").strip()
+    m = re.search(r"[?&]code=([A-Za-z0-9_-]+)", link)
+    if "share" in link and m:
+        kind = re.search(r"[?&]type=([A-Za-z]+)", link)
+        _, raw = _rbx("https://apis.roblox.com/sharelinks/v1/resolve-link", cookie,
+                      {"linkId": m.group(1), "linkType": kind.group(1) if kind else "Server"})
+        invite = (json.loads(raw) or {}).get("privateServerInviteData") or {}
+        if invite.get("placeId") and invite.get("linkCode"):
+            return int(invite["placeId"]), str(invite["linkCode"])
+        raise OSError(f"Roblox couldn't open the share link ({invite.get('status') or 'no server in it'})")
+    g = re.search(r"/games/(\d+)", link)
+    if g:
+        c = re.search(r"privateServerLinkCode=([A-Za-z0-9_-]+)", link)
+        return int(g.group(1)), (c.group(1) if c else None)
+    raise OSError("the server link in Tune isn't a Roblox server link")
+
+
+def login_launch(link):
+    """Start Roblox into your server with the saved login (what the website's Play button does): a one-time
+    login ticket from Roblox, then roblox-player:. No browser, no Roblox app sign-in needed."""
+    data = login_load()
+    if not data or not data.get("cookie"):
+        raise OSError("no saved login (Tune > Auto rejoin > Save login)")
+    cookie = data["cookie"]
+    place, code = login_place(link, cookie)
+    headers, _ = _rbx("https://auth.roblox.com/v1/authentication-ticket", cookie, {})
+    ticket = headers.get("rbx-authentication-ticket")
+    if not ticket:
+        raise OSError("Roblox didn't give a login ticket (save the login again in Tune)")
+    tracker = random.randint(10 ** 11, 10 ** 12 - 1)
+    if code:
+        launcher = (f"https://www.roblox.com/Game/PlaceLauncher.ashx?request=RequestPrivateGame&browserTrackerId="
+                    f"{tracker}&placeId={place}&linkCode={code}&isPlayTogetherGame=false&joinAttemptId={uuid.uuid4()}"
+                    f"&joinAttemptOrigin=privateServerListJoin")
+    else:
+        launcher = (f"https://www.roblox.com/Game/PlaceLauncher.ashx?request=RequestGame&browserTrackerId={tracker}"
+                    f"&placeId={place}&isPlayTogetherGame=false&joinAttemptId={uuid.uuid4()}"
+                    f"&joinAttemptOrigin=PlayButton")
+    os.startfile(f"roblox-player:1+launchmode:play+gameinfo:{ticket}+launchtime:{int(time.time() * 1000)}"
+                 f"+placelauncherurl:{urllib.parse.quote(launcher, safe='')}+browsertrackerid:{tracker}"
+                 f"+robloxLocale:en_us+gameLocale:en_us+channel:+LaunchExp:InApp")
+
+
+def ram_launch(cfg, link):
+    """Ask Roblox Account Manager (its Web Server, Developer settings: Enable Web Server + Allow LaunchAccount
+    Method) to start your account into your server, the same as its own Join. Needs the long link with
+    privateServerLinkCode= (or a plain game link for a public server)."""
+    account = (cfg.get("rejoin_ram_account") or "").strip()
+    if not account:
+        raise OSError("no Account Manager account name in Tune")
+    g = re.search(r"/games/(\d+)", link or "")
+    if not g:
+        raise OSError("Account Manager needs the long server link (roblox.com/games/...?privateServerLinkCode=...)")
+    code = re.search(r"privateServerLinkCode=([A-Za-z0-9_-]+)", link)
+    query = {"Account": account, "PlaceId": g.group(1)}
+    if code:
+        query["JobId"] = link.strip()     # (the whole link, like pasting it into Account Manager's Job ID box)
+    if cfg.get("rejoin_ram_password"):
+        query["Password"] = cfg["rejoin_ram_password"]
+    port = int(cfg.get("rejoin_ram_port", 7963) or 7963)
+    url = f"http://localhost:{port}/LaunchAccount?" + urllib.parse.urlencode(query)
+    try:
+        with urllib.request.urlopen(url, timeout=20) as r:
+            answer = r.read().decode("utf-8", "replace").strip()
+    except urllib.error.HTTPError as e:
+        answer = e.read().decode("utf-8", "replace").strip()
+        if "password" in answer.lower():
+            sent = len(cfg.get("rejoin_ram_password") or "")
+            answer += ((f" (the bot sent a {sent}-character password" if sent else
+                        " (the bot sent no password: type it in Tune and press Apply")
+                       + "; Account Manager wants 6+ characters, the same as its Webserver Password box)")
+            raise OSError(f"Account Manager said: {answer[:220] or e.code}") from None
+        # (it answers 400 even when it does start Roblox: wait and see whether the game opens)
+        log(f"Rejoin: Account Manager answered {e.code}{': ' + answer[:120] if answer else ''} (it often still "
+            f"starts Roblox: waiting for the game)")
+        return
+    except urllib.error.URLError:
+        raise OSError(f"Account Manager isn't answering on port {port} (is it open, with Enable Web Server "
+                      f"and Allow LaunchAccount Method ticked?)") from None
+    if answer:
+        log(f"Rejoin: Account Manager says: {answer[:120]}")
+
+
+REJOIN_VIA = {"browser": "through your browser", "app": "in the Roblox app", "login": "with your saved login",
+              "ram": "through Roblox Account Manager"}
+
+
+def rejoin_open(cfg):
+    """Open your server the way you chose in Tune. Raises OSError with a plain reason."""
+    link = (cfg.get("rejoin_link") or "").strip()
+    via = cfg.get("rejoin_via", "browser")
+    if via == "login":
+        login_launch(link)
+    elif via == "ram":
+        ram_launch(cfg, link)
+    elif via == "app":
+        uri = rejoin_uri(link)
+        if not uri:
+            raise OSError("the server link in Tune isn't one I can open")
+        os.startfile(uri)
+    else:
+        if not link.lower().startswith("http"):
+            link = "https://" + link
+        os.startfile(link)
+
+
 def disconnect_in(lines):
     """Roblox's own "Disconnected" / "Join Error" box (with its Error Code and Leave / Reconnect): its text, or
     None."""
@@ -3422,7 +3672,31 @@ def rejoin_webhook(cfg, title, text, colour, hwnd=None):
         log(f"(webhook: {exc})")
 
 
-def rejoin_wait_game():
+def window_place(hwnd):
+    """Where a window is: (x, y, w, h, maximized), or None."""
+    r = wintypes.RECT()
+    if not hwnd or not user32.GetWindowRect(hwnd, ctypes.byref(r)) or user32.IsIconic(hwnd):
+        return None
+    return r.left, r.top, r.right - r.left, r.bottom - r.top, bool(user32.IsZoomed(hwnd))
+
+
+def window_put(hwnd, place):
+    """Put a window back where `place` says: the same screen and size (maximized again if it was)."""
+    if not hwnd or not place:
+        return
+    x, y, w, h, zoomed = place
+    user32.ShowWindow(hwnd, SW_RESTORE)
+    time.sleep(0.2)
+    if zoomed:
+        user32.MoveWindow(hwnd, x + 60, y + 60, max(400, w - 120), max(300, h - 120), True)   # (onto that screen)
+        time.sleep(0.2)
+        user32.ShowWindow(hwnd, 3)   # SW_MAXIMIZE
+    else:
+        user32.MoveWindow(hwnd, x, y, w, h, True)
+    time.sleep(0.5)
+
+
+def rejoin_wait_game(place=None):
     """After opening the server: the Roblox window, then the game loaded (its Travel button on the left).
     Returns the window, or None (not in after 4 minutes, or Roblox said it can't join)."""
     t0 = time.monotonic()
@@ -3435,12 +3709,17 @@ def rejoin_wait_game():
     if not hwnd:
         log("!! Rejoin: Roblox didn't open")
         return None
+    pause(2.0)
+    window_put(find_roblox_window() or hwnd, place)
     with mss.MSS() as sct:
         while time.monotonic() - t0 < 240:
             pause(3.0)
             hwnd = find_roblox_window()
             if not hwnd:
                 continue
+            if user32.IsIconic(hwnd):
+                user32.ShowWindow(hwnd, SW_RESTORE)    # (Account Manager starts it minimized)
+                pause(1.0)
             rect = client_rect(hwnd)
             if rect is None:
                 continue
@@ -3449,6 +3728,8 @@ def rejoin_wait_game():
                 log(f"!! Rejoin: Roblox says: {bad}")
                 return None
             if goto_find(sct, rect, ["travel"], (0, 0.1, 0.2, 0.8)):
+                if place and window_place(hwnd) != place:
+                    window_put(hwnd, place)    # (Roblox sometimes sizes itself again while loading)
                 pause(3.0)                  # (a moment more: the character can move)
                 return hwnd
     log("!! Rejoin: the game didn't finish loading")
@@ -3834,12 +4115,21 @@ def main():
         REJOIN.setdefault("joined_at", time.monotonic())
         return time.monotonic() - REJOIN["joined_at"] > every * 60
 
-    def rejoin_now(reason, hwnd=None, planned=False):
+    def rejoin_now(reason, hwnd=None, planned=False, raid=False, depth=0):
+        """(F4 / F7 / F6 / End stop it all while it runs: see REJOINING.)"""
+        outer = REJOINING["on"]
+        REJOINING["on"] = True
+        try:
+            rejoin_steps(reason, hwnd, planned, raid, depth)
+        finally:
+            REJOINING["on"] = outer
+
+    def rejoin_steps(reason, hwnd=None, planned=False, raid=False, depth=0):
         """Wait the time you set, close that Roblox, open your server again (3 tries), then carry on: the gem farm
         does the trip and farms; the raid bot waits for a raid (or, if you chose it, the gem farm instead)."""
         wait = 3.0 if planned else max(5.0, float(cfg.get("rejoin_wait", 120) or 120))
         uri = rejoin_uri(cfg.get("rejoin_link", ""))
-        was_raid = ENABLED
+        was_raid = ENABLED or raid      # (raid: disconnected during F4's way into a raid)
         if planned:
             log(f"Planned reconnect ({reason}): rejoining your server now")
         else:
@@ -3850,19 +4140,22 @@ def main():
             (switch if was_raid else farm_switch)(False)
             return
         new = None
+        place = window_place(hwnd or find_roblox_window()) or REJOIN.get("place")
+        if place:
+            REJOIN["place"] = place          # (where your Roblox window was: the new one goes there too)
         for attempt in range(1, 4):
             pause(wait if attempt == 1 else 30.0)
             old = find_roblox_window()
             if old:
                 kill_roblox(old)
                 pause(4.0)
-            log(f"Rejoin: opening your server ({attempt}/3)")
+            log(f"Rejoin: opening your server {REJOIN_VIA.get(cfg.get('rejoin_via', 'browser'), '')} ({attempt}/3)")
             try:
-                os.startfile(uri)
-            except OSError as exc:
+                rejoin_open(cfg)
+            except (OSError, ValueError) as exc:
                 log(f"!! Rejoin: couldn't open Roblox: {exc}")
                 continue
-            new = rejoin_wait_game()
+            new = rejoin_wait_game(place)
             if new:
                 break
         REJOIN.update(missing_since=None, last_check=time.monotonic(), joined_at=time.monotonic())
@@ -3879,9 +4172,30 @@ def main():
         then = cfg.get("rejoin_then", "same")
         street = cfg.get("farm_mode") == "camps3"
         if was_raid and then != "farm":
-            log("Rejoined: the raid bot is on and waits for a raid (start one; starting raids by itself is not "
-                "in yet)")
-            rejoin_webhook(cfg, "Rejoined", "Back in. The raid bot waits for a raid.", 0x7EE081, new)
+            # back into a raid by itself (like F4): Curse City on your tier, T, then the raid bot carries on
+            tier = int(cfg.get("auto_tier", 1) or 1)
+            rejoin_webhook(cfg, "Rejoined", f"Back in. Going into Curse City Tier {tier}.", 0x7EE081, new)
+            log(f"Rejoined: going into Curse City Tier {tier} (like F4)")
+            ok = enter_raid(new, rect, "curse", tier) if rect else False
+            brain.reset_run()
+            brain.run_started = None
+            brain.known_at = None
+            if ok and not ENABLED:
+                switch(True)
+            if not ok:
+                now_rect = client_rect(find_roblox_window() or new) or rect
+                why = None
+                if now_rect:
+                    with mss.MSS() as s8:
+                        why = screen_disconnect(s8, now_rect)
+                if why and depth < 2:
+                    log("!! Rejoin: disconnected again on the way into the raid: rejoining again")
+                    rejoin_now(why, new, raid=True, depth=depth + 1)
+                    return
+                log("!! Rejoin: couldn't get into a raid: the raid bot is off")
+                rejoin_webhook(cfg, "Could not enter a raid", "Rejoined, but getting into the raid failed. "
+                               "The bot is off.", 0xFF6B6B, find_roblox_window())
+                switch(False)
             return
         if not street:
             log("Rejoined: the gem farm needs '3 Camps (Roof/Street)' at the street spot to go back by itself: "
@@ -4311,6 +4625,9 @@ def main():
                         switch(False)  # (F6 while the raid bot runs only stops the raid bot)
                     else:
                         farm_switch(not FARMING)
+                if REJOIN.get("pending") and not AUTORAID["on"]:
+                    rejoin_now(REJOIN.pop("pending"), find_roblox_window(), raid=True)   # (F4 got disconnected)
+                    continue
                 if FARMING:
                     if cfg.get("farm_mode", "sway") in ("camps3", "camps4"):
                         camps_cycle()

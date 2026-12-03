@@ -621,6 +621,9 @@ def main():
         rj_link = tk.StringVar(value=str(cfgj.get("rejoin_link", "")))
         rj_then = tk.StringVar(value=str(cfgj.get("rejoin_then", "same")))
         rj_every = tk.StringVar(value=str(int(float(cfgj.get("rejoin_every_min", 0) or 0))))
+        rj_via = tk.StringVar(value=str(cfgj.get("rejoin_via", "browser")))
+        rj_ram = tk.StringVar(value=str(cfgj.get("rejoin_ram_account", "")))
+        rj_ramp = tk.StringVar(value=str(cfgj.get("rejoin_ram_password", "")))
         jrow = tk.Frame(win, bg=BG)
         jrow.pack(fill="x", padx=12)
         tk.Checkbutton(jrow, text="Rejoin after", variable=rj_on, bg=BG, fg=TEXT, selectcolor=PANEL,
@@ -633,6 +636,89 @@ def main():
         tk.Label(lrow, text="Server link:", bg=BG, fg=TEXT, font=f_base).pack(side="left")
         tk.Entry(lrow, textvariable=rj_link, width=26, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
                  highlightbackground=EDGE, highlightthickness=1, font=f_base, show="•").pack(side="left", padx=6)
+        tk.Label(win, text="Rejoin through:", bg=BG, fg=TEXT, font=f_base).pack(anchor="w", padx=16, pady=(6, 0))
+        for value, text in (("browser", "Your browser (be signed in on roblox.com; the first time, tick "
+                                        "'Always allow' when it asks to open Roblox)"),
+                            ("app", "The Roblox app (only if the app itself is signed in)"),
+                            ("ram", "Roblox Account Manager (its Web Server + Allow LaunchAccount Method on; "
+                                    "needs the long privateServerLinkCode link)"),
+                            ("login", "Saved login (advanced: for Roblox Account Manager users)")):
+            tk.Radiobutton(win, text=text, variable=rj_via, value=value, bg=BG, fg=TEXT, selectcolor=PANEL,
+                           activebackground=BG, activeforeground=TEXT, font=f_base, anchor="w", wraplength=270,
+                           justify="left").pack(anchor="w", padx=12)
+        mrow = tk.Frame(win, bg=BG)
+        mrow.pack(fill="x", padx=16, pady=(4, 0))
+        tk.Label(mrow, text="Account Manager account:", bg=BG, fg=TEXT, font=f_base).pack(side="left")
+        tk.Entry(mrow, textvariable=rj_ram, width=14, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
+                 highlightbackground=EDGE, highlightthickness=1, font=f_base).pack(side="left", padx=6)
+        prow = tk.Frame(win, bg=BG)
+        prow.pack(fill="x", padx=16, pady=(4, 0))
+        tk.Label(prow, text="Account Manager Webserver Password:", bg=BG, fg=TEXT, font=f_base).pack(side="left")
+        tk.Entry(prow, textvariable=rj_ramp, width=10, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
+                 highlightbackground=EDGE, highlightthickness=1, font=f_base, show="•").pack(side="left", padx=6)
+        srow = tk.Frame(win, bg=BG)
+        srow.pack(fill="x", padx=16, pady=(4, 0))
+        login_lbl = tk.Label(srow, text="", bg=BG, fg=MUTED, font=f_base)
+
+        def show_login():
+            name = C.login_name()
+            login_lbl.config(text=f"Saved login: {name}" if name and name != "?" else
+                             "Saved login: can't be opened on this PC" if name == "?" else "Saved login: none",
+                             fg=GREEN if name and name != "?" else MUTED)
+
+        def save_login():
+            dlg = popup("Save login", 330)
+            tk.Label(dlg, text="SAVED LOGIN", bg=BG, fg=ACCENT, font=f_bold).pack(anchor="w", padx=14, pady=(12, 4))
+            tk.Label(dlg, text="Paste your .ROBLOSECURITY cookie. It IS your account: never send it to anyone, "
+                     "not even XinRosa. The bot locks it to this PC and this Windows user (a copied file is useless "
+                     "anywhere else), keeps it out of config.json, and only sends it to roblox.com.\n\n"
+                     "Roblox Account Manager: right-click your account > Copy Cookie (or similar).",
+                     bg=BG, fg=MUTED, font=f_base, wraplength=320, justify="left").pack(anchor="w", padx=14)
+            val = tk.StringVar()
+            tk.Entry(dlg, textvariable=val, width=36, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
+                     highlightbackground=EDGE, highlightthickness=1, font=f_base, show="•").pack(
+                anchor="w", padx=14, pady=(10, 0))
+            brow = tk.Frame(dlg, bg=BG)
+            brow.pack(fill="x", padx=14, pady=(10, 0))
+            note = tk.Label(dlg, text="", bg=BG, fg=MUTED, font=f_base, wraplength=320, justify="left")
+
+            def go():
+                text = val.get()
+                val.set("")
+                note.config(text="checking with Roblox...", fg=MUTED)
+
+                def work():
+                    try:
+                        name = C.login_save(text)
+                        msg, ok = f"saved: {name}", True
+                    except Exception as exc:
+                        msg, ok = f"not saved: {exc}", False
+
+                    def done():
+                        if not dlg.winfo_exists():
+                            return
+                        note.config(text=msg, fg=GREEN if ok else RED)
+                        show_login()
+                        if ok:
+                            C.log(f"Auto rejoin: saved login for {msg[7:]} (locked to this PC)")
+                    root.after(0, done)
+                threading.Thread(target=work, daemon=True).start()
+
+            accent_btn(brow, "Save", go).pack(side="left")
+            pill(brow, "Close", dlg.destroy).pack(side="left", padx=8)
+            note.pack(anchor="w", padx=14, pady=(8, 0))
+
+        def remove_login():
+            C.login_clear()
+            show_login()
+            C.log("Auto rejoin: saved login removed")
+
+        login_lbl.pack(side="left")
+        srow2 = tk.Frame(win, bg=BG)
+        srow2.pack(fill="x", padx=16, pady=(4, 0))
+        pill(srow2, "Save login", save_login, ACCENT).pack(side="left")
+        pill(srow2, "Remove", remove_login).pack(side="left", padx=8)
+        show_login()
         erow = tk.Frame(win, bg=BG)
         erow.pack(fill="x", padx=16, pady=(6, 0))
         tk.Label(erow, text="Also reconnect every", bg=BG, fg=TEXT, font=f_base).pack(side="left")
@@ -640,7 +726,8 @@ def main():
                  highlightbackground=EDGE, highlightthickness=1, font=f_base, justify="right").pack(side="left", padx=4)
         tk.Label(erow, text="min (0 = off)", bg=BG, fg=TEXT, font=f_base).pack(side="left")
         tk.Label(win, text="After rejoining:", bg=BG, fg=TEXT, font=f_base).pack(anchor="w", padx=16, pady=(6, 0))
-        for value, text in (("same", "Carry on (gem farm: back to the spot and farm; raid bot: waits for a raid)"),
+        for value, text in (("same", "Carry on (gem farm: back to the spot and farm; raid bot: back into "
+                                     "Curse City on your Auto raid tier)"),
                             ("farm", "Gem farm at the street spot (also if the raid bot was on)")):
             tk.Radiobutton(win, text=text, variable=rj_then, value=value, bg=BG, fg=TEXT, selectcolor=PANEL,
                            activebackground=BG, activeforeground=TEXT, font=f_base, anchor="w", wraplength=270,
@@ -666,13 +753,25 @@ def main():
             if rj_on.get() and not C.rejoin_uri(link):
                 jnote.config(text="paste your private server link", fg=RED)
                 return
+            if rj_on.get() and rj_via.get() == "login" and not C.login_name():
+                jnote.config(text="save your login first (Save login)", fg=RED)
+                return
+            if rj_on.get() and rj_via.get() == "ram":
+                if not rj_ram.get().strip():
+                    jnote.config(text="type your account name (as in Account Manager)", fg=RED)
+                    return
+                if "/games/" not in link:
+                    jnote.config(text="Account Manager needs the long link (privateServerLinkCode=)", fg=RED)
+                    return
             changes = {"rejoin_on": bool(rj_on.get()), "rejoin_wait": wsec, "rejoin_link": link,
-                       "rejoin_then": rj_then.get(), "rejoin_every_min": every}
+                       "rejoin_then": rj_then.get(), "rejoin_every_min": every, "rejoin_via": rj_via.get(),
+                       "rejoin_ram_account": rj_ram.get().strip(), "rejoin_ram_password": rj_ramp.get().strip()}
             cfg_ = C.SHARED.get("cfg")
             if cfg_ is not None:
                 cfg_.update(changes)
             C.save_user_config(changes)
-            C.log(f"Auto rejoin: on, {wsec}s after a disconnect" if rj_on.get() else "Auto rejoin: off")
+            C.log(f"Auto rejoin: on, {wsec}s after a disconnect, {C.REJOIN_VIA.get(rj_via.get(), '')}"
+                  if rj_on.get() else "Auto rejoin: off")
             jnote.config(text="saved", fg=GREEN)
 
         accent_btn(arow, "Apply", apply_rejoin).pack(side="left")

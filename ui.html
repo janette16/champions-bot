@@ -1,0 +1,1966 @@
+<!doctype html>
+<html lang="en" data-theme="space">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XinRosa Macro</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 256 256%22%3E%3Cdefs%3E%3ClinearGradient id=%22bg%22 x1=%220%22 y1=%220%22 x2=%221%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%2315173a%22/%3E%3Cstop offset=%221%22 stop-color=%22%2307081a%22/%3E%3C/linearGradient%3E%3ClinearGradient id=%22x1%22 x1=%220%22 y1=%220%22 x2=%221%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23fbcfe8%22/%3E%3Cstop offset=%221%22 stop-color=%22%23f472b6%22/%3E%3C/linearGradient%3E%3ClinearGradient id=%22x2%22 x1=%221%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23f472b6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23a855f7%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%22256%22 height=%22256%22 rx=%2256%22 fill=%22url(%23bg)%22/%3E%3Crect x=%223%22 y=%223%22 width=%22250%22 height=%22250%22 rx=%2253%22 fill=%22none%22 stroke=%22%232c3066%22 stroke-width=%223%22/%3E%3Cpath d=%22M62 58 L194 198%22 stroke=%22url(%23x1)%22 stroke-width=%2230%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M194 58 L62 198%22 stroke=%22url(%23x2)%22 stroke-width=%2230%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M128 96 L135 121 L160 128 L135 135 L128 160 L121 135 L96 128 L121 121 Z%22 fill=%22%2307081a%22/%3E%3Cpath d=%22M128 104 L133 123 L152 128 L133 133 L128 152 L123 133 L104 128 L123 123 Z%22 fill=%22%23fff%22/%3E%3Ccircle cx=%22206%22 cy=%22128%22 r=%226%22 fill=%22%23fbcfe8%22/%3E%3Ccircle cx=%2250%22 cy=%22128%22 r=%224%22 fill=%22%239aa0d0%22/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#07081a; --side:rgba(9,10,28,.86); --card:rgba(23,26,58,.72); --deep:#0e1029; --input:#11132e; --log:rgba(10,11,30,.86);
+  --edge:#2c3066; --edge2:#1e2150; --text:#eceaf7; --soft:#c3c7ea; --muted:#9aa0d0; --dim:#6b70a8;
+  --acc:#f472b6; --acc-rgb:244,114,182; --acc-ink:#1a0b16; --acc-text:#fbcfe8; --acc-mid:#f9a8d4;
+  --planet-a:#2a1f4f; --planet-b:#120f2e;
+  --good:#34d399; --good-text:#a7f3d0; --good-mid:#6ee7b7; --warn:#fcd34d; --bad:#fca5a5; --info:#a5b4fc;
+  --head:"Space Grotesk","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+  --body:Inter,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  --mono:"JetBrains Mono","Cascadia Mono",Consolas,monospace;
+}
+[data-theme="sakura"]{--bg:#170a14;--side:rgba(31,13,27,.9);--card:rgba(58,22,46,.7);--deep:#210e1c;--input:#2a1224;--log:rgba(26,10,22,.88);--edge:#5a2a4b;--edge2:#40203a;--text:#fdeaf4;--soft:#f3cfe2;--muted:#cf9dba;--dim:#9a6f88;--acc:#f9a8d4;--acc-rgb:249,168,212;--acc-ink:#2a0a1d;--acc-text:#fde4f1;--acc-mid:#fbcfe8;--planet-a:#5a2146;--planet-b:#2a0f22}
+[data-theme="ocean"]{--bg:#03121e;--side:rgba(5,26,42,.9);--card:rgba(10,45,66,.7);--deep:#061c2c;--input:#082438;--log:rgba(4,20,32,.88);--edge:#164a66;--edge2:#103a52;--text:#e3f4fd;--soft:#bfe2f3;--muted:#84b6cf;--dim:#5a8aa3;--acc:#38bdf8;--acc-rgb:56,189,248;--acc-ink:#03202f;--acc-text:#d3efff;--acc-mid:#7dd3fc;--planet-a:#0e4a6a;--planet-b:#062436}
+[data-theme="gold"]{--bg:#0c0a05;--side:rgba(20,16,10,.92);--card:rgba(44,34,14,.72);--deep:#15110a;--input:#1c160c;--log:rgba(14,11,6,.9);--edge:#4a3a16;--edge2:#352a12;--text:#fbf3df;--soft:#ecdcb4;--muted:#bfa878;--dim:#8d7a52;--acc:#fbbf24;--acc-rgb:251,191,36;--acc-ink:#221703;--acc-text:#fdecc0;--acc-mid:#fcd34d;--planet-a:#5a4310;--planet-b:#2a1f08}
+[data-theme="blood"]{--bg:#120607;--side:rgba(26,9,11,.92);--card:rgba(56,18,22,.72);--deep:#1c0a0c;--input:#240d10;--log:rgba(20,7,8,.9);--edge:#5c2228;--edge2:#421a1e;--text:#fdecec;--soft:#f0c9cb;--muted:#c8999c;--dim:#946a6d;--acc:#f87171;--acc-rgb:248,113,113;--acc-ink:#2a0808;--acc-text:#fee2e2;--acc-mid:#fca5a5;--planet-a:#5c1a20;--planet-b:#2a0c0f}
+[data-theme="mint"]{--bg:#04120f;--side:rgba(6,24,20,.92);--card:rgba(12,48,40,.7);--deep:#071b17;--input:#09231e;--log:rgba(5,19,16,.9);--edge:#17503f;--edge2:#113c30;--text:#e6fbf4;--soft:#c2ecdf;--muted:#86bfad;--dim:#5b9382;--acc:#34d399;--acc-rgb:52,211,153;--acc-ink:#042016;--acc-text:#d1fae5;--acc-mid:#6ee7b7;--planet-a:#0f5a44;--planet-b:#072a20}
+
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--body);overflow:hidden;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--acc-mid)} a:hover{color:var(--acc-text)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:6px}
+::selection{background:rgba(var(--acc-rgb),.35)}
+.mono{font-family:var(--mono);font-weight:500}
+[hidden]{display:none!important}
+
+#app{position:relative;display:flex;height:100vh;min-width:0;overflow:hidden}
+#planet{position:absolute;right:-220px;top:-300px;width:620px;height:620px;border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle at 30% 70%,var(--planet-a) 0%,var(--planet-b) 45%,transparent 70%);
+  box-shadow:inset 18px -18px 40px rgba(var(--acc-rgb),.18)}
+#fx{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+
+/* side menu */
+#side{position:relative;width:232px;flex:0 0 232px;display:flex;flex-direction:column;gap:2px;padding:22px 14px 16px;
+  background:var(--side);border-right:1px solid var(--edge2);overflow-y:auto}
+.brand{display:flex;align-items:center;gap:10px;padding:0 8px 18px}
+.brand b{display:block;font:700 18px var(--head)}
+.brand small{display:block;font-size:10px;letter-spacing:.14em;color:var(--muted);white-space:nowrap}
+.nav{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border:1px solid transparent;border-radius:10px;
+  background:none;color:var(--soft);font-size:14px;text-align:left;transition:background .15s,color .15s}
+.nav svg{flex:0 0 16px;opacity:.75;display:none}
+.nav:hover{background:rgba(var(--acc-rgb),.06);color:var(--text)}
+.nav.on{background:rgba(var(--acc-rgb),.12);border-color:rgba(var(--acc-rgb),.35);color:var(--acc-text);font-weight:600}
+.nav.on svg{opacity:1}
+#navs{display:flex;flex-direction:column;gap:4px}
+#side .grow{flex:1}
+.prof{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:10px;background:var(--input);border:1px solid var(--edge)}
+.prof label{font-size:11px;color:var(--muted);letter-spacing:.06em}
+.prof select{background:none;border:0;outline:0;font:500 13px var(--body);color:var(--text);padding:0;margin-left:-4px}
+.prof select option{background:var(--deep)}
+.prof .pbar{gap:10px} .prof .link{font-size:11.5px}
+.ver{padding:10px 12px 0;font-size:11px;color:var(--dim)}
+
+/* main */
+main{position:relative;flex:1;min-width:0;display:flex;flex-direction:column}
+#top{display:flex;align-items:center;gap:12px;padding:20px 26px 0}
+.search{position:relative;flex:1 1 300px;max-width:420px}
+.search label{display:flex;align-items:center;gap:10px;height:42px;padding:0 14px;border-radius:12px;background:var(--input);border:1px solid var(--edge)}
+.search input{flex:1;min-width:0;background:none;border:0;outline:0}
+.search input::placeholder{color:var(--muted)}
+.kbd{font:500 11px var(--mono);color:var(--muted);border:1px solid var(--edge);border-radius:6px;padding:2px 6px;white-space:nowrap}
+#hits{position:absolute;z-index:20;left:0;right:0;top:48px;padding:6px;border-radius:12px;background:var(--deep);border:1px solid var(--edge);box-shadow:0 18px 40px rgba(0,0,0,.45)}
+#hits button{display:flex;justify-content:space-between;gap:12px;width:100%;padding:9px 10px;border:0;border-radius:8px;background:none;text-align:left}
+#hits button:hover,#hits button.sel{background:rgba(var(--acc-rgb),.12)}
+#hits small{color:var(--muted)}
+.spacer{flex:1}
+.pill{display:flex;align-items:center;gap:8px;height:42px;padding:0 16px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap;
+  background:rgba(154,160,208,.08);border:1px solid var(--edge);color:var(--soft)}
+.pill i{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.pill.run,.pill.queue{background:rgba(52,211,153,.1);border-color:rgba(52,211,153,.4);color:var(--good-text)}
+.pill.run i,.pill.queue i{background:var(--good);box-shadow:0 0 8px var(--good)}
+.pill.rejoin,.pill.paused{background:rgba(252,211,77,.1);border-color:rgba(252,211,77,.4);color:#fde68a}
+.pill.rejoin i,.pill.paused i{background:var(--warn);box-shadow:0 0 8px var(--warn)}
+.pill.ready i{background:var(--acc)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:42px;padding:0 18px;border-radius:12px;border:1px solid var(--edge);
+  background:var(--input);font-weight:600;white-space:nowrap;transition:transform .08s,background .15s,border-color .15s,filter .15s}
+.btn:hover{border-color:rgba(var(--acc-rgb),.5)}
+.btn:active{transform:translateY(1px)}
+.btn.acc{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
+.btn.acc:hover{filter:brightness(1.08)}
+.btn.small{height:34px;padding:0 12px;border-radius:9px;font-weight:500;font-size:13px}
+.btn[disabled]{opacity:.45;cursor:default;transform:none}
+.btn .kbd{border-color:transparent;padding:0;color:inherit;opacity:.75;font-size:12px}
+
+#pages{flex:1;min-height:0;overflow-y:auto;padding:16px 26px 20px;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+.page{display:flex;flex-direction:column;gap:14px;max-width:1180px}
+.page>h1{margin:2px 0 0;font:700 24px var(--head)}
+.page>.lead{margin:-8px 0 2px;color:var(--muted);max-width:70ch}
+.card{padding:18px;border-radius:16px;background:var(--card);border:1px solid var(--edge)}
+.card h2{margin:0 0 12px;font:600 15px var(--head)}
+.card h2 small{font:400 12px var(--body);color:var(--muted);margin-left:6px}
+.card p.help{margin:10px 0 0;font-size:12.5px;color:var(--muted);max-width:76ch}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+
+/* dashboard */
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.tile{padding:16px 18px;border-radius:16px;background:var(--card);border:1px solid var(--edge);min-width:0}
+.tile .cap{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted);letter-spacing:.08em}
+.tile .big{font:600 30px/1.15 var(--head);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .sub{font-size:12px;color:var(--muted);margin-top:2px;min-height:17px}
+.tile .sub b{color:var(--good-mid);font-weight:500}
+.dots{display:flex;gap:5px}
+.dots span{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font:600 10px var(--body);background:var(--deep);border:1px solid var(--edge);color:var(--muted)}
+.dots span.done{background:rgba(var(--acc-rgb),.25);border-color:rgba(var(--acc-rgb),.5);color:var(--acc-text)}
+.dots span.now{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
+.strip{display:flex;flex-wrap:wrap;gap:8px 22px;align-items:baseline;padding:12px 18px;border-radius:14px;background:var(--deep);border:1px solid var(--edge2);font-size:12.5px;color:var(--muted)}
+.strip b{color:var(--text);font-weight:600;margin-left:5px}
+.strip em{font-style:normal;color:var(--dim);margin-left:5px}
+.link{background:none;border:0;padding:0;color:var(--acc-mid);font-size:12.5px;text-decoration:underline;text-underline-offset:2px}
+.link:hover{color:var(--acc-text)} .link.armed{color:var(--bad)}
+#p-dash{min-height:100%;max-width:1500px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:14px;align-items:stretch;flex:1}
+.cols .fill{flex:1}
+.cols>div{display:flex;flex-direction:column;gap:14px;min-width:0}
+.starts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.go{display:flex;justify-content:space-between;align-items:center;gap:8px;height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--edge);
+  background:var(--input);font-weight:500;transition:background .15s,border-color .15s,transform .08s;min-width:0}
+.go span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.go:hover{border-color:rgba(var(--acc-rgb),.5)} .go:active{transform:translateY(1px)}
+.go .mono{font-size:12px;color:var(--muted);white-space:nowrap}
+.go.first{grid-column:1/-1;background:rgba(var(--acc-rgb),.12);border-color:rgba(var(--acc-rgb),.4);color:var(--acc-text);font-weight:600}
+.go.first .mono{color:var(--acc-mid)}
+.go.live{background:rgba(52,211,153,.12);border-color:rgba(52,211,153,.45);color:var(--good-text)}
+.go[disabled]{opacity:.45;cursor:default}
+.qrow{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;background:var(--deep);border:1px solid transparent;font-size:14px;min-width:0}
+.qrow .n{font:500 12px var(--mono);color:var(--muted)}
+.qrow .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qrow .s{font-size:12px;color:var(--muted);white-space:nowrap}
+.qrow.now{background:rgba(var(--acc-rgb),.1);border-color:rgba(var(--acc-rgb),.35)}
+.qrow.now .t{font-weight:600} .qrow.now .n,.qrow.now .s{color:var(--acc-mid)}
+.qrow.done{color:var(--muted)} .qrow.done .t{text-decoration:line-through}
+.stack{display:flex;flex-direction:column;gap:8px}
+.head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+.head h2{margin:0;white-space:nowrap} .head .spacer{flex:1}
+#health{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#logcard{background:var(--log);display:flex;flex-direction:column;min-height:420px;contain:size}
+#log{flex:1;overflow-y:auto;font:500 12.5px/1.75 var(--mono);color:var(--soft);scrollbar-width:thin;scrollbar-color:var(--edge) transparent;overflow-wrap:anywhere}
+#log div{white-space:pre-wrap}
+#log time{color:var(--dim);margin-right:8px}
+#log .l-err{color:var(--bad)} #log .l-good{color:var(--good-mid)} #log .l-card{color:var(--warn)}
+#tip{display:flex;align-items:center;gap:10px;min-height:40px;padding:8px 26px;border-top:1px solid var(--edge2);background:var(--side);font-size:12.5px;color:var(--muted)}
+#tip i{flex:0 0 6px;height:6px;border-radius:50%;background:var(--acc)}
+
+/* settings rows */
+.row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;padding:6px 0;min-height:44px}
+.row>label:first-child,.row>.lab{flex:1 1 150px;color:var(--soft)}
+.row.hl{animation:hl 1.6s ease-out}
+@keyframes hl{0%,40%{background:rgba(var(--acc-rgb),.18);box-shadow:0 0 0 8px rgba(var(--acc-rgb),.18);border-radius:8px}100%{background:transparent;box-shadow:0 0 0 8px transparent}}
+.in{height:36px;padding:0 10px;border-radius:9px;background:var(--bg);border:1px solid var(--edge);outline:0;transition:border-color .15s}
+.in:focus{border-color:var(--acc)}
+.in.num{width:86px;text-align:right}
+.in.secret:not(:placeholder-shown){-webkit-text-security:disc}
+.in.wide{flex:1 1 280px;min-width:0}
+.unit{color:var(--muted)}
+.note{font-size:12.5px;color:var(--muted);min-height:18px;transition:opacity .4s}
+.note.ok{color:var(--good-mid)} .note.bad{color:var(--bad)}
+.opt{display:flex;align-items:flex-start;gap:10px;padding:8px 10px;border-radius:10px;border:1px solid transparent;color:var(--soft);cursor:pointer}
+.opt:hover{background:rgba(var(--acc-rgb),.05)}
+.opt>input[type=radio]{appearance:none;-webkit-appearance:none;margin:2px 0 0;width:18px;height:18px;flex:0 0 18px;border-radius:50%;
+  border:1.5px solid var(--dim);background:var(--bg);cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.opt>input[type=radio]:checked{border-color:var(--acc);box-shadow:inset 0 0 0 4px var(--bg);background:var(--acc)}
+.opt>span{flex:1;min-width:0}
+.opt:has(input:checked){border-color:rgba(var(--acc-rgb),.35);background:rgba(var(--acc-rgb),.08);color:var(--text)}
+.opt small{display:block;color:var(--muted);font-size:12.5px}
+.sw{position:relative;width:44px;height:24px;flex:0 0 44px}
+.sw input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.sw span{position:absolute;inset:0;border-radius:999px;background:var(--deep);border:1px solid var(--edge);transition:background .15s,border-color .15s;pointer-events:none}
+.sw span::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:var(--muted);transition:transform .15s,background .15s}
+.sw input:checked+span{background:rgba(var(--acc-rgb),.3);border-color:var(--acc)}
+.sw input:checked+span::after{transform:translateX(20px);background:var(--acc)}
+.sw input:focus-visible+span{outline:2px solid var(--acc);outline-offset:2px}
+.keys{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px 14px;align-items:center}
+.keys .k{font:500 12px var(--mono);padding:5px 10px;border-radius:8px;background:var(--deep);border:1px solid var(--edge);text-align:center;min-width:64px}
+.chip{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:999px;background:var(--deep);border:1px solid var(--edge);color:var(--soft);font-size:13px}
+.chip:hover{border-color:rgba(var(--acc-rgb),.5);color:var(--text)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.list{display:flex;flex-direction:column;gap:6px}
+.item{display:flex;align-items:center;gap:10px;padding:8px 10px 8px 12px;border-radius:10px;background:var(--deep);border:1px solid transparent;min-width:0}
+.item .n{font:500 12px var(--mono);color:var(--muted);width:22px}
+.item .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .grip{cursor:grab;color:var(--dim);padding:0 2px;user-select:none}
+.item.drag{opacity:.4} .item.over{border-color:var(--acc)}
+.item.now{background:rgba(var(--acc-rgb),.1);border-color:rgba(var(--acc-rgb),.35)}
+.ib{width:30px;height:30px;display:grid;place-items:center;border-radius:8px;border:1px solid var(--edge);background:var(--input);color:var(--soft);padding:0}
+.ib:hover{border-color:rgba(var(--acc-rgb),.5);color:var(--text)} .ib[disabled]{opacity:.35;cursor:default}
+.adds{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;align-items:center}
+.themes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.th{position:relative;display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:12px;border:1px solid var(--edge);background:var(--deep);text-align:left}
+.th.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.th .sw3{display:flex;gap:6px} .th .sw3 i{width:22px;height:22px;border-radius:6px;border:1px solid rgba(255,255,255,.12)}
+.th b{font:600 14px var(--head)} .th small{color:var(--muted);font-size:12px}
+.guide{counter-reset:g;display:flex;flex-direction:column;gap:10px;margin:0;padding:0;list-style:none}
+.guide li{counter-increment:g;display:flex;gap:12px;color:var(--soft)}
+.guide li::before{content:counter(g);flex:0 0 26px;height:26px;border-radius:50%;display:grid;place-items:center;background:rgba(var(--acc-rgb),.14);border:1px solid rgba(var(--acc-rgb),.4);color:var(--acc-text);font:600 12px var(--head)}
+/* paths editor */
+.seg{display:inline-flex;padding:3px;border-radius:10px;background:var(--deep);border:1px solid var(--edge);gap:2px}
+.seg button{height:30px;padding:0 12px;border-radius:8px;border:0;background:none;color:var(--soft);font-size:13px}
+.seg button.on{background:rgba(var(--acc-rgb),.16);color:var(--acc-text);font-weight:600}
+.pchips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pchip{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;border-radius:10px;background:var(--deep);border:1px solid var(--edge);color:var(--soft);font-size:13px}
+.pchip.on{background:rgba(var(--acc-rgb),.12);border-color:rgba(var(--acc-rgb),.45);color:var(--acc-text);font-weight:600}
+.pchip i{font-style:normal;color:var(--good-mid);font-size:12px}
+.pbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.pbar .spacer{flex:1}
+.banner .spacer{flex:1}
+.banner{display:flex;align-items:center;gap:10px;margin:8px 0;padding:10px 14px;border-radius:10px;background:rgba(var(--acc-rgb),.1);border:1px solid rgba(var(--acc-rgb),.4);color:var(--acc-text);font-size:13px}
+.btn.big{font-size:15px;font-weight:700;padding:12px 22px;border-radius:12px;flex:1 1 auto}
+.setrow{gap:10px}
+details.more{margin-top:10px;border-top:1px solid rgba(255,255,255,.08);padding-top:8px}
+details.more summary{cursor:pointer;color:var(--muted);font-size:13px;padding:4px 0;user-select:none}
+details.more summary:hover{color:var(--text,#fff)}
+.keyrow{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:12px 0 4px}
+.bigkey{display:flex;align-items:center;gap:10px;padding:8px 12px 8px 8px;border-radius:12px;border:1px solid var(--line2,rgba(255,255,255,.14));background:rgba(255,255,255,.04);color:inherit;font:inherit;cursor:pointer;transition:background .15s,border-color .15s}
+.bigkey:hover{background:rgba(var(--acc-rgb),.14);border-color:var(--acc)}
+.bigkey .mono{font-size:18px;font-weight:700;line-height:1;padding:10px 16px;border-radius:9px;background:rgba(255,255,255,.1);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
+.bigkey .mono.cap{background:var(--acc);color:var(--acc-ink,#111);box-shadow:0 0 0 3px rgba(var(--acc-rgb),.3)}
+.bigkey small{font-size:12.5px;color:var(--muted)}
+.banner.steps{display:block;padding:12px 14px}
+.banner.steps.done{border-color:rgba(74,222,128,.55);background:rgba(74,222,128,.09)}
+.banner.steps .st-top{display:flex;align-items:center;gap:10px;font-weight:600;margin-bottom:8px}
+.banner.steps .st-dots{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.banner.steps .st-dot{padding:3px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.16);font-size:12px;opacity:.6}
+.banner.steps .st-dot.done{opacity:1;border-color:rgba(74,222,128,.6);color:#86efac}
+.banner.steps .st-dot.now{opacity:1;border-color:rgba(var(--acc-rgb),.9);background:rgba(var(--acc-rgb),.22);font-weight:600}
+.banner.steps .st-say{font-size:13.5px;line-height:1.45}
+.banner.rec{background:rgba(248,113,113,.12);border-color:rgba(248,113,113,.5);color:#fecaca}
+.banner.rec::before{content:"";width:10px;height:10px;border-radius:50%;background:#f87171;box-shadow:0 0 8px #f87171;animation:tw 1.2s ease-in-out infinite}
+.tl{position:relative;border-radius:12px;background:var(--deep);border:1px solid var(--edge2);overflow:hidden}
+.tl-scroll{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+.tl-in{position:relative;min-width:100%}
+.tl-row{position:relative;height:30px;border-bottom:1px solid rgba(255,255,255,.04)}
+.tl-lab{position:sticky;left:0;z-index:3;display:inline-flex;align-items:center;justify-content:center;width:58px;height:100%;background:var(--deep);border-right:1px solid var(--edge2);font:500 11px var(--mono);color:var(--muted)}
+.tl-bar{position:absolute;top:5px;height:20px;min-width:4px;border-radius:5px;background:rgba(var(--acc-rgb),.55);border:1px solid var(--acc);cursor:grab;touch-action:none}
+.tl-bar.sel{background:var(--acc);box-shadow:0 0 0 2px rgba(var(--acc-rgb),.35)}
+.tl-bar::after{content:"";position:absolute;right:-3px;top:0;width:8px;height:100%;cursor:ew-resize}
+.tl-axis{position:relative;height:24px;cursor:pointer}
+.tl-tick{position:absolute;top:0;height:100%;border-left:1px solid rgba(255,255,255,.07);padding:4px 0 0 4px;font:500 10px var(--mono);color:var(--dim)}
+.tl-head{position:absolute;top:0;bottom:0;width:0;border-left:2px solid var(--good);z-index:2;pointer-events:none}
+.tl-cp{position:absolute;top:0;bottom:0;width:0;border-left:2px dashed var(--warn);z-index:2;pointer-events:none}
+.tl-cp span{position:absolute;bottom:2px;left:4px;padding:0 4px;border-radius:4px;background:var(--deep);font:500 10px var(--mono);color:var(--warn);white-space:nowrap}
+.ktable{width:100%;border-collapse:collapse;font-size:13px}
+.ktable th{position:sticky;top:0;z-index:1;background:var(--deep);font:500 11px var(--body);letter-spacing:.08em;color:var(--muted);text-align:left;padding:6px 8px}
+.ktable td{padding:3px 8px;border-top:1px solid rgba(255,255,255,.05)}
+.ktable tr.sel td{background:rgba(var(--acc-rgb),.08)}
+.ktable .in{height:30px;width:84px}
+.ktable select.in{width:96px}
+select.in{padding-right:6px}
+select.in option{background:var(--deep)}
+.kwrap{max-height:260px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+.hrow{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;background:var(--deep);font-size:14px;min-width:0}
+.hrow i{flex:0 0 8px;height:8px;border-radius:50%;background:var(--good)}
+.hrow.warn i{background:var(--warn)} .hrow.bad i{background:#f87171} .hrow.off i{background:var(--dim)} .hrow.info i{background:#818cf8}
+.hrow b{flex:0 0 auto;font-weight:500} .hrow span{flex:1;min-width:0;text-align:right;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#welcome{position:absolute;inset:0;z-index:30;display:grid;place-items:center;background:rgba(3,4,12,.78);backdrop-filter:blur(4px)}
+#welcome .box{width:min(620px,calc(100vw - 48px));max-height:calc(100vh - 48px);overflow-y:auto;padding:26px;border-radius:18px;background:var(--deep);border:1px solid var(--edge);box-shadow:0 30px 80px rgba(0,0,0,.55);display:flex;flex-direction:column;gap:14px}
+#welcome h2{margin:0;font:700 20px var(--head)} #welcome p{margin:0;color:var(--soft)} #welcome ul{margin:0;padding-left:20px;color:var(--soft);display:flex;flex-direction:column;gap:8px}
+#welcome .steps{display:flex;gap:6px} #welcome .steps i{flex:1;height:4px;border-radius:2px;background:var(--edge)} #welcome .steps i.on{background:var(--acc)}
+#ask{position:absolute;inset:0;z-index:40;display:grid;place-items:center;background:rgba(3,4,12,.7);backdrop-filter:blur(3px)}
+#ask form{width:min(520px,calc(100vw - 48px));padding:20px;border-radius:16px;background:var(--deep);border:1px solid var(--edge);box-shadow:0 24px 60px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:12px}
+#ask h2{margin:0;font:600 15px var(--head)}
+#ask textarea{height:auto;min-height:38px;max-height:180px;padding:8px 10px;resize:none;font:13px var(--mono);overflow-wrap:anywhere}
+#lost{position:absolute;inset:0;z-index:50;display:grid;place-items:center;background:rgba(3,4,12,.82);backdrop-filter:blur(4px)}
+#lost div{max-width:420px;padding:26px;border-radius:16px;background:var(--deep);border:1px solid var(--edge);text-align:center}
+#lost h2{margin:0 0 6px;font:600 18px var(--head)}
+
+/* theme effects (off unless turned on in Customize) */
+.p{position:absolute;pointer-events:none}
+.p.sparkles{border-radius:50%;animation:tw 3.2s ease-in-out infinite}
+.p.petals{border-radius:70% 0 70% 0;top:-14px;animation:fall 9s linear infinite}
+.p.bubbles{border-radius:50%;bottom:-16px;animation:rise 8s linear infinite}
+.p.embers{border-radius:50%;bottom:-10px;animation:rise 6s ease-in infinite}
+@keyframes tw{0%,100%{opacity:.12;transform:scale(.6)}50%{opacity:1;transform:scale(1)}}
+@keyframes fall{0%{transform:translateY(-20px) rotate(0)}100%{transform:translateY(105vh) rotate(320deg)}}
+@keyframes rise{0%{transform:translateY(0);opacity:0}12%{opacity:.9}100%{transform:translateY(-105vh);opacity:0}}
+@media (prefers-reduced-motion:reduce){.p{animation:none!important}*{transition:none!important}}
+[data-reduce] *{animation:none!important;transition:none!important}
+
+/* smaller windows */
+@media (max-width:1060px){
+  #side{width:64px;flex-basis:64px;padding:18px 8px}
+  .brand div,.nav span,.ver,.prof{display:none}
+  .nav svg{display:block}
+  .brand{padding:0 0 14px;justify-content:center}.nav{justify-content:center;padding:10px 0}
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:820px){
+  .cols,.grid2{grid-template-columns:minmax(0,1fr)}
+  #top{flex-wrap:wrap;padding:14px 16px 0}#pages{padding:14px 16px}#tip{padding:8px 16px}
+  .themes{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #logcard{contain:none;height:420px}
+}
+</style>
+<style id="v2">
+/* ===== The v2 look: glass panels on a lit night sky, one rose-to-violet accent, a "now" card with the raid's orbit ===== */
+:root{--acc2:#a855f7;--acc2-rgb:168,85,247;--line:rgba(255,255,255,.085);--line2:rgba(255,255,255,.15);
+  --glass:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,.018));--grad:linear-gradient(135deg,var(--acc-text),var(--acc) 45%,var(--acc2))}
+[data-theme="sakura"]{--acc2:#fb7185;--acc2-rgb:251,113,133}
+[data-theme="ocean"]{--acc2:#818cf8;--acc2-rgb:129,140,248}
+[data-theme="gold"]{--acc2:#fb923c;--acc2-rgb:251,146,60}
+[data-theme="blood"]{--acc2:#fb923c;--acc2-rgb:251,146,60}
+[data-theme="mint"]{--acc2:#22d3ee;--acc2-rgb:34,211,238}
+#app::before{content:"";position:absolute;inset:0;pointer-events:none;background:
+  radial-gradient(900px 520px at 78% -12%,rgba(var(--acc2-rgb),.2),transparent 62%),
+  radial-gradient(700px 480px at 108% 46%,rgba(var(--acc-rgb),.11),transparent 60%),
+  radial-gradient(600px 400px at 16% 112%,rgba(var(--acc2-rgb),.11),transparent 60%)}
+#planet{opacity:.55}
+#p-dash~* #planet{opacity:.55}
+
+/* side menu */
+#side{width:240px;flex-basis:240px;gap:0;background:rgba(6,6,18,.66);border-right:1px solid var(--line);backdrop-filter:blur(16px)}
+#navs{gap:2px}
+.navcap{font:600 10.5px var(--body);letter-spacing:.14em;color:var(--muted);padding:14px 12px 6px}
+.navcap:first-child{padding-top:2px}
+.nav{height:40px;padding:0 12px;gap:12px;color:var(--muted);transition:background .15s,color .15s,box-shadow .15s}
+.nav svg{display:block;width:18px;height:18px;flex:0 0 18px;opacity:.95}
+.nav.on{background:linear-gradient(90deg,rgba(var(--acc-rgb),.2),rgba(var(--acc2-rgb),.07));border-color:transparent;box-shadow:inset 0 0 0 1px rgba(var(--acc-rgb),.36);color:#fff}
+.nav.on svg{color:var(--acc-mid)}
+.brand b{letter-spacing:-.01em}
+.prof{position:relative;padding:10px 12px 10px 52px;border-radius:12px;background:rgba(255,255,255,.04);border-color:var(--line2)}
+.prof::before{content:"";position:absolute;left:12px;top:13px;width:28px;height:28px;border-radius:9px;background:var(--grad)}
+
+/* panels, buttons, fields */
+.card,.tile{border-radius:18px;background:var(--glass),var(--card);border:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 18px 44px rgba(0,0,0,.26)}
+.card h2{font-size:16px;letter-spacing:-.01em}
+.strip{background:rgba(255,255,255,.03);border-color:var(--line);border-radius:14px}
+.btn{border-radius:12px;background:rgba(255,255,255,.05);border-color:var(--line2);transition:transform .12s,box-shadow .2s,background .15s,border-color .15s}
+.btn:hover{background:rgba(255,255,255,.085);border-color:rgba(var(--acc-rgb),.55)}
+.btn.acc,.btn.acc:hover{background:var(--grad);border-color:transparent;color:var(--acc-ink);filter:none}
+.btn.acc{box-shadow:0 10px 28px rgba(var(--acc-rgb),.3)}
+.btn.acc:hover{transform:translateY(-1px);box-shadow:0 14px 34px rgba(var(--acc-rgb),.42)}
+.btn.acc[disabled]{transform:none;box-shadow:none}
+#mainbtn,#stopbtn{height:44px;padding:0 22px;font-size:15px}
+.kbd{border:0;background:rgba(255,255,255,.08);padding:3px 7px}
+.btn .kbd{background:rgba(0,0,0,.16);padding:2px 6px;border-radius:6px;opacity:.9}
+.search label{height:44px;background:rgba(255,255,255,.04);border-color:var(--line2);transition:border-color .15s,box-shadow .15s}
+.search label:focus-within{border-color:var(--acc);box-shadow:0 0 0 3px rgba(var(--acc-rgb),.16)}
+#hits{background:var(--deep);border-color:var(--line2);border-radius:14px}
+.pill{height:44px;background:rgba(255,255,255,.04);border-color:var(--line2)}
+.in{height:38px;border-radius:10px;background:rgba(0,0,0,.3);border-color:var(--line2);transition:border-color .15s,box-shadow .15s}
+.in:focus{box-shadow:0 0 0 3px rgba(var(--acc-rgb),.16)}
+.ktable .in{height:32px}
+.sw span{background:rgba(0,0,0,.32);border-color:var(--line2)}
+.sw input:checked+span{background:var(--grad);border-color:transparent}
+.sw input:checked+span::after{background:#fff}
+.opt{border-radius:12px;padding:10px 12px;transition:background .15s,border-color .15s}
+.opt:has(input:checked){border-color:rgba(var(--acc-rgb),.42);background:linear-gradient(90deg,rgba(var(--acc-rgb),.14),rgba(var(--acc2-rgb),.05))}
+.chip,.pchip,.item,.ib,.keys .k,.seg{border-color:var(--line2)}
+.chip,.pchip,.item{background:rgba(255,255,255,.04)}
+.pchip.on,.seg button.on{background:linear-gradient(90deg,rgba(var(--acc-rgb),.22),rgba(var(--acc2-rgb),.1));border-color:rgba(var(--acc-rgb),.45)}
+.keys .k{background:rgba(0,0,0,.3);padding:7px 12px;border-radius:9px}
+.banner{border-radius:12px;background:linear-gradient(90deg,rgba(var(--acc-rgb),.16),rgba(var(--acc2-rgb),.07));border-color:rgba(var(--acc-rgb),.4)}
+.tl{background:rgba(0,0,0,.3);border-color:var(--line)}
+.tl-lab{background:#0b0b1c}
+.tl-bar{background:linear-gradient(90deg,rgba(var(--acc2-rgb),.75),rgba(var(--acc-rgb),.8));border-color:rgba(255,255,255,.28)}
+.tl-bar.sel{background:var(--grad);box-shadow:0 0 0 2px rgba(var(--acc-rgb),.4),0 4px 14px rgba(var(--acc-rgb),.4)}
+.th{border-radius:14px;border-color:var(--line2);transition:transform .15s,border-color .15s}
+.th:hover{transform:translateY(-2px)}
+#tip{background:rgba(6,6,18,.6);border-top-color:var(--line)}
+#ask form,#welcome .box{background:var(--glass),var(--deep);border-color:var(--line2);animation:pop .18s ease-out}
+@keyframes pop{from{opacity:0;transform:translateY(8px) scale(.98)}}
+
+/* page titles */
+.page>h1{display:flex;align-items:center;gap:14px;font-size:26px;letter-spacing:-.02em;margin-top:4px}
+.pico{width:44px;height:44px;flex:0 0 44px;border-radius:14px;display:grid;place-items:center;color:var(--acc-text);
+  background:linear-gradient(135deg,rgba(var(--acc-rgb),.26),rgba(var(--acc2-rgb),.18));box-shadow:inset 0 0 0 1px rgba(var(--acc-rgb),.36)}
+.page>.lead{margin:-10px 0 4px 58px}
+
+/* the "now" card */
+.hero{position:relative;overflow:hidden;display:flex;align-items:center;gap:28px;padding:24px 26px;border-color:rgba(var(--acc-rgb),.3)}
+.hplanet{position:absolute;right:-80px;top:-170px;width:440px;height:440px;border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle at 35% 65%,var(--planet-a),var(--planet-b) 55%,transparent 72%);box-shadow:inset 14px -14px 40px rgba(var(--acc-rgb),.3)}
+.hl{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;gap:12px}
+.hero h1{margin:0;font:700 32px/1.1 var(--head);letter-spacing:-.02em}
+.hero h1 small{font:500 32px/1.1 var(--head);color:var(--muted)}
+.hchip{display:inline-flex;align-items:center;gap:8px;height:26px;padding:0 10px;border-radius:999px;font:600 12px var(--body);background:rgba(154,160,208,.13);color:var(--soft)}
+.hchip i{width:7px;height:7px;border-radius:50%;background:var(--acc)}
+.hchip.run{background:rgba(52,211,153,.14);color:var(--good-text)} .hchip.run i{background:var(--good);box-shadow:0 0 10px var(--good)}
+.hchip.paused,.hchip.rejoin{background:rgba(252,211,77,.14);color:#fde68a} .hchip.paused i,.hchip.rejoin i{background:var(--warn);box-shadow:0 0 10px var(--warn)}
+.heye{font:600 11px var(--body);letter-spacing:.14em;color:var(--muted)}
+.hsub{color:var(--muted);font-size:13px;max-width:78ch}
+.hsub:empty{display:none}
+.hr{position:relative;flex:0 0 auto;text-align:right;display:flex;flex-direction:column;gap:6px}
+.hclock{font:600 46px/1 var(--head);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.orbit{display:block;width:100%;max-width:640px;height:96px;overflow:visible}
+.orbit text{font:500 12px var(--body);fill:var(--muted)} .orbit text.s{font-size:11px}
+.orbit .o-line{stroke:rgba(255,255,255,.15);stroke-width:2;fill:none}
+.orbit .o-prog{stroke:url(#og);stroke-width:3;fill:none;stroke-linecap:round;transition:stroke-dashoffset .6s}
+.orbit circle.n{fill:#12122a;stroke:rgba(255,255,255,.28);stroke-width:1.5}
+.orbit circle.p{fill:none;stroke:none}
+.orbit .o-done circle.n{fill:rgba(var(--acc-rgb),.34);stroke:var(--acc)}
+.orbit .o-now circle.n{fill:var(--acc);stroke:#fff;stroke-width:2}
+.orbit .o-now text.l{fill:#fff;font-weight:600}
+.orbit .o-now circle.p{stroke:var(--acc);stroke-width:2;animation:opulse 2.2s ease-out infinite}
+@keyframes opulse{0%{r:9px;opacity:.7}100%{r:24px;opacity:0}}
+.hero .starts{grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.go{display:grid;grid-template-columns:1fr auto;grid-template-areas:"i k" "t t";align-items:start;gap:10px 8px;height:auto;min-height:84px;padding:13px 14px;border-radius:14px;text-align:left;
+  background:rgba(255,255,255,.045);border-color:var(--line2);transition:transform .12s,background .15s,border-color .15s,box-shadow .2s}
+.go:hover{transform:translateY(-2px);background:rgba(255,255,255,.08);box-shadow:0 12px 28px rgba(0,0,0,.3)}
+.go[disabled]{transform:none;box-shadow:none}
+.go .gi{grid-area:i;width:22px;height:22px;color:var(--acc-mid)}
+.go>span:not(.mono){grid-area:t;font:600 14.5px var(--body);white-space:normal;overflow:visible}
+.go>span:not(.mono) small{display:block;margin-top:3px;font:400 12px/1.35 var(--body);color:var(--muted)}
+.go .mono{grid-area:k;font-size:14px;line-height:1;padding:7px 11px;border-radius:9px;background:rgba(255,255,255,.1);color:#fff;box-shadow:inset 0 0 0 1px var(--line2);cursor:pointer;transition:background .15s,box-shadow .15s}
+.go .mono:hover{background:rgba(var(--acc-rgb),.3);box-shadow:inset 0 0 0 1px var(--acc)}
+.go .mono.cap{background:var(--acc);color:var(--acc-ink);box-shadow:0 0 0 3px rgba(var(--acc-rgb),.3)}
+.go.first{grid-column:auto;background:linear-gradient(135deg,rgba(var(--acc-rgb),.26),rgba(var(--acc2-rgb),.14));border-color:rgba(var(--acc-rgb),.5);color:#fff}
+.go.first .mono{color:var(--acc-text)} .go.first .gi{color:var(--acc-text)}
+
+/* numbers, queue, health, activity */
+.tile{padding:16px 20px;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"cap cap" "big big" "sub viz";align-items:end;column-gap:10px;transition:transform .15s,border-color .15s}
+.tile .cap{grid-area:cap} .tile .big{grid-area:big} .tile .sub{grid-area:sub;margin-top:6px}
+.tile:hover{transform:translateY(-2px);border-color:rgba(var(--acc-rgb),.3)}
+.tile .cap{font-weight:600;font-size:11px;letter-spacing:.14em}
+.tile .big{font-size:34px;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-top:8px}
+.viz{grid-area:viz;display:flex;align-items:flex-end;justify-content:flex-end;gap:2px;width:88px;height:24px}
+.viz:empty{display:none}
+.viz i{flex:0 0 5px;height:22px;border-radius:2px;background:var(--good)} .viz i.l{height:11px;background:#fb7185}
+.viz svg{display:block;width:100%;height:100%}
+.vbar{align-self:center;width:100%;height:6px;border-radius:3px;background:rgba(255,255,255,.09);overflow:hidden}
+.vbar b{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--acc2),var(--acc));transition:width .6s}
+.qrow{padding:11px 14px;border-radius:12px;background:rgba(255,255,255,.03)}
+.qrow .n{width:24px;height:24px;flex:0 0 24px;border-radius:50%;display:grid;place-items:center;font-size:11px;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.22)}
+.qrow.now{background:linear-gradient(90deg,rgba(var(--acc-rgb),.17),rgba(var(--acc2-rgb),.07));border-color:transparent;box-shadow:inset 0 0 0 1px rgba(var(--acc-rgb),.42)}
+.qrow.now .n{background:var(--acc);color:var(--acc-ink);box-shadow:none}
+.qrow.done .t{text-decoration:none}
+.qrow.done .n{font-size:0;background:rgba(52,211,153,.16);color:var(--good-mid);box-shadow:none}
+.qrow.done .n::after{content:"✓";font:600 12px var(--body)}
+#health{display:flex;flex-direction:row;flex-wrap:wrap;gap:8px}
+#health .hrow{height:28px;padding:0 10px;gap:7px;border-radius:999px;background:rgba(255,255,255,.04);border:1px solid var(--line);font-size:12px}
+#health .hrow i{flex:0 0 7px;height:7px}
+#health .hrow b{font-weight:500}
+#health .hrow span{flex:0 1 auto;text-align:left}
+#log{font:400 13px/1.45 var(--body);color:var(--soft)}
+#log div{display:flex;align-items:baseline;gap:10px;padding:4px 6px;border-radius:8px;white-space:normal}
+#log div:hover{background:rgba(255,255,255,.04)}
+#log time{order:0;flex:0 0 58px;margin:0;font:500 11.5px var(--mono);color:var(--muted)}
+#log div::before{content:"";order:1;flex:0 0 7px;height:7px;border-radius:50%;background:rgba(255,255,255,.28);transform:translateY(-1px)}
+#log .m{order:2;flex:1;min-width:0}
+#log .l-err::before{background:#fb7185} #log .l-good::before{background:var(--good)} #log .l-card::before,#log .l-note::before{background:var(--warn)} #log .l-disc::before{background:#818cf8}
+#log .l-note .m{color:#fde68a} #log .l-disc .m{color:var(--info)}
+#log[data-f="raids"] div:not(.k-raid),#log[data-f="bad"] div:not(.l-err){display:none}
+#logf button{height:26px;padding:0 10px;font-size:12px}
+#logcard{min-height:300px}
+#strip{order:9}
+@media (max-width:1180px){.hero .starts{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:1060px){#side{width:64px;flex-basis:64px}.navcap{display:none}}
+@media (max-width:820px){.hero{flex-direction:column;align-items:stretch}.hr{text-align:left}.hero .starts{grid-template-columns:repeat(2,minmax(0,1fr))}.page>.lead{margin-left:0}}
+</style>
+<style id="v3">
+/* ===== Polish layer (looks only: surfaces, edges, depth, button feel). Nothing here moves or renames anything. ===== */
+:root,[data-theme]{
+  --pan:color-mix(in srgb,var(--deep) 78%,var(--edge2));
+  --rim:linear-gradient(135deg,rgba(255,255,255,.3),rgba(255,255,255,.08) 24%,rgba(255,255,255,.05) 66%,rgba(var(--acc-rgb),.42));
+  --sheen:linear-gradient(152deg,rgba(255,255,255,.06),rgba(255,255,255,.012) 44%,rgba(var(--acc-rgb),.05));
+  --btn-top:rgba(255,255,255,.115);--btn-bot:rgba(255,255,255,.03);--btn-edge:rgba(255,255,255,.2);
+  --ease:cubic-bezier(.2,.75,.25,1)}
+body{text-rendering:optimizeLegibility}
+*{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
+:focus-visible{outline-offset:3px}
+
+/* panels: darker glass, a lit edge that catches the light at the corners, a soft lift */
+.card,.tile{border:1px solid transparent;
+  background:var(--sheen) padding-box,linear-gradient(color-mix(in srgb,var(--pan) 90%,transparent),color-mix(in srgb,var(--pan) 90%,transparent)) padding-box,var(--rim) border-box;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.07),inset 0 -1px 0 rgba(var(--acc-rgb),.1),0 1px 0 rgba(0,0,0,.4),0 14px 34px rgba(0,0,0,.3)}
+.card.hero{background:var(--sheen) padding-box,linear-gradient(color-mix(in srgb,var(--pan) 86%,transparent),color-mix(in srgb,var(--pan) 86%,transparent)) padding-box,
+  linear-gradient(135deg,rgba(var(--acc-rgb),.75),rgba(255,255,255,.1) 30%,rgba(255,255,255,.06) 62%,rgba(var(--acc2-rgb),.7)) border-box}
+#logcard{background:linear-gradient(160deg,rgba(255,255,255,.04),transparent 40%) padding-box,linear-gradient(color-mix(in srgb,var(--deep) 94%,transparent),color-mix(in srgb,var(--deep) 94%,transparent)) padding-box,var(--rim) border-box}
+.tile:hover{border-color:transparent;box-shadow:inset 0 1px 0 rgba(255,255,255,.1),inset 0 -1px 0 rgba(var(--acc-rgb),.3),0 1px 0 rgba(0,0,0,.4),0 18px 40px rgba(0,0,0,.36),0 0 0 1px rgba(var(--acc-rgb),.22)}
+
+/* buttons: a raised face, a clear edge, they lift under the mouse and sink when pressed */
+.btn,.ib,.bigkey{background:linear-gradient(180deg,var(--btn-top),var(--btn-bot));border-color:var(--btn-edge);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 1px 0 rgba(0,0,0,.45),0 4px 12px rgba(0,0,0,.24);
+  transition:transform .13s var(--ease),box-shadow .18s,background .15s,border-color .15s,filter .15s}
+.btn:hover:not([disabled]),.ib:hover:not([disabled]),.bigkey:hover{background:linear-gradient(180deg,rgba(255,255,255,.17),rgba(255,255,255,.06));border-color:rgba(var(--acc-rgb),.75);
+  transform:translateY(-1px);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 1px 0 rgba(0,0,0,.45),0 8px 20px rgba(0,0,0,.34),0 0 0 3px rgba(var(--acc-rgb),.12)}
+.btn:active:not([disabled]),.ib:active:not([disabled]),.bigkey:active{transform:translateY(1px) scale(.985);transition-duration:.06s;
+  box-shadow:inset 0 2px 6px rgba(0,0,0,.45),0 0 0 3px rgba(var(--acc-rgb),.1)}
+.btn[disabled],.ib[disabled]{background:rgba(255,255,255,.03);border-color:rgba(255,255,255,.1);box-shadow:none}
+.btn.acc,.btn.acc:hover:not([disabled]){background:linear-gradient(180deg,rgba(255,255,255,.3),rgba(255,255,255,0) 58%),var(--grad);border-color:rgba(255,255,255,.4);color:var(--acc-ink)}
+.btn.acc{box-shadow:inset 0 1px 0 rgba(255,255,255,.6),inset 0 -2px 0 rgba(0,0,0,.14),0 1px 0 rgba(0,0,0,.4),0 8px 24px rgba(var(--acc-rgb),.34)}
+.btn.acc:hover:not([disabled]){filter:brightness(1.06);box-shadow:inset 0 1px 0 rgba(255,255,255,.7),inset 0 -2px 0 rgba(0,0,0,.14),0 1px 0 rgba(0,0,0,.4),0 12px 32px rgba(var(--acc-rgb),.5)}
+.btn.acc:active:not([disabled]){box-shadow:inset 0 3px 8px rgba(0,0,0,.3),0 4px 12px rgba(var(--acc-rgb),.3)}
+.btn.acc[disabled]{background:var(--grad);border-color:transparent;box-shadow:none}
+.btn .kbd{box-shadow:inset 0 -1px 0 rgba(0,0,0,.25)}
+.link{transition:color .15s}
+
+/* keys look like keys */
+.kbd,.keys .k,.go .mono,.bigkey .mono{box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),inset 0 -2px 0 rgba(0,0,0,.4),0 1px 2px rgba(0,0,0,.3)}
+.keys .k{background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(0,0,0,.28));border-color:transparent}
+.search .kbd{box-shadow:inset 0 0 0 1px rgba(255,255,255,.14),inset 0 -2px 0 rgba(0,0,0,.35)}
+.go .mono:hover{box-shadow:inset 0 0 0 1px var(--acc),inset 0 -2px 0 rgba(0,0,0,.4)}
+.go .mono.cap,.bigkey .mono.cap{box-shadow:0 0 0 3px rgba(var(--acc-rgb),.3)}
+
+/* the five start cards */
+.go{background:linear-gradient(160deg,rgba(255,255,255,.085),rgba(255,255,255,.02) 70%);border-color:var(--btn-edge);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 1px 0 rgba(0,0,0,.4),0 6px 16px rgba(0,0,0,.22);transition:transform .14s var(--ease),background .15s,border-color .15s,box-shadow .2s}
+.go:hover:not([disabled]){background:linear-gradient(160deg,rgba(255,255,255,.13),rgba(255,255,255,.04) 70%);border-color:rgba(var(--acc-rgb),.7);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 1px 0 rgba(0,0,0,.4),0 14px 30px rgba(0,0,0,.36),0 0 0 3px rgba(var(--acc-rgb),.1)}
+.go:active:not([disabled]){transform:translateY(1px) scale(.99);transition-duration:.06s;box-shadow:inset 0 2px 8px rgba(0,0,0,.4)}
+.go .gi{transition:transform .2s var(--ease)}
+.go:hover:not([disabled]) .gi{transform:scale(1.12)}
+.go.first{background:linear-gradient(150deg,rgba(var(--acc-rgb),.34),rgba(var(--acc2-rgb),.16) 80%);border-color:rgba(var(--acc-rgb),.7);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18),inset 0 0 18px rgba(var(--acc-rgb),.12),0 1px 0 rgba(0,0,0,.4),0 8px 22px rgba(var(--acc-rgb),.16)}
+.go.first:hover:not([disabled]){background:linear-gradient(150deg,rgba(var(--acc-rgb),.42),rgba(var(--acc2-rgb),.22) 80%);border-color:var(--acc)}
+.go.live{background:linear-gradient(150deg,rgba(52,211,153,.2),rgba(52,211,153,.07));border-color:rgba(52,211,153,.55)}
+.go[disabled]{box-shadow:none}
+
+/* side menu */
+#side{box-shadow:8px 0 26px rgba(0,0,0,.22)}
+.brand>svg{flex:0 0 32px}
+.brand small{letter-spacing:.1em}
+.nav{transition:background .16s,color .16s,box-shadow .2s}
+.nav svg{transition:transform .16s var(--ease),color .16s}
+.nav:hover{background:rgba(255,255,255,.05)}
+.nav:hover svg{transform:translateX(2px);color:var(--acc-mid)}
+.nav:active{background:rgba(255,255,255,.08)}
+.nav.on{background:linear-gradient(100deg,rgba(var(--acc-rgb),.3),rgba(var(--acc2-rgb),.1) 78%,rgba(var(--acc-rgb),.16));
+  box-shadow:inset 0 0 0 1px rgba(var(--acc-rgb),.62),inset 3px 0 12px rgba(var(--acc-rgb),.2),0 0 16px rgba(var(--acc-rgb),.14)}
+.nav.on:hover svg{transform:none}
+.prof{background:linear-gradient(140deg,rgba(255,255,255,.07),rgba(255,255,255,.02));border-color:var(--btn-edge);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 6px 16px rgba(0,0,0,.25)}
+.prof::before{box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 4px 12px rgba(var(--acc-rgb),.3)}
+
+/* top bar */
+.search label,.pill{background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.025));border-color:var(--btn-edge);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 4px 14px rgba(0,0,0,.2)}
+.search label:hover{border-color:rgba(255,255,255,.3)}
+.search label:focus-within{border-color:var(--acc);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 0 0 3px rgba(var(--acc-rgb),.18),0 0 18px rgba(var(--acc-rgb),.14)}
+.pill.run,.pill.queue{background:linear-gradient(180deg,rgba(52,211,153,.16),rgba(52,211,153,.07));border-color:rgba(52,211,153,.5)}
+.pill.rejoin,.pill.paused{background:linear-gradient(180deg,rgba(252,211,77,.16),rgba(252,211,77,.07));border-color:rgba(252,211,77,.5)}
+.pill.ready i{box-shadow:0 0 8px rgba(var(--acc-rgb),.7)}
+#hits{box-shadow:0 1px 0 rgba(255,255,255,.06) inset,0 24px 50px rgba(0,0,0,.55)}
+
+/* fields */
+.in{background-color:rgba(0,0,0,.36);border-color:rgba(255,255,255,.16);box-shadow:inset 0 2px 5px rgba(0,0,0,.4),0 1px 0 rgba(255,255,255,.05)}
+.in:hover{border-color:rgba(255,255,255,.3)}
+.in:focus{border-color:var(--acc);box-shadow:inset 0 2px 5px rgba(0,0,0,.4),0 0 0 3px rgba(var(--acc-rgb),.18)}
+select.in{-webkit-appearance:none;appearance:none;cursor:pointer;padding-right:26px;background-repeat:no-repeat;background-position:right 9px center;background-size:12px 12px;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23d5d8f0' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M2.5 4.5 6 8l3.5-3.5'/></svg>")}
+.sw span{background:rgba(0,0,0,.4);border-color:rgba(255,255,255,.18);box-shadow:inset 0 2px 4px rgba(0,0,0,.45)}
+.sw span::after{background:var(--soft);box-shadow:0 1px 3px rgba(0,0,0,.55)}
+.sw:hover span{border-color:rgba(255,255,255,.34)}
+.sw input:checked+span{box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 0 14px rgba(var(--acc-rgb),.35)}
+.sw input:active+span::after{width:19px}
+.sw input:checked:active+span::after{transform:translateX(17px)}
+.opt{border-color:var(--line);background:rgba(255,255,255,.022)}
+.opt:hover{background:rgba(255,255,255,.05);border-color:var(--line2)}
+.opt:has(input:checked){border-color:rgba(var(--acc-rgb),.6);background:linear-gradient(100deg,rgba(var(--acc-rgb),.2),rgba(var(--acc2-rgb),.07));box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 0 14px rgba(var(--acc-rgb),.1)}
+.opt>input[type=radio]{background:rgba(0,0,0,.4);box-shadow:inset 0 1px 3px rgba(0,0,0,.5)}
+.opt>input[type=radio]:checked{box-shadow:inset 0 0 0 4px var(--deep),0 0 10px rgba(var(--acc-rgb),.5)}
+
+/* chips, tabs, rows */
+.chip,.pchip{background:linear-gradient(180deg,rgba(255,255,255,.075),rgba(255,255,255,.025));box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 2px 6px rgba(0,0,0,.2);transition:background .15s,border-color .15s,color .15s,transform .13s var(--ease)}
+button.chip:hover,button.pchip:hover{transform:translateY(-1px)}
+button.chip:active,button.pchip:active{transform:translateY(1px)}
+.pchip.on{background:linear-gradient(100deg,rgba(var(--acc-rgb),.32),rgba(var(--acc2-rgb),.14));border-color:rgba(var(--acc-rgb),.65);box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 0 12px rgba(var(--acc-rgb),.14)}
+.seg{background:rgba(0,0,0,.34);box-shadow:inset 0 2px 5px rgba(0,0,0,.4)}
+.seg button{transition:background .15s,color .15s}
+.seg button:hover:not(.on){background:rgba(255,255,255,.06);color:var(--text)}
+.seg button.on{background:linear-gradient(100deg,rgba(var(--acc-rgb),.34),rgba(var(--acc2-rgb),.16));box-shadow:inset 0 0 0 1px rgba(var(--acc-rgb),.5),inset 0 1px 0 rgba(255,255,255,.12),0 2px 6px rgba(0,0,0,.3)}
+.qrow,.item{border-color:var(--line);background:linear-gradient(100deg,rgba(255,255,255,.05),rgba(255,255,255,.018));transition:border-color .15s,background .15s}
+.item:hover{border-color:var(--line2)}
+.item.over{border-color:var(--acc)}
+.qrow.now,.item.now{background:linear-gradient(100deg,rgba(var(--acc-rgb),.24),rgba(var(--acc2-rgb),.09));border-color:transparent;box-shadow:inset 0 0 0 1px rgba(var(--acc-rgb),.55),0 0 14px rgba(var(--acc-rgb),.1)}
+#health .hrow{background:linear-gradient(180deg,rgba(255,255,255,.065),rgba(255,255,255,.02));border-color:var(--line2);box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+#health .hrow i{box-shadow:0 0 7px currentColor}
+.strip{background:linear-gradient(100deg,rgba(255,255,255,.045),rgba(255,255,255,.015));border-color:var(--line2);box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+.banner{box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 6px 16px rgba(0,0,0,.2)}
+.th{background-image:linear-gradient(150deg,rgba(255,255,255,.06),transparent 55%);box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 6px 16px rgba(0,0,0,.24);transition:transform .15s var(--ease),border-color .15s,box-shadow .2s}
+.th:hover{border-color:rgba(255,255,255,.34);box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 12px 26px rgba(0,0,0,.34)}
+.th:active{transform:translateY(1px) scale(.99)}
+.th.on{box-shadow:0 0 0 1px var(--acc),0 0 22px rgba(var(--acc-rgb),.22),inset 0 1px 0 rgba(255,255,255,.1)}
+.guide li::before{box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 0 10px rgba(var(--acc-rgb),.16)}
+.pico{box-shadow:inset 0 0 0 1px rgba(var(--acc-rgb),.5),inset 0 1px 0 rgba(255,255,255,.2),0 6px 18px rgba(var(--acc-rgb),.16)}
+.tl{box-shadow:inset 0 3px 10px rgba(0,0,0,.35)}
+.kwrap{border-radius:10px}
+.ktable tr:hover td{background:rgba(255,255,255,.03)}
+
+/* the log sits in its own well */
+#log{padding:8px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.26);box-shadow:inset 0 4px 14px rgba(0,0,0,.3)}
+
+/* the line at the bottom */
+#tip{margin:0 26px 12px;padding:8px 16px;border:1px solid var(--line2);border-radius:12px;
+  background:linear-gradient(100deg,rgba(255,255,255,.05),rgba(255,255,255,.015)),color-mix(in srgb,var(--deep) 72%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 6px 18px rgba(0,0,0,.22)}
+#tip i{box-shadow:0 0 9px rgba(var(--acc-rgb),.75)}
+
+/* boxes that pop up */
+#ask form,#welcome .box,#lost div{border:1px solid transparent;
+  background:var(--sheen) padding-box,linear-gradient(var(--deep),var(--deep)) padding-box,var(--rim) border-box;box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 34px 90px rgba(0,0,0,.65)}
+#welcome .steps i.on{box-shadow:0 0 10px rgba(var(--acc-rgb),.5)}
+
+/* a page eases in when you open it */
+.page:not([hidden]){animation:pagein .22s var(--ease)}
+@keyframes pagein{from{opacity:0;transform:translateY(6px)}}
+@media (prefers-reduced-motion:reduce){.page:not([hidden]){animation:none}}
+/* what scrolls away under the bottom line fades out instead of being cut */
+#pages{-webkit-mask-image:linear-gradient(180deg,#000 calc(100% - 14px),transparent);mask-image:linear-gradient(180deg,#000 calc(100% - 14px),transparent)}
+[data-reduce] #pages{-webkit-mask-image:none;mask-image:none}
+@media (max-width:820px){#tip{margin:0 16px 10px}}
+</style>
+</head>
+<body>
+<div id="app">
+<div id="planet" aria-hidden="true"></div>
+<div id="fx" aria-hidden="true"></div>
+
+<nav id="side" aria-label="Pages">
+  <div class="brand">
+    <svg width="32" height="32" viewBox="0 0 256 256" aria-hidden="true"><defs><linearGradient id="lg-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#15173a"/><stop offset="1" stop-color="#07081a"/></linearGradient><linearGradient id="lg-x1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbcfe8"/><stop offset="1" stop-color="#f472b6"/></linearGradient><linearGradient id="lg-x2" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f472b6"/><stop offset="1" stop-color="#a855f7"/></linearGradient></defs><rect width="256" height="256" rx="56" fill="url(#lg-bg)"/><rect x="3" y="3" width="250" height="250" rx="53" fill="none" stroke="#2c3066" stroke-width="3"/><path d="M62 58 L194 198" stroke="url(#lg-x1)" stroke-width="30" stroke-linecap="round"/><path d="M194 58 L62 198" stroke="url(#lg-x2)" stroke-width="30" stroke-linecap="round"/><path d="M128 96 L135 121 L160 128 L135 135 L128 160 L121 135 L96 128 L121 121 Z" fill="#07081a"/><path d="M128 104 L133 123 L152 128 L133 133 L128 152 L123 133 L104 128 L123 123 Z" fill="#fff"/><circle cx="206" cy="128" r="6" fill="#fbcfe8"/><circle cx="50" cy="128" r="4" fill="#9aa0d0"/></svg>
+    <div><b>XinRosa</b><small>CHAMPIONS MACRO · <span id="ver">V?</span></small></div>
+  </div>
+  <div id="navs"></div>
+  <div class="grow"></div>
+  <div class="prof" id="prof"><label for="prof-sel">PROFILE</label><select id="prof-sel" aria-label="Profile"></select>
+    <div class="pbar"><button class="link" id="prof-new">New</button><button class="link" id="prof-ren">Rename</button><button class="link" id="prof-del">Delete</button></div></div>
+  <div class="ver" id="made">Made by XinRosa</div>
+</nav>
+
+<main>
+  <header id="top">
+    <div class="search">
+      <label>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <input id="q" placeholder="Search any setting…" aria-label="Search settings" autocomplete="off" spellcheck="false">
+        <span class="kbd" id="q-kbd">Ctrl F</span>
+      </label>
+      <div id="hits" hidden></div>
+    </div>
+    <div class="spacer"></div>
+    <div id="status" class="pill" role="status"><i></i><span id="statustext">Loading…</span></div>
+    <button id="mainbtn" class="btn acc" disabled>Start <span class="kbd" data-key="raid">F7</span></button>
+    <button id="stopbtn" class="btn" hidden>Stop</button>
+  </header>
+
+  <div id="pages">
+
+  <!-- DASHBOARD -->
+  <section class="page" id="p-dash">
+    <div class="tiles">
+      <div class="tile"><div class="cap"><span>RAIDS</span><span class="dots" id="dots" title="Stage 1, 2, 3, boss"><span>1</span><span>2</span><span>3</span><span>B</span></span></div><div class="big" id="t-raids">0</div><div class="sub" id="t-raids-sub"></div></div>
+      <div class="tile"><div class="cap"><span>GEMS</span></div><div class="big" id="t-gems">-</div><div class="sub" id="t-gems-sub"></div></div>
+      <div class="tile"><div class="cap"><span>GETO</span></div><div class="big" id="t-geto">0</div><div class="sub" id="t-geto-sub"></div></div>
+      <div class="tile"><div class="cap"><span>RUNTIME</span></div><div class="big" id="t-run">-</div><div class="sub" id="t-run-sub"></div></div>
+    </div>
+    <div class="strip" id="strip">
+      <span>Win rate<b id="s-pct">-</b><em id="s-pct-all"></em></span>
+      <span>Raids / hour<b id="s-rph">-</b><em id="s-rph-all"></em></span>
+      <span>Avg raid<b id="s-avg">-</b><em id="s-avg-all"></em></span>
+      <span>Defeated<b id="s-def">0</b><em id="s-def-all"></em></span>
+      <span>Out of time<b id="s-late">0</b><em id="s-late-all"></em></span>
+      <span>Keys<b id="s-keys">0</b><em id="s-keys-all"></em></span>
+      <span>Keys used<b id="s-used">0</b><em id="s-used-all"></em></span>
+      <span>All time<b id="s-all">0</b> raids</span>
+      <span class="spacer"></span>
+      <button class="link" id="reset-session" title="Clears this session's numbers and the all-time wins, losses and keys. The all-time raid count is kept.">Reset stats</button>
+      <button class="link" id="reset-all" title="Sets the all-time raid count back to 0.">Reset all-time raids</button>
+    </div>
+    <div class="cols">
+      <div>
+        <div class="card">
+          <h2>Start</h2>
+          <div class="starts">
+            <button class="go first" data-start="queue"><span>Queue</span><span class="mono" data-key="queue">F5</span></button>
+            <button class="go" data-start="raid" title="You start the raid yourself, the macro plays it and retries."><span>Raid macro</span><span class="mono" data-key="raid">F7</span></button>
+            <button class="go" data-start="autoraid" title="From anywhere into a Curse City raid on your tier, then the raid macro."><span>Auto raid</span><span class="mono" data-key="autoraid">F4</span></button>
+            <button class="go" data-start="gemtrip" title="Travels to the Curse City street spot and farms the 3 camps."><span>Auto gem farm</span><span class="mono" data-key="gem">End</span></button>
+            <button class="go" data-start="farm" title="Farms where you stand, with the farm picked in Gem Farm."><span>Gem farm here</span><span class="mono" data-key="farm">F6</span></button>
+          </div>
+          <p class="help">The keys work from any window. The macro uses your keyboard and mouse while it runs: leave the PC alone.</p>
+        </div>
+        <div class="card">
+          <div class="head"><h2>Health</h2><span class="note" id="health-sum"></span></div>
+          <div class="stack" id="health"></div>
+        </div>
+        <div class="card fill">
+          <div class="head"><h2>Queue <small>loops until you stop it</small></h2><button class="link" data-goto="queue">Edit</button></div>
+          <div class="stack" id="dashq"></div>
+        </div>
+      </div>
+      <div class="card" id="logcard">
+        <div class="head"><h2>Live log</h2><span class="note" id="lognote"></span><span class="spacer"></span><button class="btn small" id="sendlog" title="Makes a file with only the log (private things taken out) to send to XinRosa">Send log</button></div>
+        <div id="log" role="log" aria-live="off"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- QUEUE -->
+  <section class="page" id="p-queue" hidden>
+    <h1>Queue</h1>
+    <p class="lead"><span data-key="queue">F5</span> runs these steps from top to bottom, then starts again at step 1. It loops until you stop it.</p>
+    <div class="grid2">
+      <div class="card">
+        <div class="head"><h2>Steps</h2><span class="note" id="n-queue"></span></div>
+        <div class="list" id="qlist"></div>
+        <p class="help">Drag a step to move it, or use the arrows. New steps go to the end.</p>
+      </div>
+      <div class="card">
+        <h2>Add a step</h2>
+        <div class="adds">
+          <button class="btn small" data-qadd="geto">+ Geto</button><span class="lab">Kill Geto, claim his rewards</span>
+          <button class="btn small" data-qadd="raid:geto">+ Raid</button><span class="lab">until Geto is back</span>
+          <button class="btn small" data-qadd="raid:raids">+ Raid</button><span class="lab"><input class="in num" id="q-raids" value="2" inputmode="numeric" aria-label="Number of raids"> raids</span>
+          <button class="btn small" data-qadd="raid:minutes">+ Raid</button><span class="lab"><input class="in num" id="q-rmin" value="10" inputmode="numeric" aria-label="Minutes of raids"> minutes</span>
+          <button class="btn small" data-qadd="gem">+ Gem</button><span class="lab"><input class="in num" id="q-kills" value="800" inputmode="numeric" aria-label="Gem kills"> kills</span>
+          <button class="btn small" data-qadd="gem_min">+ Gem</button><span class="lab"><input class="in num" id="q-gmin" value="10" inputmode="numeric" aria-label="Gem minutes"> minutes of farming</span>
+          <button class="btn small" data-qadd="gem_roof">+ Gem</button><span class="lab"><input class="in num" id="q-roof" value="30" inputmode="numeric" aria-label="Cursed Street farm minutes (30 at most)"> min, Cursed Street farm (30 max)</span>
+        </div>
+        <p class="help">A raid step never leaves in the middle of a raid: it decides on the results screen, Retry or Return.
+        Minutes: it keeps starting raids until the time is up, and the last raid is always finished. Gem minutes count from when the farming starts, not the trip there.</p>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Options</h2>
+      <div class="row" data-search="geto dead wait back within seconds"><label for="geto_wait">Geto is dead: wait for him if he's back within</label><input class="in num" id="geto_wait" data-g="queue_opts" data-k="geto_wait" inputmode="numeric"><span class="unit">seconds</span></div>
+      <div class="row" data-search="private server rejoin after raid public"><label for="queue_private">After a raid, rejoin my private server before Geto / gem farm<br><small class="unit">Uses the link and the way set in Rejoin. After a raid you land in a public server.</small></label><span class="sw"><input type="checkbox" id="queue_private" data-g="queue_opts" data-k="queue_private"><span></span></span></div>
+      <div class="note" data-note="queue_opts"></div>
+    </div>
+  </section>
+
+  <!-- RAIDS -->
+  <section class="page" id="p-raid" hidden>
+    <h1>Raids &amp; Paths</h1>
+    <div class="grid2">
+      <div class="card">
+        <h2>Auto raid <small data-key="autoraid">F4</small></h2>
+        <div class="row" data-search="auto raid tier curse city f4"><label for="auto_tier">Curse City tier</label><input class="in num" id="auto_tier" data-g="tier" data-k="auto_tier" inputmode="numeric"></div>
+        <div class="note" data-note="tier"></div>
+        <p class="help">From anywhere: Blue Planet, Champion City, the Raids sign, the gate, Curse City on your tier, Start, auto attack on. Then the raid macro plays. The queue's raid steps use this tier too.</p>
+      </div>
+      <div class="card">
+        <h2>Curse City path <small>the one the macro plays</small></h2>
+        <div class="row" data-search="path curse city default new old my own paths"><label for="pathsel">Path</label><select class="in" id="pathsel" style="flex:1 1 180px;min-width:0"></select></div>
+        <div class="pbar"><button class="btn small" id="p-new" title="Makes your own copy of the path shown, to record or edit">New (copy)</button><button class="btn small" id="p-rename">Rename</button><button class="btn small" id="p-delete">Delete</button><button class="btn small" id="p-import">Import</button><button class="btn small" id="p-share">Share path</button></div>
+        <div class="note" data-note="path"></div>
+        <p class="help">It applies from the next raid. Marines is the same for every path. The two Default paths can't be changed: make a copy and it is yours to record, edit and share.</p>
+      </div>
+      <div class="card">
+        <h2>Heal wait <small>before the boss</small></h2>
+        <div class="row" data-search="heal wait healer boss seconds"><label for="heal_wait">Wait after stage 3's card</label><input class="in num" id="heal_wait" data-g="heal" data-k="heal_wait" inputmode="decimal"><span class="unit">seconds</span></div>
+        <div class="note" data-note="heal"></div>
+        <p class="help">Gives a healer time to heal the team before Next Stage. 0 to 60, for example 8 for one 8-second skill. 0 = off.</p>
+      </div>
+      <div class="card">
+        <h2>Chests <small>after the boss</small></h2>
+        <label class="opt" data-search="chests both big small keys"><input type="radio" name="chests" value="both" data-g="chests" data-k="chests"><span>Both chests</span></label>
+        <label class="opt" data-search="chests small only"><input type="radio" name="chests" value="small" data-g="chests" data-k="chests"><span>Small chest only</span></label>
+        <div class="note" data-note="chests"></div>
+      </div>
+    </div>
+    <div class="card" id="ped">
+      <div class="pbar">
+        <h2 style="margin:0" id="ped-title">Parts</h2><span class="unit" id="ped-sub"></span><span class="spacer"></span>
+        <button class="btn small" id="ped-copy" title="Copy this part's key presses">Copy</button><button class="btn small" id="ped-paste" title="Put the copied key presses into this part" disabled>Paste</button>
+        <button class="btn small" id="ped-clear">Clear</button>
+        <button class="btn small" id="ped-test">▶ Test</button>
+        <button class="btn small" id="ped-reccancel" hidden>Cancel</button><button class="btn small acc" id="ped-rec">Record</button>
+      </div>
+      <div class="banner" id="ped-banner" hidden></div>
+      <div class="pbar" style="margin-top:12px">
+        <div class="seg" id="ped-stages" role="tablist" aria-label="Stage"></div>
+        <div class="pchips" id="ped-parts"></div>
+      </div>
+      <div class="row" id="ped-trigger" data-search="part starts when area opens wait gap">
+        <span class="lab" style="flex:0 0 auto">This part starts</span>
+        <select class="in" id="ped-gate" aria-label="When the part starts"><option value="">after the part before it</option><option value="2">when area 2 opens</option><option value="3">when area 3 opens</option></select>
+        <span class="unit">and waits</span><input class="in num" id="ped-gap" inputmode="decimal" aria-label="Seconds to wait" style="width:70px"><span class="unit">s</span>
+        <span class="spacer" style="flex:1"></span>
+        <button class="btn small" id="ped-left" title="Move this part earlier">←</button><button class="btn small" id="ped-right" title="Move this part later">→</button>
+        <button class="btn small" id="ped-addpart">+ Part</button><button class="btn small" id="ped-delpart">Delete part</button>
+      </div>
+      <div class="pbar" style="margin:6px 0 8px">
+        <b style="font:600 13px var(--head)">Timeline</b><span class="unit" style="font-size:12.5px">drag a bar to move it, drag its right end to hold longer, click the ruler to set where Test starts</span><span class="spacer"></span>
+        <button class="btn small" id="ped-cp" title="Marks the green line as this part's checkpoint (for the stuck rule)">Checkpoint here</button>
+        <button class="btn small" id="ped-undo">Undo</button><button class="btn small" id="ped-zout" aria-label="Zoom out">−</button><button class="btn small" id="ped-zin" aria-label="Zoom in">+</button>
+      </div>
+      <div class="tl"><div class="tl-scroll" id="tl-scroll"><div class="tl-in" id="tl"></div></div></div>
+      <div class="kwrap" style="margin-top:10px"><table class="ktable"><thead><tr><th>#</th><th>KEY</th><th>STARTS AT</th><th>HOLDS FOR</th><th>ENDS</th><th></th></tr></thead><tbody id="ktable"></tbody></table></div>
+      <div class="pbar" style="margin-top:8px"><button class="btn small" id="ped-addkey">+ Add a key press</button><span class="note" id="n-ped"></span></div>
+    </div>
+    <div class="card" id="pstuck">
+      <h2>If a part gets stuck <small>for this path</small></h2>
+      <div class="row" data-search="stuck stage not opened replay respawn reset character checkpoint"><span class="lab" style="flex:0 0 auto">Next area not opened</span><input class="in num" id="st-after" inputmode="numeric" style="width:70px" aria-label="Seconds"><span class="unit">s after the part ended. Then</span>
+        <select class="in" id="st-then" aria-label="Then"><option value="off">do nothing (wait)</option><option value="replay">play the part again</option><option value="checkpoint">play it again from its checkpoint</option><option value="reset">respawn, then the stage's parts again</option></select></div>
+      <div class="row"><span class="lab" style="flex:0 0 auto">Still stuck after 2 tries</span><select class="in" id="st-then2" aria-label="After 2 tries"><option value="off">do nothing (wait)</option><option value="reset">respawn, then the stage's parts again</option></select></div>
+      <p class="help">Off unless you set it. It only acts while the macro can read the area counter (1/3, 2/3…), never on a guess. Respawn is Roblox's own (Esc, R, Enter): you come back at the start of the stage, and the macro plays the stage's parts from the start.</p>
+    </div>
+  </section>
+  <!-- GEM FARM -->
+  <section class="page" id="p-gem" hidden>
+    <h1>Gem Farm</h1>
+    <div class="grid2">
+      <div class="card">
+        <h2>Auto gem farm <small>goes there by itself</small></h2>
+        <div class="row" data-search="auto gem farm which farm curse city street"><label for="gem_spot">Farm</label><select class="in" id="gem_spot" data-g="gem_spot" data-k="gem_spot" aria-label="What the auto gem farm does"><option value="curse_street">Curse City - Street 3 Camps</option><option value="curse_roof30">Cursed Street 30 minutes farm</option></select></div>
+        <div class="note" data-note="gem_spot"></div>
+        <div class="row" data-search="gem farm key end change trip"><span class="lab">Key</span><span class="k mono chip" data-key="gem">End</span><button class="btn small" data-capture="gem">Change</button></div>
+        <div class="row" data-search="street reset kills gem cap nonstop"><label for="street_on">Reset trip every<br><small class="unit">Travels Champion City &gt; Curse City and walks back. That resets the gem cap.</small></label><input class="in num" id="street_reset_kills" data-g="street_reset" data-k="street_reset_kills" inputmode="numeric"><span class="unit">kills</span><span class="sw"><input type="checkbox" id="street_on" data-g="street_reset" data-k="on"><span></span></span></div>
+        <div class="note" data-note="street_reset"></div>
+        <p class="help">The farm picked here is what <span data-key="gem">End</span> and the queue's Gem farm step do. Curse City - Street 3 Camps: travels to the street spot, finds the 3 camps by itself and farms them (nothing to set up). Reset trip switched off, or 0 kills: it farms nonstop with no reset trip (gems per hour drop after about 800 kills). If the street doesn't work out, it farms the rooftop for 30 minutes, then tries the street again.<br>Cursed Street 30 minutes farm: Champion City &gt; Curse City, walks to the rooftop, looks from above and farms its 3 camps for 30 minutes, then the trip again. In the queue its step is "Gem Farm - 30 Minutes".</p>
+      </div>
+      <div class="card">
+        <h2>Gem farm here <small data-key="farm">F6</small></h2>
+        <label class="opt" data-search="farm sway a d side"><input type="radio" name="farm_mode" value="sway" data-g="farm_mode" data-k="farm_mode"><span>Sway<small>A and D, side to side.</small></span></label>
+        <label class="opt" data-search="farm camp points own camps anywhere 2 6 set"><input type="radio" name="farm_mode" value="points" data-g="farm_mode" data-k="farm_mode"><span>Camp points<small>Use it anywhere: any city, any 2 to 6 camps you can see on the screen. Save several sets and switch between them.</small></span></label>
+        <div class="note" data-note="farm_mode"></div>
+        <div class="row setrow" data-search="set camp spots points f8 count how many">
+          <span class="lab" style="flex:0 0 auto">Camps</span><select class="in" id="pt-n" aria-label="How many camps"><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select>
+          <button class="btn acc big" id="pt-setup">Set camp spots</button>
+        </div>
+        <div class="keyrow" data-search="camp spot key f8 f6 hotkey change">
+          <button class="bigkey" type="button" title="Click to change this key"><span class="mono" data-key="camp">F8</span><small>saves a camp spot</small></button>
+          <button class="bigkey" type="button" title="Click to change this key"><span class="mono" data-key="farm">F6</span><small>starts and stops the farm</small></button>
+          <span class="unit">Click a key to change it.</span>
+        </div>
+        <div class="banner steps" id="camp-banner" hidden></div>
+        <div class="note" id="n-points"></div>
+        <p class="help">Camp points: stand where you want to farm, zoom out and pan up so you see the camps. Pick how many, press Set camp spots, and in Roblox put the mouse on each camp and press <span data-key="camp">F8</span>. Then <span data-key="farm">F6</span>. Keep the camera as it was when you set them. Setting them again replaces the old ones.</p>
+        <details class="more" data-search="camp points saved sets name delete several">
+          <summary>More: keep several sets</summary>
+          <div class="row"><label for="pt-set" style="flex:0 0 auto">Set in use</label><select class="in" id="pt-set" style="flex:1 1 120px;min-width:0" aria-label="Camp point set"></select><button class="btn small" id="pt-del">Delete</button></div>
+          <div class="row"><label for="pt-name" style="flex:0 0 auto">Name for a new set</label><input class="in" id="pt-name" placeholder="Name (optional)" style="flex:1 1 100px;min-width:0" aria-label="Name of the new set" maxlength="24"></div>
+          <div class="row" id="pt-oldrow" hidden><span class="lab">You already have camp spots saved</span><button class="btn small" id="pt-old">Copy them into a set</button></div>
+          <p class="help">Type a name, then press Set camp spots: the spots are saved as their own set and the others are kept. With no name, Set camp spots always replaces "My camps".</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- GETO -->
+  <section class="page" id="p-geto" hidden>
+    <h1>Geto</h1>
+    <div class="card">
+      <h2>How it works</h2>
+      <p class="help" style="margin-top:0">Geto runs from the Queue: add a Geto step there. The macro travels to Curse City, walks to him, kills him, waits for the rewards and claims them. If he is dead and back later than your wait, it skips him and goes on, and it remembers when he is back.</p>
+      <div class="row"><span class="lab">Geto kills this session</span><b id="geto-kills">0</b></div>
+      <div class="row"><span class="lab">Wait setting</span><button class="link" data-goto="queue" data-focus="geto_wait">Queue &gt; Options</button></div>
+    </div>
+  </section>
+
+  <!-- CARDS -->
+  <section class="page" id="p-cards" hidden>
+    <h1>Cards</h1>
+    <p class="lead">The macro picks the highest card on your list. If none of them is offered, it picks a random one.</p>
+    <div class="grid2">
+      <div class="card">
+        <div class="head"><h2>Priority <small>best first</small></h2><span class="note" id="n-cards"></span></div>
+        <div class="list" id="clist"></div>
+        <div class="row" style="margin-top:6px"><button class="btn small" id="cards-reset">Back to the default order</button></div>
+      </div>
+      <div class="card">
+        <h2>Not used <small>click one to add it</small></h2>
+        <div class="chips" id="cpool"></div>
+        <p class="help" id="cinfo">Hover a card to see what it does.</p>
+        <h2 style="margin-top:18px">Add a card by name</h2>
+        <div class="row" data-search="add card name custom"><input class="in wide" id="cname" placeholder="Exactly like the card shows it, e.g. Giant Slayer" aria-label="Card name"><button class="btn small" id="cadd">Add</button></div>
+        <p class="help">Cards you added yourself show an × in the lists: that deletes them.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- REJOIN -->
+  <section class="page" id="p-rejoin" hidden>
+    <h1>Rejoin</h1>
+    <p class="lead">When Roblox disconnects or closes, the macro waits, closes that Roblox, opens your server again and carries on.</p>
+    <div class="grid2">
+      <div class="card">
+        <h2>Auto rejoin</h2>
+        <div class="row" data-search="auto rejoin on off disconnect"><label for="rejoin_on">Rejoin after a disconnect</label><span class="sw"><input type="checkbox" id="rejoin_on" data-g="rejoin" data-k="rejoin_on"><span></span></span></div>
+        <div class="row" data-search="rejoin wait seconds"><label for="rejoin_wait">Wait first</label><input class="in num" id="rejoin_wait" data-g="rejoin" data-k="rejoin_wait" inputmode="numeric"><span class="unit">seconds</span></div>
+        <div class="row" data-search="server link private privateServerLinkCode"><label for="rejoin_link">Server link</label><input class="in wide secret" id="rejoin_link" data-g="rejoin" data-k="rejoin_link" data-secret="rejoin_link_set" autocomplete="off" spellcheck="false"><button class="link" data-remove="rejoin_link">Remove</button></div>
+        <div class="row" data-search="reconnect every minutes memory"><label for="rejoin_every_min">Also reconnect every</label><input class="in num" id="rejoin_every_min" data-g="rejoin" data-k="rejoin_every_min" inputmode="numeric"><span class="unit">minutes (0 = off)</span></div>
+        <div class="row" data-search="stuck watchdog minutes nothing happens rejoin"><label for="watchdog_min">Stuck watchdog: rejoin if nothing is finished for<br><small class="unit">No raid finished / no camp done. For the raid macro and the street gem farm. 0 = off.</small></label><input class="in num" id="watchdog_min" data-g="rejoin" data-k="watchdog_min" inputmode="numeric"><span class="unit">minutes</span></div>
+        <div class="note" data-note="rejoin"></div>
+        <p class="help">Rejoining never gives up: 3 quick tries, then it keeps trying every few minutes until it is back in (or you stop it). Best link: open your private server's share link in the browser once and copy the long link it turns into (it has privateServerLinkCode= in it). Your link stays on this PC only.</p>
+      </div>
+      <div class="card">
+        <h2>Rejoin through</h2>
+        <label class="opt" data-search="rejoin browser"><input type="radio" name="rejoin_via" value="browser" data-g="rejoin" data-k="rejoin_via"><span>Your browser<small>Be signed in on roblox.com. The first time, tick "Always allow" when it asks to open Roblox.</small></span></label>
+        <label class="opt" data-search="rejoin roblox app"><input type="radio" name="rejoin_via" value="app" data-g="rejoin" data-k="rejoin_via"><span>The Roblox app<small>Only if the app itself is signed in.</small></span></label>
+        <label class="opt" data-search="rejoin roblox account manager ram web server"><input type="radio" name="rejoin_via" value="ram" data-g="rejoin" data-k="rejoin_via"><span>Roblox Account Manager<small>Its Web Server and "Allow LaunchAccount Method" must be on. Needs the long link.</small></span></label>
+        <div class="row" data-search="account manager account name"><label for="rejoin_ram_account">Account Manager account</label><input class="in" id="rejoin_ram_account" data-g="rejoin" data-k="rejoin_ram_account" autocomplete="off" spellcheck="false"></div>
+        <div class="row" data-search="account manager webserver password"><label for="rejoin_ram_password">Webserver password</label><input class="in secret" id="rejoin_ram_password" data-g="rejoin" data-k="rejoin_ram_password" data-secret="rejoin_ram_password_set" autocomplete="off" spellcheck="false"><button class="link" data-remove="rejoin_ram_password">Remove</button></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>After rejoining</h2>
+      <label class="opt" data-search="after rejoin carry on same"><input type="radio" name="rejoin_then" value="same" data-g="rejoin" data-k="rejoin_then"><span>Carry on<small>Gem farm: back to the spot and farm. Raid macro: back into Curse City on your auto raid tier.</small></span></label>
+      <label class="opt" data-search="after rejoin gem farm street"><input type="radio" name="rejoin_then" value="farm" data-g="rejoin" data-k="rejoin_then"><span>Gem farm at the street spot<small>Also if the raid macro was on.</small></span></label>
+    </div>
+  </section>
+
+  <!-- WEBHOOK -->
+  <section class="page" id="p-webhook" hidden>
+    <h1>Discord &amp; Webhook</h1>
+    <div class="grid2">
+      <div class="card">
+        <h2>Discord webhook</h2>
+        <div class="row" data-search="discord webhook url"><label for="webhook_url">Webhook URL</label><input class="in wide secret" id="webhook_url" data-g="webhook" data-k="webhook_url" data-secret="webhook_url_set" autocomplete="off" spellcheck="false"></div>
+        <div class="row"><span class="lab"></span><button class="btn small" id="whtest">Send a test</button><button class="link" data-remove="webhook_url">Remove the URL</button></div>
+        <div class="note" data-note="webhook"></div>
+        <p class="help">Discord: your channel &gt; Edit Channel &gt; Integrations &gt; Webhooks &gt; New Webhook &gt; Copy URL. Keep the URL private: anyone with it can post there.</p>
+      </div>
+      <div class="card">
+        <h2>When to post</h2>
+        <label class="opt" data-search="webhook every raids"><input type="radio" name="webhook_mode" value="raids" data-g="webhook" data-k="webhook_mode"><span>Every <input class="in num" id="webhook_raids" data-g="webhook" data-k="webhook_raids" inputmode="numeric" aria-label="Raids between posts" style="margin:0 6px"> raids</span></label>
+        <label class="opt" data-search="webhook every minutes gem farm"><input type="radio" name="webhook_mode" value="minutes" data-g="webhook" data-k="webhook_mode"><span>Every <input class="in num" id="webhook_minutes" data-g="webhook" data-k="webhook_minutes" inputmode="numeric" aria-label="Minutes between posts" style="margin:0 6px"> minutes<small>Also during the gem farm.</small></span></label>
+        <div class="row" data-search="webhook screenshot picture"><label for="webhook_shot">Include a screenshot</label><span class="sw"><input type="checkbox" id="webhook_shot" data-g="webhook" data-k="webhook_shot"><span></span></span></div>
+        <div class="row" data-search="webhook alert losses stuck"><label for="webhook_alerts">Alert: 3 losses in a row, or stuck</label><span class="sw"><input type="checkbox" id="webhook_alerts" data-g="webhook" data-k="webhook_alerts"><span></span></span></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Discord commands <small>optional: your own bot answers you, and only you</small></h2>
+      <div class="grid2" style="gap:6px 24px">
+        <div>
+          <div class="row" data-search="discord commands bot on off status pause stop screenshot"><label for="discord_on">Answer my commands</label><span class="sw"><input type="checkbox" id="discord_on" data-g="discord" data-k="discord_on"><span></span></span></div>
+          <div class="row" data-search="discord bot token"><label for="discord_token">Bot token</label><input class="in wide secret" id="discord_token" data-g="discord" data-k="discord_token" data-secret="discord_token_set" autocomplete="off" spellcheck="false"><button class="link" data-remove="discord_token">Remove</button></div>
+          <div class="row" data-search="discord channel id"><label for="discord_channel">Channel ID</label><input class="in" id="discord_channel" data-g="discord" data-k="discord_channel" inputmode="numeric" autocomplete="off"></div>
+          <div class="row" data-search="discord owner user id"><label for="discord_owner">Your user ID</label><input class="in" id="discord_owner" data-g="discord" data-k="discord_owner" inputmode="numeric" autocomplete="off"></div>
+          <div class="note" data-note="discord"></div>
+        </div>
+        <div>
+          <p class="help" style="margin-top:6px">In your channel you type <b>!status</b>, <b>!pause</b>, <b>!resume</b>, <b>!stop</b> or <b>!screenshot</b>, and your bot answers. Starting is only possible at the PC.</p>
+          <p class="help"><b>Set-up, once:</b> discord.com/developers &gt; New Application &gt; Bot &gt; Reset Token (copy it here) and turn on "Message Content Intent". Invite the bot to your own server with "Read messages" and "Send messages". In Discord, turn on Developer Mode, then right-click your channel and yourself &gt; Copy ID.</p>
+          <p class="help"><b>Is it safe?</b> It is YOUR bot: the token stays in config.json on this PC, never in the log or a report. It only listens in that one channel and only to your user ID. Never share the token; if it leaks, press Reset Token in the Developer Portal. The macro never asks for your Discord password or account token: nobody should.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+  <!-- (the Discord commands card is part of the Discord & Webhook page: see below) -->
+  <!-- HOTKEYS -->
+  <section class="page" id="p-keys" hidden>
+    <h1>Hotkeys</h1>
+    <div class="grid2">
+      <div class="card">
+        <h2>Keys</h2>
+        <div class="keys" id="keylist"></div>
+        <div class="row"><span class="lab"></span><button class="link" id="keys-reset">Back to the first keys</button></div>
+        <div class="note" id="n-keys"></div>
+        <p class="help">Press Change, then the new key (Ctrl, Alt or Shift can be held with it). Esc cancels. Two things can't share a key, and the game's own keys (W A S D Q E T, Space, arrows) need Ctrl or Alt with them. The keys work from any window (the Test keys only while Roblox is in front); the Queue, Raid macro, Auto raid and gem farm keys also stop what is running. Pause has no key until you give it one (the Pause button always works). Keys can only be changed while the macro is stopped.</p>
+      </div>
+      <div class="card">
+        <h2>Free recorder <small>your own movement, anywhere</small></h2>
+        <div class="row" data-search="free recorder record movement keys file send">
+          <span class="lab">Records W A S D, Q, E, T, Space, Shift and the Test keys' camera moves, not tied to a raid.</span>
+          <button class="btn small" id="free-cancel" hidden>Cancel</button><button class="btn small acc" id="free-rec">Record</button>
+        </div>
+        <div class="banner" id="free-banner" hidden></div>
+        <div class="note" id="n-free"></div>
+        <div id="free-out" hidden>
+          <textarea class="in" id="free-text" rows="6" readonly style="width:100%;font-family:var(--mono,monospace);font-size:12px" aria-label="The recording as text"></textarea>
+          <div class="row"><span class="lab unit" id="free-file"></span><button class="btn small" id="free-copy">Copy</button></div>
+        </div>
+        <p class="help">Press Record: Roblox comes to the front and the recording starts with your first key. <span data-key="record">Ctrl+R</span> in Roblox, or Stop &amp; save here, ends it. It is saved as a file in the macro's recordings folder, and Copy puts it on the clipboard to paste somewhere. To use it in a path: Raids &amp; Paths, open the part, Import, and paste it (or choose the file).</p>
+      </div>
+      <div class="card">
+        <h2>Auto clicker</h2>
+        <label class="opt" data-search="auto clicker repeat times"><input type="radio" name="repeat" value="times" data-g="clicker" data-k="repeat"><span>Repeat <input class="in num" id="autoclick_times" data-g="clicker" data-k="autoclick_times" inputmode="numeric" aria-label="Clicks" style="margin:0 6px"> times</span></label>
+        <label class="opt" data-search="auto clicker repeat until stopped"><input type="radio" name="repeat" value="until" data-g="clicker" data-k="repeat"><span>Repeat until stopped</span></label>
+        <div class="row" data-search="auto clicker interval ms"><span class="lab" style="flex:1 1 60px">Interval</span>
+          <input class="in num" style="width:56px" data-g="clicker" data-k="autoclick_h" inputmode="numeric" aria-label="Hours"><span class="unit">h</span>
+          <input class="in num" style="width:56px" data-g="clicker" data-k="autoclick_m" inputmode="numeric" aria-label="Minutes"><span class="unit">m</span>
+          <input class="in num" style="width:56px" data-g="clicker" data-k="autoclick_s" inputmode="numeric" aria-label="Seconds"><span class="unit">s</span>
+          <input class="in num" style="width:70px" data-g="clicker" data-k="autoclick_msec" inputmode="numeric" aria-label="Milliseconds"><span class="unit">ms</span></div>
+        <div class="note" data-note="clicker"></div>
+        <p class="help">Clicks where your mouse is, only while Roblox is in front. Press the key again to stop.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- CUSTOMIZE -->
+  <section class="page" id="p-looks" hidden>
+    <h1>Customize</h1>
+    <div class="card">
+      <h2>Theme</h2>
+      <div class="themes" id="themes"></div>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h2>Accent colour</h2>
+        <div class="row" data-search="accent colour color custom"><label for="accent">Your own accent colour</label><input type="color" id="accent" value="#f472b6" aria-label="Accent colour" style="width:44px;height:36px;padding:2px;border-radius:9px;border:1px solid var(--edge);background:var(--bg)"><button class="link" id="accent-reset">Use the theme's colour</button></div>
+        <p class="help">Changes the buttons, highlights and the glow. The theme keeps its background.</p>
+      </div>
+      <div class="card">
+        <h2>Effects</h2>
+        <div class="row" data-search="theme effect sparkles petals bubbles embers"><label for="ui_effect">Theme effect<br><small class="unit" id="fxname">Sparkles</small></label><span class="sw"><input type="checkbox" id="ui_effect" data-g="looks" data-k="ui_effect"><span></span></span></div>
+        <div class="row" data-search="reduce effects slow pc"><label for="ui_reduce">Reduce effects<br><small class="unit">Turns every effect and animation off, for slow PCs.</small></label><span class="sw"><input type="checkbox" id="ui_reduce" data-g="looks" data-k="ui_reduce"><span></span></span></div>
+        <div class="note" data-note="looks"></div>
+        <p class="help">Effects are off unless you turn them on here. They only move while this window is in view.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- GUIDE -->
+  <section class="page" id="p-guide" hidden>
+    <h1>Guide</h1>
+    <div class="card">
+      <ol class="guide">
+        <li><span>Open Roblox (1920x1080 works best) and join Anime Champions X.</span></li>
+        <li><span><b>Raid macro (<span data-key="raid">F7</span>):</b> start a raid yourself, then press <span data-key="raid">F7</span> or Start. The macro plays the raid, picks cards, opens the chests and retries.</span></li>
+        <li><span><b>Auto raid (<span data-key="autoraid">F4</span>):</b> from anywhere, the macro goes into a Curse City raid on your tier by itself, then plays.</span></li>
+        <li><span><b>Queue (<span data-key="queue">F5</span>):</b> your own loop of raid, Geto and gem farm steps. Set it up on the Queue page.</span></li>
+        <li><span><b>Gem farm:</b> <span data-key="gem">End</span> travels to the street spot and farms. <span data-key="farm">F6</span> farms where you stand.</span></li>
+        <li><span><b>Auto clicker:</b> <span data-key="click">Ctrl+K</span> clicks where your mouse is, only in Roblox.</span></li>
+        <li><span><b>Pause</b> (the button at the top; its key: <span data-key="pause">None</span>, set one on the Hotkeys page): stops on the spot and carries on from exactly there. The game itself keeps going, so pause between raids if you can.</span></li>
+        <li><span>Press the same key again, or Stop, to stop at once. While it runs it uses your keyboard and mouse: leave the PC alone. Every key can be changed on the Hotkeys page.</span></li>
+        <li><span>If something goes wrong, press <b>Send log</b> on the Dashboard and send that file to XinRosa.</span></li>
+      </ol>
+      <div class="row" style="margin-top:10px"><span class="lab"></span><button class="link" id="wizard-again">Show the first-time setup again</button></div>
+    </div>
+  </section>
+
+  </div>
+  <footer id="tip"><i></i><span id="tiptext">Tip: every change saves by itself.</span><span class="spacer"></span><span id="tipprof"></span><span id="tipcheck"></span><span id="tipright"></span></footer>
+</main>
+<div id="welcome" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="wl-title"><div class="steps" id="wl-steps"></div><h2 id="wl-title"></h2><div id="wl-body" class="stack" style="gap:12px"></div><div class="pbar"><button class="link" id="wl-skip">Skip the setup</button><span class="spacer"></span><button class="btn small" id="wl-back">Back</button><button class="btn small acc" id="wl-next">Next</button></div></div></div>
+<div id="ask" hidden><form><h2 id="ask-text"></h2><textarea class="in" id="ask-in" rows="1" spellcheck="false" autocomplete="off" aria-labelledby="ask-text"></textarea><div class="pbar"><span class="note" id="ask-note"></span><span class="spacer"></span><label class="btn small" id="ask-file" hidden>Choose a file<input type="file" id="ask-pick" accept=".rec,.txt,text/plain" hidden></label><button type="button" class="btn small" id="ask-no">Cancel</button><button type="submit" class="btn small acc" id="ask-yes">OK</button></div></form></div>
+<div id="lost" hidden><div><h2>The macro has stopped</h2><p class="unit">This window can be closed. Open XinRosa Macro again to start it.</p></div></div>
+</div>
+
+<script>
+"use strict";
+const KEY = new URLSearchParams(location.search).get("k") || "";
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const setText = (id, t) => { const e = typeof id === "string" ? document.getElementById(id) : id; t = String(t ?? ""); if (e && e.textContent !== t) e.textContent = t; };
+
+async function post(body) {
+  try {
+    const r = await fetch("/api/do", { method: "POST", headers: { "Content-Type": "application/json", "X-Key": KEY }, body: JSON.stringify(body) });
+    return await r.json();
+  } catch (e) { return { ok: false, error: "the macro isn't answering" }; }
+}
+
+/* ---- pages + side menu ---- */
+const ICON = {
+  dash: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
+  queue: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/>',
+  raid: '<path d="M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2M14.5 6.5L18 3h3v3l-3.5 3.5M5 14l4 4M7 17l-3 3M3 19l2 2"/>',
+  gem: '<path d="M6 3h12l4 6-10 12L2 9z"/><path d="M2 9h20M12 21L8 9l4-6 4 6z"/>',
+  geto: '<circle cx="12" cy="12" r="9"/><path d="M8 10h.01M16 10h.01M8 15c1.2 1.3 2.5 2 4 2s2.8-.7 4-2"/>',
+  cards: '<rect x="3" y="5" width="12" height="16" rx="2"/><path d="M9 5V4a1 1 0 011.2-1l9 1.8a1 1 0 01.8 1.2L18 17"/>',
+  rejoin: '<path d="M3 12a9 9 0 0115.5-6.3L21 8M21 3v5h-5M21 12a9 9 0 01-15.5 6.3L3 16M3 21v-5h5"/>',
+  webhook: '<path d="M4 5h16v11H9l-5 4z"/>',
+  keys: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+  looks: '<path d="M12 3a9 9 0 100 18c1.5 0 2-1 2-2 0-1.5 1-2 2.5-2H18a3 3 0 003-3c0-6-4-11-9-11z"/><circle cx="7.5" cy="11" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16.5" cy="11" r="1"/>',
+  guide: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 115 0c0 1.5-2.5 2-2.5 4M12 17h.01"/>',
+};
+const PAGES = [["dash", "Dashboard"], ["queue", "Queue"], ["raid", "Raids & Paths"], ["gem", "Gem Farm"], ["geto", "Geto"], ["cards", "Cards"],
+  ["rejoin", "Rejoin"], ["webhook", "Discord & Webhook"], ["keys", "Hotkeys"], ["looks", "Customize"], ["guide", "Guide"]];
+let page = "dash";
+function show(key, focusId) {
+  if (!PAGES.some(p => p[0] === key)) key = "dash";
+  page = key;
+  for (const [k] of PAGES) { $("#p-" + k).hidden = k !== key; }
+  $$(".nav").forEach(b => { const on = b.dataset.page === key; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  $("#pages").scrollTop = 0;
+  try { sessionStorage.setItem("page", key); } catch (e) {}
+  if (key === "cards") loadCards();
+  if (focusId) { const t = document.getElementById(focusId); if (t) { const row = t.closest(".row,.opt") || t; row.classList.remove("hl"); void row.offsetWidth; row.classList.add("hl"); row.scrollIntoView({ block: "center" }); try { t.focus({ preventScroll: true }); } catch (e) {} } }
+}
+for (const [k, name] of PAGES) {
+  const b = el("button", "nav");
+  b.dataset.page = k; b.title = name;
+  b.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON[k] + "</svg>";
+  b.append(el("span", "", name));
+  b.onclick = () => show(k);
+  $("#navs").append(b);
+}
+document.addEventListener("click", e => { const g = e.target.closest("[data-goto]"); if (g) show(g.dataset.goto, g.dataset.focus); });
+
+/* ---- search (Ctrl+K) ---- */
+const INDEX = [];
+function buildIndex() {
+  for (const [k, name] of PAGES) {
+    INDEX.push({ label: name, page: k, words: name.toLowerCase(), where: "Page" });
+    for (const r of $$("#p-" + k + " [data-search]")) {
+      const lab = (r.querySelector("label,.lab,span:not(.sw)") || r).textContent.trim().split("\n")[0].slice(0, 60);
+      const target = r.querySelector("input,button,select");
+      if (target && !target.id) target.id = "s" + INDEX.length;
+      INDEX.push({ label: lab, page: k, words: (lab + " " + r.dataset.search).toLowerCase(), where: name, focus: target ? target.id : null });
+    }
+  }
+}
+let hitSel = 0, hitList = [];
+function search(text) {
+  const box = $("#hits"); const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  box.textContent = ""; hitList = [];
+  if (!words.length) { box.hidden = true; return; }
+  hitList = INDEX.filter(i => words.every(w => i.words.includes(w))).slice(0, 8);
+  hitSel = 0;
+  if (!hitList.length) { box.append(el("small", "", "Nothing found")); box.firstChild.style.cssText = "display:block;padding:9px 10px;color:var(--muted)"; box.hidden = false; return; }
+  hitList.forEach((h, n) => { const b = el("button", n === 0 ? "sel" : ""); b.append(el("span", "", h.label), el("small", "", h.where)); b.onclick = () => pick(n); box.append(b); });
+  box.hidden = false;
+}
+function pick(n) { const h = hitList[n]; if (!h) return; $("#q").value = ""; $("#hits").hidden = true; show(h.page, h.focus); }
+$("#q").addEventListener("input", e => search(e.target.value));
+$("#q").addEventListener("keydown", e => {
+  if (e.key === "Enter") { pick(hitSel); e.preventDefault(); }
+  else if (e.key === "Escape") { e.target.value = ""; $("#hits").hidden = true; e.target.blur(); }
+  else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && hitList.length) {
+    hitSel = (hitSel + (e.key === "ArrowDown" ? 1 : -1) + hitList.length) % hitList.length;
+    $$("#hits button").forEach((b, n) => b.classList.toggle("sel", n === hitSel)); e.preventDefault();
+  }
+});
+// Ctrl+F opens the search (not Ctrl+K: that is the auto clicker's key). If one of the macro's own keys is set to Ctrl+F, the search has no key.
+const searchKeyFree = () => !(S && Object.values(S.keys).some(k => typeof k === "string" && k.toLowerCase() === "ctrl+f"));
+document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f" && searchKeyFree()) { e.preventDefault(); $("#q").focus(); $("#q").select(); } });
+document.addEventListener("click", e => { if (!e.target.closest(".search")) $("#hits").hidden = true; });
+// the bot's own keys (F4, F5, F6, F7...) must not also reload the page or open the browser's own things
+document.addEventListener("keydown", e => {
+  if (/^F([1-9]|1[01])$/.test(e.key) || ((e.ctrlKey || e.metaKey) && ["r", "p", "s", "f", "g", "u", "j", "h", "d"].includes(e.key.toLowerCase()))) e.preventDefault();
+});
+document.addEventListener("contextmenu", e => { if (!e.target.closest("input,textarea,#log")) e.preventDefault(); });
+
+/* ---- settings: every change saves by itself, group by group ---- */
+const timers = {}, noteTimers = {};
+function note(group, text, kind) {
+  const n = $('[data-note="' + group + '"]') || document.getElementById("n-" + group);
+  if (!n) return;
+  n.textContent = text; n.className = "note" + (kind ? " " + kind : "");
+  clearTimeout(noteTimers[group]);
+  if (kind === "ok") noteTimers[group] = setTimeout(() => { if (n.textContent === text) n.textContent = ""; }, 2500);
+}
+function groupValues(group) {
+  const v = {};
+  for (const i of $$('[data-g="' + group + '"]')) {
+    const k = i.dataset.k;
+    if (i.type === "radio") { if (i.checked) v[k] = i.value; }
+    else if (i.type === "checkbox") v[k] = i.checked;
+    else if (i.dataset.secret) v[k] = i.dataset.clear ? "" : i.dataset.touched && i.value.trim() ? i.value : null;   // (null = keep what is saved; an emptied field never wipes it: "Remove" does)
+    else v[k] = i.value;
+  }
+  return v;
+}
+const lastSaved = {};
+async function saveGroup(group) {
+  pending.delete(group);
+  if (group === "looks") return saveLooks();
+  const values = groupValues(group);
+  if (JSON.stringify(values) === lastSaved[group]) return;       // (nothing new since the last save: typing, then leaving the field)
+  const r = await post({ a: "save", group, values });
+  if (r.ok) { note(group, "Saved", "ok"); for (const i of $$('[data-g="' + group + '"][data-secret]')) { i.value = ""; delete i.dataset.touched; delete i.dataset.clear; } lastSaved[group] = JSON.stringify(groupValues(group)); }
+  else note(group, r.error || "not saved", "bad");
+}
+function changed(i, now) {
+  const g = i.dataset.g; if (!g) return;
+  if (i.dataset.secret) i.dataset.touched = "1";
+  i.dataset.dirty = "1";
+  clearTimeout(timers[g]); pending.add(g);
+  timers[g] = setTimeout(() => saveGroup(g), now ? 0 : 700);
+}
+const pending = new Set();
+async function flushSaves() { for (const g of [...pending]) { clearTimeout(timers[g]); await saveGroup(g); } }   // (what was typed a moment ago is saved before a profile switch)
+document.addEventListener("input", e => { const i = e.target; if (i.dataset && i.dataset.g && i.type !== "radio" && i.type !== "checkbox") changed(i, false); });
+document.addEventListener("change", e => { const i = e.target; if (i.dataset && i.dataset.g) changed(i, i.type === "radio" || i.type === "checkbox"); });
+window.addEventListener("pagehide", () => { navigator.sendBeacon && navigator.sendBeacon("/api/bye?k=" + encodeURIComponent(KEY)); });
+
+let filled = false;
+function fillSettings(cfg, all) {
+  for (const i of $$("[data-g]")) {
+    if (!all && (i.dataset.dirty || document.activeElement === i)) continue;
+    const k = i.dataset.k;
+    if (i.dataset.secret) { i.placeholder = cfg[i.dataset.secret] ? "Saved. Type here to replace it" : "Not set"; continue; }
+    let v = cfg[k];
+    if (i.dataset.g === "street_reset") { v = k === "on" ? cfg.street_reset_kills > 0 : (cfg.street_reset_kills || 800); }
+    if (i.dataset.g === "clicker" && k === "repeat") v = cfg.autoclick_times > 0 ? "times" : "until";
+    if (i.dataset.g === "clicker" && k === "autoclick_times") v = cfg.autoclick_times || 1;
+    if (v === undefined) continue;
+    if (i.type === "radio") i.checked = String(v) === i.value;
+    else if (i.type === "checkbox") i.checked = !!v;
+    else i.value = v;
+  }
+  filled = true;
+}
+
+/* ---- looks: theme, accent, effects ---- */
+const THEMES = [["space", "Space", "Sparkles", ["#07081a", "#171a3a", "#f472b6"]], ["sakura", "Sakura", "Falling petals", ["#170a14", "#3a162e", "#f9a8d4"]],
+  ["ocean", "Ocean", "Bubbles", ["#03121e", "#0a2d42", "#38bdf8"]], ["gold", "Gold", "Embers", ["#0c0a05", "#2c220e", "#fbbf24"]],
+  ["blood", "Blood", "Embers", ["#120607", "#381216", "#f87171"]], ["mint", "Mint", "Sparkles", ["#04120f", "#0c3028", "#34d399"]]];
+const FX = { space: "sparkles", sakura: "petals", ocean: "bubbles", gold: "embers", blood: "embers", mint: "sparkles" };
+let looks = { ui_theme: "space", ui_accent: "", ui_effect: false, ui_reduce: false }, fxKey = "";
+function hexRgb(h) { return [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); }
+function applyLooks() {
+  const root = document.documentElement;
+  root.dataset.theme = looks.ui_theme;
+  for (const p of ["--acc", "--acc-rgb", "--acc-ink", "--acc-text", "--acc-mid"]) root.style.removeProperty(p);
+  if (looks.ui_accent) {
+    const [r, g, b] = hexRgb(looks.ui_accent), lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    const mix = (c, t, k) => Math.round(c + (t - c) * k);
+    root.style.setProperty("--acc", looks.ui_accent);
+    root.style.setProperty("--acc-rgb", r + "," + g + "," + b);
+    root.style.setProperty("--acc-ink", lum > 0.55 ? "#14101a" : "#ffffff");
+    root.style.setProperty("--acc-text", "rgb(" + [r, g, b].map(c => mix(c, 255, 0.72)).join(",") + ")");
+    root.style.setProperty("--acc-mid", "rgb(" + [r, g, b].map(c => mix(c, 255, 0.4)).join(",") + ")");
+  }
+  $$(".th").forEach(t => t.classList.toggle("on", t.dataset.theme === looks.ui_theme));
+  const t = THEMES.find(x => x[0] === looks.ui_theme) || THEMES[0];
+  setText("fxname", t[2]);
+  $("#accent").value = looks.ui_accent || t[3][2];
+  const want = looks.ui_effect && !looks.ui_reduce ? FX[looks.ui_theme] + "|" + (looks.ui_accent || looks.ui_theme) : "";
+  if (want !== fxKey) { fxKey = want; drawFx(want ? FX[looks.ui_theme] : ""); }
+  root.toggleAttribute("data-reduce", !!looks.ui_reduce);
+}
+function drawFx(kind) {
+  const box = $("#fx"); box.textContent = "";
+  if (!kind) return;
+  let seed = 7; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  const acc = getComputedStyle(document.documentElement).getPropertyValue("--acc").trim();
+  const mid = getComputedStyle(document.documentElement).getPropertyValue("--acc-mid").trim();
+  const n = kind === "sparkles" ? 46 : 26;
+  for (let i = 0; i < n; i++) {
+    const p = el("span", "p " + kind), c = [kind === "sparkles" ? "#ffffff" : mid, acc, mid][Math.floor(rnd() * 3)];
+    const size = kind === "petals" ? 7 + rnd() * 6 : kind === "bubbles" ? 6 + rnd() * 10 : 1.2 + rnd() * 2.6;
+    p.style.cssText = "left:" + (rnd() * 100).toFixed(1) + "%;width:" + size.toFixed(1) + "px;height:" + size.toFixed(1) + "px;animation-delay:-" + (rnd() * 9).toFixed(2) + "s;" +
+      (kind === "sparkles" ? "top:" + (rnd() * 100).toFixed(1) + "%;background:" + c + ";box-shadow:0 0 6px " + c + ";animation-duration:" + (2.4 + rnd() * 2.6).toFixed(2) + "s"
+        : kind === "bubbles" ? "border:1px solid " + c + ";animation-duration:" + (6 + rnd() * 6).toFixed(1) + "s"
+        : kind === "embers" ? "background:" + c + ";box-shadow:0 0 6px " + c + ";animation-duration:" + (4 + rnd() * 5).toFixed(1) + "s"
+        : "background:" + c + ";opacity:.8;animation-duration:" + (7 + rnd() * 6).toFixed(1) + "s");
+    box.append(p);
+  }
+}
+for (const [k, name, fx, sw] of THEMES) {
+  const b = el("button", "th"); b.dataset.theme = k;
+  const s = el("span", "sw3"); for (const c of sw) { const i = el("i"); i.style.background = c; s.append(i); }
+  b.append(s, el("b", "", name), el("small", "", "Effect: " + fx));
+  b.onclick = () => { looks.ui_theme = k; looks.ui_accent = ""; applyLooks(); saveLooks(); };
+  $("#themes").append(b);
+}
+async function saveLooks() { const r = await post({ a: "save", group: "looks", values: looks }); note("looks", r.ok ? "Saved" : r.error, r.ok ? "ok" : "bad"); }
+$("#accent").addEventListener("input", e => { looks.ui_accent = e.target.value; applyLooks(); clearTimeout(timers.acc); timers.acc = setTimeout(saveLooks, 500); });
+$("#accent-reset").onclick = () => { looks.ui_accent = ""; applyLooks(); saveLooks(); };
+for (const id of ["ui_effect", "ui_reduce"]) document.getElementById(id).addEventListener("change", e => { looks[id] = e.target.checked; applyLooks(); });
+
+/* ---- queue page ---- */
+let qsteps = [], qdirty = false, qInit = false;
+function stepName(s) {
+  if (s.type === "geto") return "Geto";
+  if (s.type === "gem" && s.spot === "roof") return "Cursed Street farm · " + (s.minutes || 30) + " min";
+  if (s.type === "gem" && S && S.cfg && S.cfg.gem_spot === "curse_roof30") return "Gem Farm - 30 Minutes";
+  if (s.type === "gem") return s.minutes ? "Gem farm · " + s.minutes + " min" : "Gem farm · " + (s.kills || 800) + " kills";
+  if (s.until === "raids") return "Raid · " + (s.n || 1) + (s.n === 1 ? " raid" : " raids");
+  if (s.until === "minutes") return "Raid · " + (s.n || 10) + " min";
+  return "Raid until Geto is back";
+}
+function drawQueue() {
+  const box = $("#qlist"); box.textContent = "";
+  qsteps.forEach((s, i) => {
+    const r = el("div", "item"); r.draggable = true; r.dataset.i = i;
+    const up = el("button", "ib", "↑"), dn = el("button", "ib", "↓"), rm = el("button", "ib", "×");
+    up.title = "Move up"; dn.title = "Move down"; rm.title = "Remove this step";
+    up.setAttribute("aria-label", "Move step " + (i + 1) + " up"); dn.setAttribute("aria-label", "Move step " + (i + 1) + " down"); rm.setAttribute("aria-label", "Remove step " + (i + 1));
+    up.disabled = i === 0; dn.disabled = i === qsteps.length - 1;
+    up.onclick = () => qmove(i, i - 1); dn.onclick = () => qmove(i, i + 1); rm.onclick = () => { qsteps.splice(i, 1); qsave("Removed"); };
+    const grip = el("span", "grip", "⋮⋮"); grip.setAttribute("aria-hidden", "true");
+    r.append(grip, el("span", "n", String(i + 1).padStart(2, "0")), el("span", "t", stepName(s)), up, dn, rm);
+    r.addEventListener("dragstart", e => { r.classList.add("drag"); e.dataTransfer.setData("text/plain", String(i)); e.dataTransfer.effectAllowed = "move"; });
+    r.addEventListener("dragend", () => { r.classList.remove("drag"); $$(".item.over").forEach(x => x.classList.remove("over")); });
+    r.addEventListener("dragover", e => { e.preventDefault(); r.classList.add("over"); });
+    r.addEventListener("dragleave", () => r.classList.remove("over"));
+    r.addEventListener("drop", e => { e.preventDefault(); const from = parseInt(e.dataTransfer.getData("text/plain"), 10); if (!isNaN(from) && from !== i) qmove(from, i); });
+    box.append(r);
+  });
+  if (!qsteps.length) box.append(el("div", "note", "No steps yet: add one on the right."));
+}
+function qmove(a, b) { if (b < 0 || b >= qsteps.length) return; const [s] = qsteps.splice(a, 1); qsteps.splice(b, 0, s); qsave("Saved"); }
+async function qsave(msg) {
+  drawQueue(); qdirty = true;
+  const r = await post({ a: "queue", steps: qsteps });
+  if (r.ok) { qsteps = r.steps.map(s => { const c = Object.assign({}, s); delete c.name; return c; }); drawQueue(); note("queue", msg || "Saved", "ok"); }
+  else note("queue", r.error || "not saved", "bad");
+  qdirty = false;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-qadd]"); if (!b) return;
+  const kind = b.dataset.qadd, n = id => parseInt(document.getElementById(id).value, 10);
+  if (qsteps.length >= 20) return note("queue", "20 steps at most", "bad");
+  let s;
+  if (kind === "geto") s = { type: "geto" };
+  else if (kind === "gem") s = { type: "gem", kills: n("q-kills") };
+  else if (kind === "gem_min") s = { type: "gem", minutes: n("q-gmin") };
+  else if (kind === "gem_roof") { const m = n("q-roof"); if (m > 30 || m < 1) return note("queue", "Cursed Street farm: 1 to 30 minutes", "bad"); s = { type: "gem", spot: "roof", minutes: m }; }
+  else if (kind === "raid:raids") s = { type: "raid", until: "raids", n: n("q-raids") };
+  else if (kind === "raid:minutes") s = { type: "raid", until: "minutes", n: n("q-rmin") };
+  else s = { type: "raid", until: "geto" };
+  if (Object.values(s).some(v => typeof v === "number" && isNaN(v))) return note("queue", "type a number first", "bad");
+  const before = qsteps.slice(); qsteps.push(s);
+  qsave("Added: " + stepName(s)).then(() => { if ($("#n-queue").classList.contains("bad")) { qsteps = before; drawQueue(); } });
+});
+
+/* ---- cards page ---- */
+let cards = null;
+async function loadCards() { const r = await post({ a: "cards" }); if (r.ok) { cards = r; drawCards(); } }
+function drawCards() {
+  const list = $("#clist"), pool = $("#cpool"); list.textContent = ""; pool.textContent = "";
+  const byName = Object.fromEntries(cards.cards.map(c => [c.name, c]));
+  cards.chosen.forEach((name, i) => {
+    const c = byName[name] || { info: "" }, r = el("div", "item"); r.draggable = true; r.title = c.info;
+    const up = el("button", "ib", "↑"), dn = el("button", "ib", "↓"), rm = el("button", "ib", "−");
+    up.disabled = i === 0; dn.disabled = i === cards.chosen.length - 1; rm.title = "Don't use this card";
+    up.setAttribute("aria-label", "Move " + name + " up"); dn.setAttribute("aria-label", "Move " + name + " down"); rm.setAttribute("aria-label", "Stop using " + name);
+    up.onclick = () => cmove(i, i - 1); dn.onclick = () => cmove(i, i + 1); rm.onclick = () => { cards.chosen.splice(i, 1); csave(); };
+    const grip = el("span", "grip", "⋮⋮"); grip.setAttribute("aria-hidden", "true");
+    r.append(grip, el("span", "n", String(i + 1).padStart(2, "0")), el("span", "t", name), up, dn, rm);
+    if (c.custom) { const x = el("button", "ib", "×"); x.title = "Delete this card (you added it)"; x.setAttribute("aria-label", "Delete " + name); x.onclick = () => cdel(name); r.append(x); }
+    r.addEventListener("mouseenter", () => setText("cinfo", name + ": " + (c.info || "")));
+    r.addEventListener("dragstart", e => { r.classList.add("drag"); e.dataTransfer.setData("text/plain", String(i)); });
+    r.addEventListener("dragend", () => { r.classList.remove("drag"); $$(".item.over").forEach(x => x.classList.remove("over")); });
+    r.addEventListener("dragover", e => { e.preventDefault(); r.classList.add("over"); });
+    r.addEventListener("dragleave", () => r.classList.remove("over"));
+    r.addEventListener("drop", e => { e.preventDefault(); const from = parseInt(e.dataTransfer.getData("text/plain"), 10); if (!isNaN(from) && from !== i) cmove(from, i); });
+    list.append(r);
+  });
+  if (!cards.chosen.length) list.append(el("div", "note", "No cards on the list: the macro picks a random card."));
+  for (const c of cards.cards) {
+    if (cards.chosen.includes(c.name)) continue;
+    const b = el("button", "chip", "+ " + c.name); b.title = c.info;
+    b.onclick = () => { cards.chosen.push(c.name); csave(); };
+    b.addEventListener("mouseenter", () => setText("cinfo", c.name + ": " + (c.info || "")));
+    pool.append(b);
+    if (c.custom) { const x = el("button", "chip", "×"); x.title = "Delete " + c.name; x.setAttribute("aria-label", "Delete " + c.name); x.onclick = () => cdel(c.name); pool.append(x); }
+  }
+  if (!pool.children.length) pool.append(el("span", "note", "Every card is on your list."));
+}
+function cmove(a, b) { if (b < 0 || b >= cards.chosen.length) return; const [s] = cards.chosen.splice(a, 1); cards.chosen.splice(b, 0, s); csave(); }
+async function csave() { drawCards(); const r = await post({ a: "cards_save", chosen: cards.chosen }); note("cards", r.ok ? "Saved" : r.error, r.ok ? "ok" : "bad"); }
+async function cdel(name) { const r = await post({ a: "card_delete", name }); if (r.ok) { cards = r; drawCards(); note("cards", "Deleted", "ok"); } else note("cards", r.error, "bad"); }
+$("#cards-reset").onclick = () => { cards.chosen = cards.defaults.slice(); csave(); };
+async function cadd() { const r = await post({ a: "card_add", name: $("#cname").value }); if (r.ok) { cards = r; $("#cname").value = ""; drawCards(); note("cards", "Added", "ok"); } else note("cards", r.error, "bad"); }
+$("#cadd").onclick = cadd;
+$("#cname").addEventListener("keydown", e => { if (e.key === "Enter") cadd(); });
+
+/* ---- paths: pick, copy, record, test, edit ---- */
+const KEYROWS = ["w", "a", "s", "d", "q", "e", "t", "space", "shift", "look", "panleft", "panright", "pandown"];
+// camera moves inside a recording (a Test key pressed while recording): short names for the rows, long ones for the tip
+const CAMS = { look: ["Look", "Zoom out and look from above"], panleft: ["Pan L", "Pan a bit to the left"], panright: ["Pan R", "Pan a bit to the right"], pandown: ["Pan D", "Pan down a bit"] };
+const kLabel = k => CAMS[k] ? CAMS[k][0] : k.length === 1 ? k.toUpperCase() : k[0].toUpperCase() + k.slice(1);
+let P = null, pStage = "1", pPart = 0, pSel = -1, pZoom = 60, pHead = 0, pUndo = [], pSaveT = 0, pathsSig = "", wasRec = false;
+const pMine = () => !!(P && P.mine);
+const pKeys = () => !P ? [] : pStage === "boss" ? P.path.boss : ((P.path.stages[pStage] || [])[pPart] || { keys: [] }).keys;
+const pPartObj = () => pStage === "boss" ? null : (P.path.stages[pStage] || [])[pPart];
+const pEnd = keys => keys.reduce((m, k) => Math.max(m, k[0] + k[2]), 0);
+async function loadPath(key) {
+  const r = await post({ a: "path_get", key });
+  if (!r.ok) return note("path", r.error, "bad");
+  P = r; pUndo = []; pSel = -1; pHead = 0;
+  if (pStage !== "boss" && pPart >= (P.path.stages[pStage] || []).length) pPart = 0;
+  drawPath();
+}
+function pChange(fn, quiet) {            // every edit goes through here: undo step, redraw, save by itself
+  if (!pMine()) return note("ped", "The Default paths can't be changed: press New (copy) first", "bad");
+  pUndo.push(JSON.stringify(P.path)); if (pUndo.length > 60) pUndo.shift();
+  fn(); drawPath(quiet);
+  clearTimeout(pSaveT); pSaveT = setTimeout(pSave, 500);
+}
+async function pSave() {
+  if (!pMine()) return;
+  const r = await post({ a: "path_save", name: P.name, path: P.path });
+  const said = pSaid; pSaid = "";
+  note("ped", r.ok ? said || "Saved" : r.error || "not saved", r.ok ? "ok" : "bad");
+}
+let pSaid = "";                                           // (what to say once the next save is done, instead of "Saved")
+function drawPath(keepTable) {
+  if (!P) return;
+  const mine = pMine(), keys = pKeys(), part = pPartObj(), parts = pStage === "boss" ? [] : (P.path.stages[pStage] || []);
+  setText("ped-title", pStage === "boss" ? "Boss" : "Stage " + pStage + " · Part " + (pPart + 1));
+  setText("ped-sub", "· " + keys.length + (keys.length === 1 ? " key press" : " key presses") + " · " + pEnd(keys).toFixed(1) + " s" + (mine ? "" : " · " + P.name + " (read only)"));
+  const st = $("#ped-stages"); st.textContent = "";
+  for (const [v, t] of [["1", "Stage 1"], ["2", "Stage 2"], ["3", "Stage 3"], ["boss", "Boss"]]) {
+    const b = el("button", v === pStage ? "on" : "", t); b.setAttribute("role", "tab"); b.setAttribute("aria-selected", v === pStage);
+    b.onclick = () => { pStage = v; pPart = 0; pSel = -1; pHead = 0; drawPath(); }; st.append(b);
+  }
+  const pc = $("#ped-parts"); pc.textContent = "";
+  parts.forEach((pt, i) => { const b = el("button", "pchip" + (i === pPart ? " on" : ""), "Part " + (i + 1)); if (pt.keys.length) b.append(el("i", "", "✓")); b.onclick = () => { pPart = i; pSel = -1; pHead = 0; drawPath(); }; pc.append(b); });
+  $("#ped-trigger").hidden = pStage === "boss";
+  if (part) {
+    const g = $("#ped-gate"), gp = $("#ped-gap");
+    g.options[0].textContent = pPart === 0 ? "when the stage starts" : "after the part before it";
+    if (document.activeElement !== g) g.value = part.gate == null ? "" : String(part.gate);
+    if (document.activeElement !== gp) gp.value = part.gap;
+  }
+  for (const id of ["ped-gate", "ped-gap", "ped-left", "ped-right", "ped-addpart", "ped-delpart", "ped-clear", "ped-rec", "ped-addkey", "ped-cp", "st-after", "st-then", "st-then2", "p-rename", "p-delete"]) document.getElementById(id).disabled = !mine;
+  $("#ped-left").disabled = !mine || pPart === 0; $("#ped-right").disabled = !mine || pPart >= parts.length - 1;
+  $("#ped-delpart").disabled = !mine || parts.length <= 1; $("#ped-undo").disabled = !pUndo.length;
+  $("#ped-copy").disabled = !keys.length; $("#ped-paste").disabled = !mine || !pClip;
+  $("#ped-test").disabled = !keys.length; setText("ped-test", S && S.ptest ? "■ Stop test" : pHead > 0.005 ? "▶ Test from " + pHead.toFixed(1) + " s" : "▶ Test");
+  $("#ped-cp").hidden = pStage === "boss"; if (part) setText("ped-cp", part.checkpoint != null && Math.abs(part.checkpoint - pHead) < 0.005 ? "Remove checkpoint" : "Checkpoint here");
+  const sk = P.path.stuck;
+  if (document.activeElement !== $("#st-after")) $("#st-after").value = sk.after; $("#st-then").value = sk.then; $("#st-then2").value = sk.then2;
+  drawTimeline(); if (!keepTable) drawTable();
+}
+function drawTimeline() {
+  const box = $("#tl"), keys = pKeys(), part = pPartObj(), dur = Math.max(6, Math.ceil(pEnd(keys) + 2)), W = 58 + dur * pZoom;
+  box.textContent = ""; box.style.width = W + "px";
+  const axis = el("div", "tl-axis"), step = pZoom >= 90 ? 1 : pZoom >= 40 ? 2 : 5;
+  axis.append(el("span", "tl-lab", "s"));
+  for (let t = 0; t <= dur; t += step) { const k = el("div", "tl-tick", t + "s"); k.style.left = 58 + t * pZoom + "px"; axis.append(k); }
+  axis.onclick = e => { const x = e.clientX - box.getBoundingClientRect().left - 58; if (x >= 0) { pHead = Math.max(0, Math.round(x / pZoom * 20) / 20); drawPath(true); } };
+  box.append(axis);
+  const rows = KEYROWS.filter(k => ["w", "a", "s", "d", "q", "space"].includes(k) || keys.some(x => x[1] === k));
+  for (const rk of rows) {
+    const row = el("div", "tl-row"); row.append(el("span", "tl-lab", kLabel(rk)));
+    keys.forEach((k, i) => {
+      if (k[1] !== rk) return;
+      const b = el("div", "tl-bar" + (i === pSel ? " sel" : "")); b.style.left = 58 + k[0] * pZoom + "px"; b.style.width = Math.max(4, k[2] * pZoom) + "px";
+      b.title = CAMS[rk] ? CAMS[rk][1] + " (camera move) · " + k[0].toFixed(2) + " s" : kLabel(rk) + " · " + k[0].toFixed(2) + " s, held " + k[2].toFixed(2) + " s";
+      b.addEventListener("pointerdown", e => barDrag(e, i, b));
+      row.append(b);
+    });
+    box.append(row);
+  }
+  const head = el("div", "tl-head"); head.style.left = 58 + pHead * pZoom + "px"; box.append(head);
+  if (part && part.checkpoint != null) { const c = el("div", "tl-cp"); c.style.left = 58 + part.checkpoint * pZoom + "px"; c.append(el("span", "", "checkpoint")); box.append(c); }
+}
+function barDrag(e, i, b) {
+  if (!pMine()) return;
+  e.preventDefault(); b.setPointerCapture(e.pointerId);
+  const keys = pKeys(), k = keys[i], x0 = e.clientX, at0 = k[0], held0 = k[2], resize = e.offsetX > b.offsetWidth - 7, before = JSON.stringify(P.path);
+  let moved = false;
+  const move = ev => {
+    const d = (ev.clientX - x0) / pZoom; moved = moved || Math.abs(ev.clientX - x0) > 2;
+    if (resize) k[2] = Math.min(120, Math.max(0.03, Math.round((held0 + d) * 100) / 100)); else k[0] = Math.min(300, Math.max(0, Math.round((at0 + d) * 100) / 100));
+    b.style.left = 58 + k[0] * pZoom + "px"; b.style.width = Math.max(4, k[2] * pZoom) + "px";
+  };
+  const up = () => {
+    b.removeEventListener("pointermove", move); b.removeEventListener("pointerup", up); b.removeEventListener("pointercancel", up);
+    if (moved) { pUndo.push(before); const obj = k; keys.sort((a, c) => a[0] - c[0]); pSel = keys.indexOf(obj); drawPath(); clearTimeout(pSaveT); pSaveT = setTimeout(pSave, 500); }
+    else { pSel = i; drawPath(); const tr = $("#ktable").children[i]; if (tr) tr.scrollIntoView({ block: "nearest" }); }
+  };
+  b.addEventListener("pointermove", move); b.addEventListener("pointerup", up); b.addEventListener("pointercancel", up);
+}
+function drawTable() {
+  const tb = $("#ktable"), keys = pKeys(), mine = pMine(); tb.textContent = "";
+  keys.forEach((k, i) => {
+    const tr = el("tr", i === pSel ? "sel" : ""), sel = el("select", "in"), at = el("input", "in num"), held = el("input", "in num"), x = el("button", "ib", "×");
+    for (const rk of KEYROWS) { const o = el("option", "", kLabel(rk)); o.value = rk; sel.append(o); }
+    sel.value = k[1]; at.value = k[0].toFixed(2); held.value = k[2].toFixed(2); at.inputMode = held.inputMode = "decimal";
+    sel.setAttribute("aria-label", "Key"); at.setAttribute("aria-label", "Starts at, seconds"); held.setAttribute("aria-label", "Holds for, seconds"); x.setAttribute("aria-label", "Remove key press " + (i + 1));
+    sel.disabled = at.disabled = held.disabled = x.disabled = !mine;
+    const ends = el("td", "mono", (k[0] + k[2]).toFixed(2) + " s");
+    sel.onchange = () => pChange(() => { k[1] = sel.value; });
+    const num = (inp, idx, lo, hi) => { inp.onchange = () => { const v = parseFloat(inp.value.replace(",", ".")); if (isNaN(v) || v < lo || v > hi) { inp.value = k[idx].toFixed(2); return note("ped", "a number from " + lo + " to " + hi, "bad"); } pChange(() => { k[idx] = Math.round(v * 1000) / 1000; const obj = k; keys.sort((a, c) => a[0] - c[0]); pSel = keys.indexOf(obj); }); }; };
+    num(at, 0, 0, 300); num(held, 2, 0.02, 120);
+    x.onclick = () => pChange(() => { keys.splice(i, 1); pSel = -1; });
+    tr.onclick = e => { if (!e.target.closest("input,select,button") && pSel !== i) { pSel = i; drawPath(); } };
+    const td = (...c) => { const d = el("td"); d.append(...c); return d; };
+    tr.append(td(el("span", "mono unit", String(i + 1).padStart(2, "0"))), td(sel), td(at, el("span", "unit", " s")), td(held, el("span", "unit", " s")), ends, td(x));
+    tb.append(tr);
+  });
+  if (!keys.length) { const tr = el("tr"), d = el("td", "unit", pMine() ? "No key presses yet: press Record, or add them here." : "No key presses."); d.colSpan = 6; tr.append(d); tb.append(tr); }
+}
+$("#pathsel").onchange = async e => { const r = await post({ a: "save", group: "path", values: { path: e.target.value } }); note("path", r.ok ? "Saved" : r.error, r.ok ? "ok" : "bad"); loadPath(e.target.value); };
+function ask(text, value, opts) {          // a small question box; gives the typed text, or null when cancelled
+  return new Promise(done => {
+    const box = $("#ask"), inp = $("#ask-in"), o = opts || {};
+    setText("ask-text", text); inp.value = value || ""; inp.rows = o.rows || 1; inp.readOnly = !!o.readOnly; setText("ask-yes", o.ok || "OK"); setText("ask-note", o.note || "");
+    const fb = $("#ask-file"); fb.hidden = !o.file; $("#ask-pick").value = "";
+    $("#ask-pick").onchange = async e => { const f = e.target.files[0]; if (f && f.size < 2000000) inp.value = await f.text(); };
+    box.hidden = false; inp.focus(); inp.select();
+    const end = v => { box.hidden = true; box.querySelector("form").onsubmit = $("#ask-no").onclick = inp.onkeydown = null; done(v); };
+    box.querySelector("form").onsubmit = e => { e.preventDefault(); end(inp.value.trim()); };
+    $("#ask-no").onclick = () => end(null);
+    inp.onkeydown = e => { if (e.key === "Escape") end(null); else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); end(inp.value.trim()); } };
+  });
+}
+$("#p-new").onclick = async () => {
+  const name = await ask("A name for your new path (it starts as a copy of " + P.name + ")", "My path"); if (!name) return;
+  const r = await post({ a: "path_new", name, copy_of: P.key }); if (!r.ok) return note("path", r.error, "bad");
+  await post({ a: "save", group: "path", values: { path: r.key } }); pathsSig = ""; note("path", "Made: it is now the path the macro plays", "ok"); loadPath(r.key);
+};
+$("#p-rename").onclick = async () => { const name = await ask("New name for " + P.name, P.name); if (!name || name === P.name) return; const r = await post({ a: "path_rename", name: P.name, new: name }); if (!r.ok) return note("path", r.error, "bad"); pathsSig = ""; loadPath(r.key); };
+arm2($("#p-delete"), "Delete", "Click again to delete", async () => { const r = await post({ a: "path_delete", name: P.name }); if (!r.ok) return note("path", r.error, "bad"); pathsSig = ""; note("path", "Deleted", "ok"); loadPath("new"); });
+$("#p-share").onclick = async () => {
+  const r = await post({ a: "path_export", key: P.key }); if (!r.ok) return note("path", r.error, "bad");
+  try { await navigator.clipboard.writeText(r.code); note("path", "Copied: paste the code to a friend (it holds the path only, nothing about you)", "ok"); }
+  catch (e) { await ask("Copy this code and send it to a friend", r.code, { rows: 6, readOnly: true, ok: "Done", note: "It holds the path only, nothing about you." }); }
+};
+$("#p-import").onclick = async () => {
+  const code = await ask("Paste a path code (XRPATH2:…), a Free recorder recording, or an old .rec / .txt recording", "", { rows: 8, ok: "Import", file: true, note: "A recording goes into the part that is shown." }); if (!code) return;
+  if (!code.replace(/\s/g, "").startsWith("XRPATH")) {
+    const k = await post({ a: "recording_keys", text: code }); if (!k.ok) return note("path", k.error, "bad");
+    if (!pMine()) return note("path", "Make your own copy first (New), then import the recording into a part", "bad");
+    pChange(() => { if (pStage === "boss") P.path.boss = k.keys; else { pPartObj().keys = k.keys; pPartObj().checkpoint = null; } pSel = -1; });
+    return note("path", "Recording loaded into " + (pStage === "boss" ? "the boss part" : "stage " + pStage + ", part " + (pPart + 1)) + ": " + k.keys.length + " key presses", "ok");
+  }
+  const r = await post({ a: "path_import", code }); if (!r.ok) return note("path", r.error, "bad"); pathsSig = ""; note("path", "Imported: pick it in the list to see and use it", "ok"); };
+function arm2(btn, label, armed, fn) { let t = 0; btn.onclick = () => { if (Date.now() - t > 4000) { t = Date.now(); btn.textContent = armed; setTimeout(() => { btn.textContent = label; }, 4000); return; } t = 0; btn.textContent = label; fn(); }; }
+$("#ped-gate").onchange = e => pChange(() => { pPartObj().gate = e.target.value ? parseInt(e.target.value, 10) : null; });
+$("#ped-gap").onchange = e => { const v = parseFloat(e.target.value.replace(",", ".")); if (isNaN(v) || v < 0 || v > 300) { e.target.value = pPartObj().gap; return note("ped", "a number from 0 to 300", "bad"); } pChange(() => { pPartObj().gap = v; }); };
+$("#ped-left").onclick = () => pChange(() => { const a = P.path.stages[pStage]; [a[pPart - 1], a[pPart]] = [a[pPart], a[pPart - 1]]; pPart--; });
+$("#ped-right").onclick = () => pChange(() => { const a = P.path.stages[pStage]; [a[pPart + 1], a[pPart]] = [a[pPart], a[pPart + 1]]; pPart++; });
+$("#ped-addpart").onclick = () => pChange(() => { const a = P.path.stages[pStage]; if (a.length >= 12) return note("ped", "12 parts at most", "bad"); a.splice(pPart + 1, 0, { gate: null, gap: 0, keys: [], checkpoint: null }); pPart++; pSel = -1; });
+arm2($("#ped-delpart"), "Delete part", "Click again to delete", () => pChange(() => { P.path.stages[pStage].splice(pPart, 1); pPart = Math.max(0, pPart - 1); pSel = -1; }));
+arm2($("#ped-clear"), "Clear", "Click again to clear", () => pChange(() => { if (pStage === "boss") P.path.boss = []; else { pPartObj().keys = []; pPartObj().checkpoint = null; } pSel = -1; pSaid = "Cleared. Undo brings it back."; }));
+let pClip = null, pClipFrom = "";                      // Copy / Paste: one part's key presses, into any part of any of your paths
+$("#ped-copy").onclick = () => { const k = pKeys(); if (!k.length) return note("ped", "This part has no key presses to copy", "bad"); pClip = JSON.stringify(k); pClipFrom = pStage === "boss" ? "the boss part" : "stage " + pStage + ", part " + (pPart + 1); drawPath(); note("ped", "Copied " + pClipFrom + " (" + k.length + " key presses). Open the part it should go into and press Paste.", "ok"); };
+$("#ped-paste").onclick = () => { if (!pClip) return; pChange(() => { const k = JSON.parse(pClip); if (pStage === "boss") P.path.boss = k; else { pPartObj().keys = k; pPartObj().checkpoint = null; } pSel = -1; pSaid = "Pasted " + pClipFrom + " here (" + k.length + " key presses). Undo brings the old part back."; }); };
+$("#ped-addkey").onclick = () => pChange(() => { const keys = pKeys(), at = Math.round((pHead > 0 ? pHead : pEnd(keys)) * 100) / 100, k = [at, "w", 0.5]; keys.push(k); keys.sort((a, c) => a[0] - c[0]); pSel = keys.indexOf(k); });
+$("#ped-cp").onclick = () => pChange(() => { const pt = pPartObj(); pt.checkpoint = pt.checkpoint != null && Math.abs(pt.checkpoint - pHead) < 0.005 ? null : pHead; });
+$("#ped-undo").onclick = () => { if (!pUndo.length) return; P.path = JSON.parse(pUndo.pop()); if (pStage !== "boss" && pPart >= P.path.stages[pStage].length) pPart = 0; pSel = -1; drawPath(); clearTimeout(pSaveT); pSaveT = setTimeout(pSave, 300); };
+$("#ped-zin").onclick = () => { pZoom = Math.min(240, Math.round(pZoom * 1.5)); drawTimeline(); };
+$("#ped-zout").onclick = () => { pZoom = Math.max(15, Math.round(pZoom / 1.5)); drawTimeline(); };
+for (const id of ["st-after", "st-then", "st-then2"]) document.getElementById(id).onchange = () => {
+  const after = parseFloat($("#st-after").value); if (isNaN(after) || after < 10 || after > 600) { $("#st-after").value = P.path.stuck.after; return note("ped", "stuck after: 10 to 600 s", "bad"); }
+  pChange(() => { P.path.stuck = { after, then: $("#st-then").value, then2: $("#st-then2").value }; });
+};
+$("#ped-test").onclick = async () => {
+  if (S && S.ptest) { await post({ a: "path_test_stop" }); return; }
+  const what = pStage === "boss" ? "the boss part" : "stage " + pStage + ", part " + (pPart + 1);
+  const r = await post({ a: "path_test", keys: pKeys(), what, start: pHead });
+  note("ped", r.ok ? "It plays in Roblox in 3 seconds, from where you stand. Stop test (here) or F7 ends it." : r.error, r.ok ? "ok" : "bad");
+};
+$("#ped-rec").onclick = async () => {
+  if (Date.now() - recAt < 1200) return;                  // (a double click is one click)
+  recAt = Date.now();
+  if (S && S.rec.armed) { await post({ a: "rec_stop" }); return; }
+  clearTimeout(pSaveT); await pSave();
+  recBefore = JSON.stringify(P.path);                     // (so Undo can bring the old part back afterwards)
+  const r = await post({ a: "rec_arm", name: P.name, stage: pStage, index: pPart }); if (!r.ok) note("ped", r.error, "bad");
+};
+let recAt = 0, recBefore = "", wasTest = false;
+$("#ped-reccancel").onclick = () => post({ a: "rec_cancel" });
+function paintPaths(s) {
+  const sig = JSON.stringify(s.paths) + s.cfg.path, sel = $("#pathsel");
+  if (sig !== pathsSig) {
+    pathsSig = sig; sel.textContent = "";
+    for (const p of s.paths) { const o = el("option", "", p.name); o.value = p.key; sel.append(o); }
+    sel.value = s.cfg.path;
+    if (!P || P.key !== s.cfg.path) loadPath(s.cfg.path);
+  }
+  const b = $("#ped-banner"), r = s.rec, rk = s.keys.record;
+  if (r.armed) {
+    b.hidden = false; b.className = "banner" + (r.on ? " rec" : "");
+    const end = (rk && rk !== "None" ? "press " + rk + " in Roblox, or " : "") + "come back here and click Stop & save";
+    setText(b, r.count ? "Recording… " + r.secs.toFixed(1) + " s · " + r.count + (r.count === 1 ? " key press" : " key presses") + " · when the part is done, " + end + " (Esc or Cancel keeps the old part)"
+      : "Recording starts with your first key in Roblox (W A S D Q E T Space Shift, and the Test keys' camera moves). When the part is done, " + end + ". Esc or Cancel keeps the part as it is.");
+    setText("ped-rec", "■ Stop & save"); $("#ped-reccancel").hidden = false;
+  } else {
+    if (wasRec) {
+      const saved = (r.last || "").startsWith("saved"), before = recBefore; recBefore = "";
+      note("ped", r.last ? "Recording " + r.last + (saved ? ". Undo brings the old part back." : "") : "", saved ? "ok" : "");
+      setText("ped-rec", "Record"); $("#ped-reccancel").hidden = true;
+      if (P) loadPath(P.key).then(() => { if (saved && before && pMine()) { pUndo.push(before); $("#ped-undo").disabled = false; } });
+    }
+    b.hidden = !s.ptest; if (s.ptest) { b.className = "banner"; setText(b, "Testing in Roblox… click Stop test here, or press a stop key (F7) in Roblox."); }
+  }
+  if (P && s.ptest !== wasTest) { wasTest = s.ptest; drawPath(); }
+  if (P) for (const id of ["ped-clear", "ped-delpart", "ped-rec", "ped-paste"]) if (s.ptest) document.getElementById(id).disabled = true;
+  if (P) $("#ped-test").disabled = !!r.armed || (!s.ptest && !pKeys().length);
+  wasRec = !!r.armed;
+}
+
+/* ---- health, Send log, the first-time setup and What's new ---- */
+function paintHealth(s) {
+  const SHORT = { "Display scaling": "Scaling", "Roblox window": "Roblox", "Stuck watchdog": "Watchdog", "Discord commands": "Discord", "Keys fired late": "Late keys" };
+  const rows = s.checks.map(c => [c.state === "ok" ? "" : c.state, SHORT[c.name] || c.name, c.text]);
+  rows.push([s.cfg.rejoin_on ? "" : "off", "Rejoin", s.cfg.rejoin_on ? "on · after " + s.cfg.rejoin_wait + " s" : "off"]);
+  for (const x of (s.health || [])) rows.push([x.state === "ok" ? "" : x.state, SHORT[x.name] || x.name, x.text]);
+  const sig = JSON.stringify(rows), box = $("#health");
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig; box.textContent = "";
+  for (const [cls, name, text] of rows) { const r = el("div", "hrow " + cls); r.title = name + ": " + text; r.append(el("i"), el("b", "", name), el("span", "", text)); box.append(r); }
+  const bad = rows.filter(r => r[0] === "warn" || r[0] === "bad").length, sum = $("#health-sum");
+  sum.textContent = bad ? bad + (bad === 1 ? " thing to look at" : " things to look at") : "All good"; sum.className = "note " + (bad ? "bad" : "ok");
+  $("#q-kbd").hidden = !searchKeyFree();
+  setText("tipcheck", bad ? "Startup checks: " + bad + " to look at" : "Startup checks: all good");
+}
+$("#sendlog").onclick = async () => { const r = await post({ a: "send_log" }); const n = $("#lognote"); n.textContent = r.ok ? "Made: " + r.file + " (on your Desktop). Send that file to XinRosa." : r.error; n.className = "note " + (r.ok ? "ok" : "bad"); };
+$("#wizard-again").onclick = () => post({ a: "wizard_again" });
+let wl = null, wlStep = 0;
+function paintWelcome(s) {
+  const f = s.first, box = $("#welcome");
+  if (!f) { if (wl) { wl = null; box.hidden = true; } return; }
+  if (wl && wl.kind === f.kind) { if (f.kind === "wizard" && wlStep === 0) wlChecks(s); return; }
+  wl = f; wlStep = 0; box.hidden = false; drawWelcome();
+}
+function wlChecks(s) {
+  const box = $("#wl-checks"); if (!box) return;
+  const sig = JSON.stringify(s.checks); if (box.dataset.sig === sig) return; box.dataset.sig = sig; box.textContent = "";
+  for (const c of s.checks) { const r = el("div", "hrow " + (c.state === "ok" ? "" : c.state)); r.append(el("i"), el("b", "", c.name), el("span", "", c.text)); r.querySelector("span").style.whiteSpace = "normal"; box.append(r); }
+}
+function drawWelcome() {
+  const body = $("#wl-body"), steps = $("#wl-steps"); body.textContent = ""; steps.textContent = "";
+  const p = t => { const e = el("p", "", t); body.append(e); return e; };
+  if (wl.kind === "new") {
+    setText("wl-title", "What's new in version " + wl.v);
+    const ul = el("ul"); for (const n of wl.notes) ul.append(el("li", "", n)); body.append(ul);
+    $("#wl-skip").hidden = $("#wl-back").hidden = true; setText("wl-next", "Got it"); return;
+  }
+  for (let i = 0; i < 4; i++) steps.append(el("i", i <= wlStep ? "on" : ""));
+  $("#wl-skip").hidden = false; $("#wl-back").hidden = wlStep === 0; setText("wl-next", wlStep === 3 ? "Finish" : "Next");
+  if (wlStep === 0) {
+    setText("wl-title", "Welcome to XinRosa Macro");
+    p("Four short steps and you are set. First, this PC and Roblox:");
+    const c = el("div", "stack"); c.id = "wl-checks"; body.append(c); if (S) wlChecks(S);
+    p("Open Roblox, join Anime Champions X and make the window as big as you can (1920x1080 works best). This list updates by itself.");
+  } else if (wlStep === 1) {
+    setText("wl-title", "The keys");
+    p("They work from any window. The key that starts something also stops it.");
+    const g = el("div", "keys"); if (S) for (const [name, label] of Object.entries(S.key_labels)) g.append(el("span", "", label), el("span", "k", S.keys[name]), el("span"));
+    body.append(g);
+    p("No End key on your keyboard, or a key you'd rather have? Change any of them later on the Hotkeys page.");
+  } else if (wlStep === 2) {
+    setText("wl-title", "Discord reports (optional)");
+    p("Paste a webhook URL and the macro posts your raids, gems and problems in your own channel. Leave it empty to skip.");
+    const i = el("input", "in wide secret"); i.id = "wl-hook"; i.placeholder = S && S.cfg.webhook_url_set ? "Saved. Type here to replace it" : "https://discord.com/api/webhooks/…"; i.autocomplete = "off"; i.spellcheck = false; i.setAttribute("aria-label", "Webhook URL");
+    const n = el("div", "note"); n.id = "wl-note"; body.append(i, n);
+    p("In Discord: your channel > Edit Channel > Integrations > Webhooks > New Webhook > Copy URL. Keep it private.");
+  } else {
+    setText("wl-title", "Try it");
+    const ul = el("ul"); for (const t of ["Start a raid yourself in Roblox.", "Press Start here, or " + (S ? S.keys.raid : "F7") + " from any window. The macro plays the raid, picks cards and retries.", "Press the same key (or Stop) to stop at once. The Pause button holds it and carries on from the same spot (give Pause a key on the Hotkeys page if you like).", "While it runs it uses your keyboard and mouse: leave the PC alone.", "Something wrong? Dashboard > Send log, and send that file to XinRosa."]) ul.append(el("li", "", t));
+    body.append(ul);
+  }
+}
+$("#wl-back").onclick = () => { wlStep = Math.max(0, wlStep - 1); drawWelcome(); };
+$("#wl-skip").onclick = () => post({ a: "welcome_done" });
+$("#wl-next").onclick = async () => {
+  if (wl.kind === "wizard" && wlStep === 2) {
+    const v = $("#wl-hook").value.trim();
+    if (v) { const i = $("#webhook_url"); i.value = v; i.dataset.touched = "1"; delete lastSaved.webhook; const r = await post({ a: "save", group: "webhook", values: groupValues("webhook") }); i.value = ""; delete i.dataset.touched;
+      if (!r.ok) { const n = $("#wl-note"); n.textContent = r.error; n.className = "note bad"; return; } }
+  }
+  if (wl.kind === "wizard" && wlStep < 3) { wlStep++; drawWelcome(); return; }
+  await post({ a: "welcome_done" });
+};
+
+/* ---- profiles ---- */
+let profSig = "";
+function paintProfile(s) {
+  const sig = JSON.stringify([s.profile, s.profiles]), sel = $("#prof-sel");
+  if (sig !== profSig) {
+    const changed = profSig && JSON.parse(profSig)[0] !== s.profile;
+    profSig = sig; sel.textContent = "";
+    for (const n of s.profiles) { const o = el("option", "", n); o.value = n; sel.append(o); }
+    sel.value = s.profile; $("#prof-del").hidden = s.profiles.length < 2;
+    if (changed) { for (const g of Object.keys(timers)) clearTimeout(timers[g]); pending.clear(); for (const i of $$("[data-g]")) delete i.dataset.dirty; for (const k of Object.keys(lastSaved)) delete lastSaved[k]; fillSettings(s.cfg, true); qInit = false; pathsSig = ""; ptSig = ""; if (page === "cards") loadCards(); }
+  }
+  setText("tipprof", "Profile: " + s.profile + " ·");
+}
+const prof = async (what, extra) => { const r = await post(Object.assign({ a: "profile", what }, extra || {})); if (!r.ok) tip(r.error, true); return r; };
+$("#prof-sel").onchange = async e => { await flushSaves(); const r = await prof("use", { name: e.target.value }); if (!r.ok) e.target.value = S.profile; };
+$("#prof-new").onclick = async () => { await flushSaves(); const name = await ask("A name for the new profile (it starts as a copy of " + S.profile + ")", "", { note: "A profile is a whole setup: queue, tier, path, farm, rejoin and report choices, cards." }); if (name) prof("new", { name }); };
+$("#prof-ren").onclick = async () => { const name = await ask("New name for " + S.profile, S.profile); if (name && name !== S.profile) prof("rename", { new: name }); };
+arm2($("#prof-del"), "Delete", "Sure?", () => prof("delete"));
+
+/* ---- buttons ---- */
+document.addEventListener("click", async e => {
+  const bk = e.target.closest(".bigkey");
+  const kc = bk ? bk.querySelector("[data-key]") : e.target.closest(".go [data-key]");   // a key on a start card / a big key: click it to change it
+  if (kc) { e.preventDefault(); const r = await post({ a: "capture", which: kc.dataset.key }); tip(r.ok ? "Press the new key now (Ctrl, Alt or Shift can go with it). Esc cancels." : r.error, !r.ok); return; }
+  const s = e.target.closest("[data-start]");
+  if (s) { const r = await post({ a: "start", what: s.dataset.start }); if (!r.ok) tip(r.error, true); return; }
+  const c = e.target.closest("[data-capture]");
+  if (c) { const r = await post({ a: "capture", which: c.dataset.capture }); note("keys", r.ok ? "Press the new key now (Esc = cancel)…" : r.error, r.ok ? "" : "bad"); }
+});
+$("#mainbtn").onclick = async () => {
+  const running = S && (S.enabled || S.farming || S.busy);
+  const r = await post(!running ? { a: "start", what: "raid" } : { a: "pause", on: !S.paused });
+  if (!r.ok) tip(r.error, true);
+};
+$("#stopbtn").onclick = async () => { const r = await post({ a: "stop" }); if (!r.ok) tip(r.error, true); };
+let freeAt = 0, freeWas = false, freeSig = "";
+$("#free-rec").onclick = async () => {
+  if (Date.now() - freeAt < 1200) return;                 // (a double click is one click)
+  freeAt = Date.now();
+  const r = await post({ a: S && S.free.on ? "free_rec_stop" : "free_rec_start" }); if (!r.ok) note("free", r.error, "bad");
+};
+$("#free-cancel").onclick = () => post({ a: "free_rec_stop", save: false });
+$("#free-copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("#free-text").value); note("free", "Copied", "ok"); }
+  catch (e) { $("#free-text").select(); note("free", "Select all of it and copy (Ctrl+C)", ""); }
+};
+function paintFree(s) {
+  const f = s.free, b = $("#free-banner"), rk = s.keys.record;
+  setText("free-rec", f.on ? "■ Stop & save" : "Record"); $("#free-cancel").hidden = !f.on;
+  if (f.on) {
+    b.hidden = false; b.className = "banner" + (f.count ? " rec" : "");
+    setText(b, f.count ? "Recording… " + f.secs.toFixed(1) + " s · " + f.count + (f.count === 1 ? " key press" : " key presses") + " · " + (rk && rk !== "None" ? "press " + rk + " in Roblox, or " : "") + "click Stop & save here"
+      : "Recording starts with your first key in Roblox. Esc or Cancel throws it away.");
+  } else {
+    b.hidden = true;
+    if (freeWas) note("free", f.last ? "Recording " + f.last : "", (f.last || "").startsWith("saved") ? "ok" : "");
+  }
+  freeWas = f.on;
+  if (f.text !== freeSig) { freeSig = f.text; $("#free-out").hidden = !f.text; $("#free-text").value = f.text; setText("free-file", f.file ? "Saved as recordings\\" + f.file : ""); }
+}
+$("#keys-reset").onclick = async () => { const r = await post({ a: "keys_reset" }); note("keys", r.ok ? "Back to the first keys" : r.error, r.ok ? "ok" : "bad"); };
+
+let ptSig = "";
+function paintCamps(s) {
+  const c = s.camps, sig = JSON.stringify([c.sets, c.use]), sel = $("#pt-set");
+  if (sig !== ptSig) {
+    ptSig = sig; sel.textContent = "";
+    const names = Object.keys(c.sets);
+    for (const n of names) { const o = el("option", "", n + " · " + c.sets[n] + " camps"); o.value = n; sel.append(o); }
+    if (!names.length) { const o = el("option", "", "No set yet"); o.value = ""; sel.append(o); }
+    sel.value = names.includes(c.use) ? c.use : names[0] || ""; sel.disabled = !names.length; $("#pt-del").disabled = !names.length;
+  }
+  $("#pt-oldrow").hidden = !c.old;
+  const b = $("#camp-banner"), u = c.setup, key = s.keys.camp;
+  if (u) {                                // step by step: which camp is next, which are saved
+    const sig2 = JSON.stringify([u, key]);
+    if (sig2 !== ptStep) {
+      ptStep = sig2; ptWas = u.set || ""; ptCancel = false; ptDone = false; note("points", "", "");
+      b.hidden = false; b.textContent = ""; b.classList.remove("done");
+      const stop = el("button", "link", "Cancel"); stop.onclick = () => { ptCancel = true; post({ a: "setup_cancel" }); };
+      const top = el("div", "st-top"); top.append(el("span", "", (u.set ? "Setting '" + u.set + "'" : "Setting the street camp spots") + " · camp " + (u.i + 1) + " of " + u.n), el("span", "spacer"), stop);
+      const dots = el("div", "st-dots");
+      for (let k = 0; k < u.n; k++) dots.append(el("span", "st-dot" + (k < u.i ? " done" : k === u.i ? " now" : ""), "Camp " + (k + 1) + (k < u.i ? " ✓" : "")));
+      b.append(top, dots, el("div", "st-say", (u.i ? "Camp " + u.i + " saved. Now put" : "Go to Roblox (it is in front now). Put") + " the mouse on camp " + (u.i + 1) + " and press " + key + "."
+        + (u.i ? "" : " Nothing is clicked: " + key + " only remembers where the mouse is.")));
+    }
+  } else {
+    if (ptStep) {                         // it just ended: saved, or cancelled
+      ptStep = "";
+      if (!ptCancel && ptWas && c.sets[ptWas]) {      // saved: the box stays and says what to do next
+        const n = c.sets[ptWas]; ptDone = true; b.hidden = false; b.textContent = ""; b.classList.add("done");
+        const ok = el("button", "link", "OK"); ok.onclick = () => { ptDone = false; b.hidden = true; };
+        const top = el("div", "st-top"); top.append(el("span", "", "All set · '" + ptWas + "' saved"), el("span", "spacer"), ok);
+        const dots = el("div", "st-dots");
+        for (let k = 0; k < n; k++) dots.append(el("span", "st-dot done", "Camp " + (k + 1) + " ✓"));
+        b.append(top, dots, el("div", "st-say", "All " + n + " camps are saved. Keep the camera as it is and press " + s.keys.farm + " in Roblox to start farming (" + s.keys.farm + " again stops it)."));
+      } else if (ptCancel) note("points", "Cancelled: nothing was saved", "");
+    }
+    if (ptDone && s.farming) ptDone = false;       // (the farm was started: the walkthrough is over)
+    if (!ptDone) b.hidden = true;
+  }
+}
+let ptStep = "", ptWas = "", ptCancel = false, ptDone = false;
+$("#pt-set").onchange = async e => { const r = await post({ a: "points_use", name: e.target.value }); note("points", r.ok ? "Saved" : r.error, r.ok ? "ok" : "bad"); };
+arm2($("#pt-del"), "Delete", "Click again", async () => { const r = await post({ a: "points_delete", name: $("#pt-set").value }); note("points", r.ok ? "Deleted" : r.error, r.ok ? "ok" : "bad"); });
+$("#pt-setup").onclick = async () => { const r = await post({ a: "points_setup", name: $("#pt-name").value, count: parseInt($("#pt-n").value, 10) }); note("points", r.ok ? "" : r.error, r.ok ? "" : "bad"); if (r.ok) $("#pt-name").value = ""; };
+$("#pt-old").onclick = async () => { const r = await post({ a: "points_from_old" }); note("points", r.ok ? "Made: 'My 3 camps'" : r.error, r.ok ? "ok" : "bad"); };
+$("#whtest").onclick = async () => { await saveGroup("webhook"); const r = await post({ a: "webhook_test" }); note("webhook", r.ok ? "Test sent: check your Discord channel" : r.error, r.ok ? "ok" : "bad"); };
+document.addEventListener("click", e => {   // "Remove": the only way a saved link / URL / password is wiped
+  const b = e.target.closest("[data-remove]"); if (!b) return;
+  const i = document.getElementById(b.dataset.remove); i.value = ""; i.dataset.clear = "1"; saveGroup(i.dataset.g);
+});
+function arm(btn, action, label) {
+  let t = 0;
+  btn.onclick = async () => {
+    if (Date.now() - t > 4000) { t = Date.now(); btn.textContent = "Click again to clear"; btn.classList.add("armed"); setTimeout(() => { if (btn.classList.contains("armed")) { btn.textContent = label; btn.classList.remove("armed"); } }, 4000); return; }
+    t = 0; btn.classList.remove("armed"); btn.textContent = "Cleared"; await post({ a: action }); setTimeout(() => { btn.textContent = label; }, 2000);
+  };
+}
+arm($("#reset-session"), "reset_session", "Reset stats");
+arm($("#reset-all"), "reset_alltime", "Reset all-time raids");
+
+/* ---- the live part ---- */
+let S = null, since = 0, fails = 0, tipTimer = 0, pollTimer = 0, polling = false, wasCapture = false, wasPaused = false;
+const KEY_HELP = { raid: "start / stop", camp: "while setting camp spots", pause: "and carry on" };
+document.addEventListener("click", async e => { const b = e.target.closest("[data-keyclear]"); if (!b) return; const r = await post({ a: "key_clear", which: b.dataset.keyclear }); note("keys", r.ok ? "No key now" : r.error, r.ok ? "ok" : "bad"); });
+function drawKeys(s) {
+  const box = $("#keylist"), sig = Object.keys(s.key_labels).join();
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig; box.textContent = "";
+  for (const [name, label] of Object.entries(s.key_labels)) {
+    const lab = el("span", "", label + (KEY_HELP[name] ? " (" + KEY_HELP[name] + ")" : "")), k = el("span", "k"), b = el("button", "btn small", "Change");
+    lab.dataset.search = label.toLowerCase() + " key hotkey change"; k.dataset.key = name; b.dataset.capture = name;
+    b.setAttribute("aria-label", "Change the key for " + label);
+    const act = el("span"); act.style.cssText = "display:flex;gap:6px;justify-content:flex-end"; act.append(b);
+    if (["pause", "record", "test", "test_right", "test_down", "test_left"].includes(name)) { const x = el("button", "ib", "×"); x.dataset.keyclear = name; x.title = "No key for " + label; x.setAttribute("aria-label", "Remove the key for " + label); act.append(x); }
+    box.append(lab, k, act);
+    INDEX.push({ label: label + " key", page: "keys", words: (label + " key hotkey change").toLowerCase(), where: "Hotkeys", focus: null });
+  }
+}
+const TIPS = ["Tip: every change saves by itself.", "Tip: start the raid macro at the raid spawn with auto attack on.", "Tip: Ctrl+F finds any setting.",
+  "Tip: the same key that starts something also stops it.", "Tip: the queue never leaves in the middle of a raid."];
+function tip(text, bad) { setText("tiptext", text); $("#tiptext").style.color = bad ? "var(--bad)" : ""; clearTimeout(tipTimer); tipTimer = setTimeout(() => { $("#tiptext").style.color = ""; setText("tiptext", TIPS[Math.floor(Date.now() / 20000) % TIPS.length]); }, 6000); }
+const dur = s => s == null ? "-" : s >= 3600 ? Math.floor(s / 3600) + "h " + String(Math.floor(s % 3600 / 60)).padStart(2, "0") + "m" : Math.floor(s / 60) + "m " + String(Math.floor(s % 60)).padStart(2, "0") + "s";
+const num = n => (n ?? 0).toLocaleString("en-US");
+function logClass(m) {
+  const raid = m.startsWith("Raid #");
+  return m.startsWith("!!") || (raid && m.includes(" lost")) ? "l-err" : (raid && (m.includes(" won") || m.includes(" done"))) || m.startsWith("Macro is ON") || m.startsWith("Key dropped") || m.startsWith("💎") ? "l-good" : m.startsWith("Card picked") || m.startsWith("Cards:") ? "l-card" : "";
+}
+function addLog(lines) {
+  const box = $("#log"), atTop = box.scrollTop < 30;
+  for (const [, stamp, msg] of lines) {
+    const d = el("div", logClass(msg)), t = el("time", "", stamp.replace(/[\[\]]/g, ""));
+    d.append(t, document.createTextNode(msg)); box.prepend(d);
+  }
+  while (box.children.length > 500) box.lastChild.remove();
+  if (atTop) box.scrollTop = 0;
+}
+function render(s) {
+  setText("ver", "V" + s.v); document.title = "XinRosa Macro";
+  const st = $("#status"); st.className = "pill " + s.status; setText("statustext", s.status_text);
+  const running = s.enabled || s.farming || s.busy, mb = $("#mainbtn");
+  mb.disabled = !s.ready;
+  const want = !running ? "Start" : s.paused ? "Resume" : "Pause";
+  if (mb.dataset.t !== want) { mb.dataset.t = want; mb.innerHTML = want + ' <span class="kbd" data-key="' + (running ? "pause" : "raid") + '"></span>'; }
+  $("#stopbtn").hidden = !running;
+  // tiles
+  setText("t-raids", num(s.runs));
+  $("#t-raids-sub").innerHTML = s.session.wins + s.session.losses ? "<b>" + s.session.wins + " won</b> · " + s.session.losses + " lost" : "No raids yet this session";
+  $$("#dots span").forEach((d, i) => { d.className = s.stage == null ? "" : i < s.stage ? "done" : i === s.stage ? "now" : ""; });
+  setText("t-gems", s.gems.gained || "-"); setText("t-gems-sub", s.gems.rate && s.gems.rate !== "-" ? s.gems.rate + " per hour" : s.gems.total != null ? "Total " + num(s.gems.total) : "Counts while the macro runs");
+  setText("t-geto", num(s.geto.kills)); setText("t-geto-sub", s.geto.back_in == null ? "Timer not read yet" : s.geto.back_in <= 0 ? "He is back" : "Back in " + Math.floor(s.geto.back_in / 60) + ":" + String(s.geto.back_in % 60).padStart(2, "0"));
+  setText("geto-kills", num(s.geto.kills));
+  setText("t-run", s.runtime == null ? "-" : dur(s.runtime)); setText("t-run-sub", s.last ? "Last raid " + dur(s.last) : s.farm ? s.farm.camps + " camps · " + s.farm.resets + " resets" : "Raid macro time");
+  // strip
+  const a = s.all, x = s.session;
+  setText("s-pct", x.pct); setText("s-pct-all", "all time " + a.pct); setText("s-rph", x.rph); setText("s-rph-all", "all time " + a.rph);
+  setText("s-avg", x.avg); setText("s-avg-all", "all time " + a.avg); setText("s-def", x.defeated); setText("s-def-all", "all time " + a.defeated);
+  setText("s-late", x.late); setText("s-late-all", "all time " + a.late); setText("s-keys", x.keys); setText("s-keys-all", "all time " + a.keys);
+  setText("s-used", x.keys_used); setText("s-used-all", "all time " + a.keys_used); setText("s-all", num(s.all_raids));
+  // start buttons
+  const live = s.queue.on ? "queue" : s.autoraid ? "autoraid" : s.gemtrip ? "gemtrip" : s.status_text === "Going into a raid" ? "autoraid" : s.status_text === "Going to the gem spot" ? "gemtrip" : s.farming ? "farm" : s.enabled ? "raid" : "";
+  $$("[data-start]").forEach(b => { b.disabled = !s.ready || (running && b.dataset.start !== live); b.classList.toggle("live", b.dataset.start === live); });
+  drawKeys(s); paintPaths(s); paintCamps(s); paintFree(s); paintHealth(s); paintWelcome(s); paintProfile(s); if (window.paintV2) paintV2(s);
+  $$("[data-key]").forEach(k => { const v = s.keys[k.dataset.key], chip = k.classList.contains("kbd") || k.classList.contains("mono"); setText(k, chip && v === "None" ? "" : v); if (chip) k.hidden = v === "None"; });
+  $$("[data-keyclear]").forEach(b => { b.hidden = s.keys[b.dataset.keyclear] === "None"; });
+  if (s.paused && !wasPaused) tip("Paused: nothing is pressed. The game keeps going, and Roblox disconnects after 20 minutes without input.");
+  wasPaused = s.paused;
+  if (wasCapture && !s.keys.capture) { note("keys", s.keys.note || "Not changed", s.keys.note && s.keys.note.startsWith("Key") ? "ok" : ""); if (page === "dash") tip(s.keys.note || "Not changed"); }
+  wasCapture = !!s.keys.capture;
+  $$("[data-capture]").forEach(b => { b.disabled = !!s.keys.capture; });
+  // queue on the dashboard
+  const dq = $("#dashq"), sig = JSON.stringify([s.queue.steps.map(q => q.name), s.queue.on, s.queue.i]);
+  if (dq.dataset.sig !== sig) {
+    dq.dataset.sig = sig; dq.textContent = "";
+    s.queue.steps.forEach((q, i) => {
+      const now = s.queue.on && s.queue.i === i, done = s.queue.on && s.queue.i != null && i < s.queue.i;
+      const r = el("div", "qrow" + (now ? " now" : done ? " done" : ""));
+      const next = s.queue.on && s.queue.i != null && i === (s.queue.i + 1) % s.queue.steps.length && s.queue.steps.length > 1;
+      r.append(el("span", "n", String(i + 1).padStart(2, "0")), el("span", "t", stepName(q)), el("span", "s", now ? "now" : done ? "done" : next ? "next" : ""));
+      dq.append(r);
+    });
+    if (!s.queue.steps.length) dq.append(el("div", "note", "No steps yet: press Edit to add some."));
+  }
+  if (!qdirty && (page !== "queue" || !qInit)) { qInit = true; const fresh = s.queue.steps.map(q => { const c = Object.assign({}, q); delete c.name; return c; }); if (JSON.stringify(fresh) !== JSON.stringify(qsteps)) { qsteps = fresh; drawQueue(); } }
+  if (!filled) { fillSettings(s.cfg); looks = { ui_theme: s.cfg.ui_theme, ui_accent: s.cfg.ui_accent, ui_effect: s.cfg.ui_effect, ui_reduce: s.cfg.ui_reduce }; applyLooks(); }
+  else for (const i of $$("[data-secret]")) if (!i.dataset.touched) i.placeholder = s.cfg[i.dataset.secret] ? "Saved. Type here to replace it" : "Not set";
+  setText("tipright", s.ready ? "" : "Loading the screen reader…");
+  if (s.keys.capture) for (const [, , m] of s.log) if (m.startsWith("!! ") && m.includes("key")) { note("keys", m.slice(3) + " (still waiting, Esc = cancel)", "bad"); if (page === "dash") tip(m.slice(3) + " (still waiting, Esc cancels)", true); }
+  $$(".go [data-key], .bigkey [data-key]").forEach(k => { k.classList.toggle("cap", s.keys.capture === k.dataset.key); k.title = "Click to change this key"; });
+  if (s.log.length) addLog(s.log);
+}
+async function poll() {
+  if (polling) return;
+  polling = true;
+  try {
+    const r = await fetch("/api/state?since=" + since, { headers: { "X-Key": KEY } });
+    const s = await r.json();
+    if (!s.error) { S = s; since = s.log_seq; render(s); }
+    fails = 0; $("#lost").hidden = true;
+  } catch (e) { if (++fails >= 6) $("#lost").hidden = false; }
+  polling = false;
+  pollTimer = setTimeout(poll, document.hidden ? 1500 : 400);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { clearTimeout(pollTimer); poll(); } });
+try { new EventSource("/api/live?k=" + encodeURIComponent(KEY)); } catch (e) {}   // (tells the bot at once when this window closes)
+buildIndex();
+applyLooks();
+let first = "dash"; try { first = sessionStorage.getItem("page") || "dash"; } catch (e) {}
+show(first);
+tip(TIPS[0]);
+poll();
+</script>
+<script id="v2js">
+"use strict";
+/* ===== The v2 look: the "now" card, the side menu's groups, small charts, the activity list ===== */
+(function () {
+  const svg = (inner, cls, size) => '<svg' + (cls ? ' class="' + cls + '"' : "") + ' width="' + (size || 22) + '" height="' + (size || 22) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + "</svg>";
+  // side menu: three groups
+  for (const [text, before] of [["RUN", "dash"], ["SET UP", "raid"], ["SYSTEM", "rejoin"]]) $("#navs").insertBefore(el("div", "navcap", text), $('.nav[data-page="' + before + '"]'));
+  // page titles: an icon tile
+  for (const [k] of PAGES) { const h = $("#p-" + k + ">h1"); if (h) { const s = el("span", "pico"); s.innerHTML = svg(ICON[k]); h.prepend(s); } }
+  // the "now" card, first thing on the dashboard
+  const hero = el("section", "card hero"); hero.id = "hero";
+  hero.innerHTML = '<div class="hplanet" aria-hidden="true"></div>' +
+    '<div class="hl" id="hero-idle"><div><span class="hchip"><i></i><span id="h-idlechip">Ready</span></span></div><h1>What should the macro do?</h1><div id="h-starts"></div>' +
+    '<div class="hsub">The keys work from any window. While it runs, the macro uses your keyboard and mouse: leave the PC alone.</div></div>' +
+    '<div class="hl" id="hero-run" hidden><div style="display:flex;align-items:center;gap:10px"><span class="hchip run" id="h-chip"><i></i><span id="h-chiptext">Running</span></span><span class="heye" id="h-eye"></span></div>' +
+    '<h1><span id="h-title"></span><small id="h-title2"></small></h1>' +
+    '<svg class="orbit" id="orbit" viewBox="0 0 600 92" role="img" aria-label="Stage progress"><defs><linearGradient id="og" x1="0" y1="0" x2="1" y2="0"><stop offset="0" style="stop-color:var(--acc2)"/><stop offset="1" style="stop-color:var(--acc)"/></linearGradient></defs>' +
+    '<path class="o-line" id="o-line" d="M20 52 Q300 4 580 52"/><path class="o-prog" id="o-prog" d="M20 52 Q300 4 580 52" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/>' +
+    [0, 1, 2, 3].map(() => '<g class="o-node"><circle class="p" r="9"/><circle class="n" r="9"/><text class="l" text-anchor="middle"></text><text class="s" text-anchor="middle"></text></g>').join("") + "</svg>" +
+    '<div class="hsub" id="h-sub"></div></div>' +
+    '<div class="hr" id="hero-clock" hidden><div class="heye" id="h-clockcap"></div><div class="hclock" id="h-clock"></div><div class="hsub" id="h-clocksub"></div></div>';
+  const dash = $("#p-dash"); dash.insertBefore(hero, dash.firstChild);
+  const starts = $(".starts"), oldCard = starts.closest(".card"); $("#h-starts").replaceWith(starts); oldCard.remove();
+  const GO = { queue: [ICON.queue, "Your loop of steps"], raid: [ICON.raid, "You start the raid, the macro plays it"], autoraid: ['<path d="M5 12h14M13 6l6 6-6 6"/>', "Goes into a raid by itself"],
+    gemtrip: [ICON.gem, "Travels to the street spot and farms"], farm: ['<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>', "Farms where you stand"] };
+  $$(".go").forEach(b => { const g = GO[b.dataset.start]; if (!g) return; b.insertAdjacentHTML("afterbegin", svg(g[0], "gi")); b.querySelector("span:not(.mono)").append(el("small", "", g[1])); });
+  const od = $("#dots"); if (od) od.remove();        // (the stage dots became the orbit)
+  // the orbit: four stops placed along the curve
+  const line = $("#o-line"), L = line.getTotalLength(), F = [0.08, 0.36, 0.64, 0.92], NAMES = ["Stage 1", "Stage 2", "Stage 3", "Boss"];
+  $$("#orbit .o-node").forEach((g, i) => { const p = line.getPointAtLength(F[i] * L);
+    g.querySelectorAll("circle").forEach(c => { c.setAttribute("cx", p.x); c.setAttribute("cy", p.y); });
+    const l = g.querySelector(".l"), s = g.querySelector(".s"); l.setAttribute("x", p.x); l.setAttribute("y", p.y + 26); l.textContent = NAMES[i]; s.setAttribute("x", p.x); s.setAttribute("y", p.y + 40); });
+  // small charts in the number tiles
+  const tiles = $$(".tiles .tile"), viz = id => { const v = el("div", "viz"); v.id = id; v.setAttribute("aria-hidden", "true"); return v; };
+  tiles[0].append(viz("viz-raids")); tiles[1].append(viz("viz-gems")); tiles[2].append(viz("viz-geto")); $("#viz-geto").innerHTML = '<div class="vbar"><b style="width:0"></b></div>';
+  // the activity list's filters
+  const f = el("div", "seg"); f.id = "logf";
+  for (const [v, t] of [["all", "Everything"], ["raids", "Raids"], ["bad", "Problems"]]) { const b = el("button", v === "all" ? "on" : "", t); b.onclick = () => { $("#log").dataset.f = v; $$("#logf button").forEach(x => x.classList.toggle("on", x === b)); }; f.append(b); }
+  $("#sendlog").before(f);
+})();
+const mmss = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+let getoMax = 0;
+let wasRunning = null;
+function playingText(s) {                                  // Curse City: the path in use and the part it is on
+  const p = s.playing; if (!p) return "";
+  const part = p.state === "playing" ? "playing Part " + p.part + " of " + p.of
+    : p.state === "next" ? "Part " + p.part + " of " + p.of + " is next" + (p.gate ? " (when area " + p.gate + " opens)" : "")
+    : p.state === "done" ? "all " + p.of + " parts played" : p.state === "boss" ? "Boss part" : "";
+  return (s.stage == null ? " " : "") + "Path: " + p.path + (part ? " · " + part : "");
+}
+function paintV2(s) {
+  const running = s.enabled || s.farming || s.busy, q = s.queue;
+  if (running && wasRunning === false && page !== "dash") show("dash");     // (something was just started: show it)
+  wasRunning = running;
+  $("#hero-idle").hidden = running; $("#hero-run").hidden = !running;
+  setText("h-idlechip", s.ready ? "Ready" : "Loading the screen reader");
+  if (running) {
+    const chip = $("#h-chip"); chip.className = "hchip " + (s.paused ? "paused" : s.status === "rejoin" ? "rejoin" : "run");
+    setText("h-chiptext", s.paused ? "Paused" : s.status === "rejoin" ? "Rejoining" : "Running");
+    setText("h-eye", q.on && q.i != null && q.steps.length ? "QUEUE · STEP " + (q.i + 1) + " OF " + q.steps.length : "");
+    const title = s.status === "rejoin" ? "Rejoining your server" : s.enabled ? "Raid" + (s.raid ? " in " + s.raid : "") : s.farming ? "Gem farm" : s.autoraid ? "Going into a raid"
+      : s.gemtrip ? "Going to the gem spot" : q.on && q.i != null && q.steps[q.i] ? stepName(q.steps[q.i]) : s.status_text;
+    setText("h-title", title); setText("h-title2", s.enabled && s.tier ? " · tier " + s.tier : "");
+    const raid = s.enabled && s.status !== "rejoin"; $("#orbit").style.display = raid ? "" : "none";
+    if (raid) {
+      $$("#orbit .o-node").forEach((g, i) => { g.setAttribute("class", "o-node" + (s.stage == null ? "" : i < s.stage ? " o-done" : i === s.stage ? " o-now" : ""));
+        setText(g.querySelector(".s"), i === s.stage ? (i === 3 ? "then the chests" : s.area ? "area " + s.area[0] + " of " + s.area[1] : "") : ""); });
+      $("#o-prog").setAttribute("stroke-dashoffset", s.stage == null ? 100 : 100 - [8, 36, 64, 92][s.stage]);
+    }
+    setText("h-sub", s.farming && s.farm ? s.farm.camps + " camps done · " + s.farm.resets + " reset trips" : raid ? (s.stage == null ? "Waiting for the raid to start." : "") + playingText(s) : "");
+  }
+  const ck = $("#hero-clock"), raidClock = s.enabled && s.clock.raid != null, farmClock = s.farming && s.gems.gained;
+  ck.hidden = !(raidClock || farmClock);
+  if (raidClock) { setText("h-clockcap", "THIS RAID"); setText("h-clock", mmss(s.clock.raid)); setText("h-clocksub", s.clock.avg ? "your average is " + mmss(s.clock.avg) : ""); }
+  else if (farmClock) { setText("h-clockcap", "GEMS THIS FARM"); setText("h-clock", s.gems.gained); setText("h-clocksub", s.gems.rate && s.gems.rate !== "-" ? s.gems.rate + " an hour" : ""); }
+  // small charts
+  const vr = $("#viz-raids"); if (vr.dataset.sig !== s.hist.raids) { vr.dataset.sig = s.hist.raids; vr.textContent = ""; for (const c of s.hist.raids.slice(-13)) vr.append(el("i", c === "l" ? "l" : "")); }
+  const vg = $("#viz-gems"), gs = s.hist.gems, gsig = gs.join();
+  if (vg.dataset.sig !== gsig) { vg.dataset.sig = gsig; const hi = Math.max(1, ...gs), lo = Math.min(...gs, hi);
+    vg.innerHTML = gs.length < 2 ? "" : '<svg viewBox="0 0 260 26" preserveAspectRatio="none"><defs><linearGradient id="sg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" style="stop-color:var(--acc2)"/><stop offset="1" style="stop-color:var(--acc)"/></linearGradient></defs><polyline fill="none" stroke="url(#sg)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="' +
+      gs.map((v, i) => (i * 260 / (gs.length - 1)).toFixed(1) + "," + (23 - (v - lo) / Math.max(1, hi - lo) * 20).toFixed(1)).join(" ") + '"/></svg>'; }
+  const b = s.geto.back_in; if (b != null) getoMax = Math.max(getoMax, b, 1);
+  $("#viz-geto b").style.width = b == null ? "0" : Math.round((1 - b / getoMax) * 100) + "%";
+}
+function addLog(lines) {       // (replaces the first one: every line gets a dot for its kind, and can be filtered)
+  const box = $("#log"), atTop = box.scrollTop < 30;
+  for (const [, stamp, msg] of lines) {
+    const kind = logClass(msg) || (msg.startsWith("Discord") ? "l-disc" : /^(Paused|Resumed|Watchdog|Rejoin|Planned reconnect|Queue: 3 steps)/.test(msg) ? "l-note" : "");
+    const d = el("div", kind + (/^(Raid #|Stage |Card picked|Cards:|Key dropped|Curse City|Marines)/.test(msg) ? " k-raid" : ""));
+    d.append(el("time", "", stamp.replace(/[\[\]]/g, "")), el("span", "m", msg.replace(/^!!\s*/, ""))); box.prepend(d);
+  }
+  while (box.children.length > 500) box.lastChild.remove();
+  if (atTop) box.scrollTop = 0;
+}
+</script>
+</body>
+</html>

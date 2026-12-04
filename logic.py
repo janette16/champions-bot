@@ -42,7 +42,8 @@ DEFAULT_CONFIG = {
     "unit_names": ["Soulbreaker", "Lightning Assassin", "Medical Ninja", "Water Goddess", "Cursed Vessel"],  # your team: the chests spawn by them
     "red_limit": 0.15,            # share of the arena floor tinted red = enemies still left in the area (never move on)
     "heal_wait": 0,               # seconds to wait before clicking Next Stage into the boss (a healer's skill); 0 = off
-    "chests": "both",             # "both": E for both chests after the boss; "small": no E at all, straight to Retry
+    "chests": "small",            # "small" (default): no E at all, straight to Retry; "both": E for both chests
+                                  # after the boss (no raid key: the Robux popup switches it to "small" by itself)
     "big_chest_wait": 45,         # seconds to try for the big chest (it needs a key) before retrying anyway
     "max_e": 60,                  # stop pressing E after this many tries
     "cards": [                    # first match wins; none of these: a random card
@@ -142,7 +143,7 @@ DEFAULT_CONFIG = {
 # paths to pick from in the window ("path": "1" or "2"); Marines is the same for both. Nothing here is
 # shared with the Consistent routes above: these are separate copies, changed only on purpose.
 DEFAULT_CONFIG["route"] = "speedrun"   # (always: the Consistent / Speedrun switch is gone)
-DEFAULT_CONFIG["path"] = "new"         # Curse City: "new" = Default (New); "1" = Default (Old), the classic speedrun path
+DEFAULT_CONFIG["path"] = "new"         # Curse City: "new" = Default (New); "1" = Default (Stable), the classic speedrun path
 DEFAULT_CONFIG["speedrun"] = {
     # Marines: the same castle-banner click, then your speedrun recording right away (no walk-up wait: your Qs are
     # in the recording). The boss part is an exact copy of the Consistent one (its own copy, changed separately).
@@ -251,6 +252,12 @@ DEFAULT_CONFIG["speedrun"]["curse_new"] = dict(
     # boss: XinRosa's "bsssss" recording, from the boss stage's start (it ends at the chests: the bot does the E)
     boss_timeline=[[0.0, "d", 0.834], [0.008, "s", 0.808], [0.123, "q", 0.107], [0.525, "q", 0.181], [0.95, "a", 3.169], [1.077, "s", 2.472], [1.653, "q", 0.339], [2.211, "q", 0.199], [2.95, "q", 0.245], [4.021, "s", 0.195], [4.138, "d", 1.054], [5.124, "w", 4.423]],
 )
+
+# Default (Stage 3 fixed): Default (New) with XinRosa's "after_jump_y" recording as stage 3's part after the jump
+# (once area 2 opens). Made a built-in path on Dec 4 (she: "it wins raids").
+_FIX_S3 = [[0.0, "a", 0.235], [1.073, "w", 2.105], [4.055, "d", 0.455], [5.147, "d", 1.409], [6.931, "w", 0.965], [8.111, "a", 0.967], [9.465, "w", 1.831], [12.535, "w", 0.254]]
+DEFAULT_CONFIG["speedrun"]["curse_fixed"] = copy.deepcopy(DEFAULT_CONFIG["speedrun"]["curse_new"])
+DEFAULT_CONFIG["speedrun"]["curse_fixed"]["timeline"]["3"][2]["keys"] = _FIX_S3
 
 
 def merged_config(user):
@@ -446,7 +453,18 @@ class Brain:
         if self.route_mode == "speedrun":
             sp = self.cfg.get("speedrun") or {}
             if name == "curse" and self.path_mode == "1" and sp.get("curse_path1"):
-                return sp["curse_path1"]          # Default (Old)
+                return sp["curse_path1"]          # Default (Stable)
+            if name == "curse" and self.path_mode == "fixed" and sp.get("curse_fixed"):
+                return sp["curse_fixed"]          # Default (Stage 3 fixed)
+            if name == "curse" and self.path_mode.startswith("my:"):
+                # one of your own paths (Paths page): Default (New)'s settings with your parts and boss recording
+                mine = (self.cfg.get("my_paths") or {}).get(self.path_mode[3:])
+                base = sp.get("curse_new") or sp.get("curse") or {}
+                if isinstance(mine, dict) and isinstance(mine.get("stages"), dict):
+                    return dict(base, stuck=mine.get("stuck"),
+                                timeline={st: [p for p in parts if p.get("keys")]      # (a cleared part: skipped)
+                                          for st, parts in mine["stages"].items()},
+                                boss_timeline=mine.get("boss") or base.get("boss_timeline"))
             if name == "curse" and sp.get("curse_new"):
                 return sp["curse_new"]            # Default (New) (also for any old, removed path choice)
             return sp.get(name) or {}
@@ -480,6 +498,7 @@ class Brain:
         self.gate_held = False
         self.timeline = None       # Speedrun: this stage's parts (exact timelines), see on_timeline
         self.tl_i, self.tl_end = 0, None
+        self.tl_tries, self.stuck_rule = 0, None   # "If this part gets stuck" (Paths page), see tl_stuck
         self.seen_cards = []
         self.boss_steps = []
         self.boss_next = 0.0
@@ -518,6 +537,7 @@ class Brain:
         self.search_i = 0          # how far the chest search has got
         self.claims = 0            # chests opened (one items screen each)
         self.no_keys = None        # when the "Buy Robux and item" (raid keys) popup was closed: no key this raid
+        self.chests_switched = getattr(self, "chests_switched", False)   # (set when the Robux popup switched to small)
         self.big_since = None
         self.drift = 0.0
         self.sub_i = 0
@@ -556,6 +576,12 @@ class Brain:
             # since every E at the big chest opens it again. Nothing else is clicked while it is up.
             if self.no_keys is None:
                 self.note("No raid key: the big chest asks for Robux. Closing that popup (X), skipping the big chest")
+                if self.cfg.get("chests") == "both":
+                    # out of raid keys: Small chest from now on (saved by the bot: chests_switched)
+                    self.cfg["chests"] = "small"
+                    self.chests_switched = True
+                    self.note("Chests: out of raid keys, switched to Small chest (change it back on the Raids page "
+                              "when you have keys again)")
             self.no_keys = now
             if popup[0] == "x" and self._cool("popup-x", now, 1.5):
                 return [("click", popup[1], "close the Robux popup (X)")]
@@ -782,7 +808,8 @@ class Brain:
             tier = self.last_tier   # (not read this time: same raid, most likely the same tier)
         self.last_raid, self.last_tier = raid, tier
         path = self.path_mode if self.route_mode is not None else str(self.cfg.get("path", "new"))
-        self.last_path = ("Default (Old)" if path == "1" else "Default (New)") if total == 3 else None
+        self.last_path = ("Default (Stable)" if path == "1" else "Default (Stage 3 fixed)" if path == "fixed"
+                          else path[3:] if path.startswith("my:") else "Default (New)") if total == 3 else None
         self.reset_run()
         if leave:
             self.left_at = now
@@ -950,7 +977,7 @@ class Brain:
             self.area_seen = area
         if self.unrecorded(kind):
             name = "the boss" if kind == "boss" else f"stage {kind}"
-            self._warn_once(f"speed-none-{kind}", f"Speedrun: {name} of this raid isn't recorded yet, so the bot "
+            self._warn_once(f"speed-none-{kind}", f"Speedrun: {name} of this raid isn't recorded yet, so the macro "
                             "doesn't move")
             return []
         if kind == "boss":
@@ -1003,6 +1030,7 @@ class Brain:
         if ctl and not self.walks:
             # Speedrun Curse City: your parts as exact timelines, the first right as the stage shows
             self.timeline, self.tl_i, self.tl_end = ctl, 0, None
+            self.tl_tries, self.stuck_rule = 0, curse.get("stuck") or self.cfg.get("stuck")
             self.tl_first = obs.now + curse.get("start_delay", 0.0)
             self.script_on = True
             self.note("Curse City: your speedrun recording")
@@ -1023,13 +1051,50 @@ class Brain:
                       if self.script_steps or self.timeline else "waiting (the push and stage recordings aren't in yet)"))
         self.note(f"Stage {'4 (boss)' if kind == 'boss' else kind} started" + (f", already in area {area[0]}" if self.walks else ""))
 
+    def tl_stuck(self, obs, stage, parts):
+        """"If this part gets stuck" (Paths page; off unless you set it): the part that was played last is done
+        for `after` seconds and the counter still shows the same area (the next one didn't open / the stage didn't
+        end). First two times: what "then" says (replay the part, replay it from its checkpoint, or reset the
+        character and play the stage's parts again); the third time: what "then2" says; after that it waits."""
+        rule = self.stuck_rule
+        if not isinstance(rule, dict) or rule.get("then", "off") == "off" or not self.tl_i or self.tl_end is None:
+            return []
+        now = obs.now
+        area = obs.hud.get("area")
+        if now < self.tl_end + float(rule.get("after", 45)) or not (area and area[1] == self.raid_total):
+            return []                            # (not long enough yet, or the counter can't be read: never guess)
+        if self.tl_tries >= 3:
+            return []
+        do = rule.get("then") if self.tl_tries < 2 else rule.get("then2", "off")
+        self.tl_tries += 1
+        if do == "reset":
+            self.tl_i, self.tl_end = 0, None
+            self.tl_first = now + float(rule.get("respawn", 6.0))
+            self.gate_wait = self.gate_open = self.gate_seen = None
+            self.note(f"Stage {stage}: stuck at area {area[0]}/{area[1]} (try {self.tl_tries}): respawning, "
+                      "then the stage's parts again")
+            return [("reset_char", None, "stuck: respawn")]
+        if do not in ("replay", "checkpoint"):
+            return []
+        part = parts[self.tl_i - 1]
+        keys, cp = part["keys"], part.get("checkpoint")
+        if do == "checkpoint" and cp:
+            later = [[round(t - cp, 3), k, held] for t, k, held in keys if t >= cp]
+            keys = later or keys
+        self.tl_end = now + max(t + held for t, _, held in keys)
+        self.gate_wait = self.gate_open = self.gate_seen = None
+        self.last_walk = now
+        self.note(f"Stage {stage}: stuck at area {area[0]}/{area[1]} (try {self.tl_tries}): playing part "
+                  f"{self.tl_i} again" + (" from its checkpoint" if keys is not part["keys"] else ""))
+        return [("timed", keys, f"stuck: part {self.tl_i} again")]
+
     def on_timeline(self, obs, stage):
         """Speedrun: play the stage's parts as exact timelines (every key timed from the part's start, no looking
         in between). A part with a gate first waits for that area to open; the first starts from the castle click."""
         now = obs.now
         parts = self.timeline
         if self.tl_i >= len(parts):
-            return []   # all played: the units fight, the cards come
+            return self.tl_stuck(obs, stage, parts)   # all played: the units fight, the cards come
         part = parts[self.tl_i]
         first = self.script_next if self.script_next is not None else getattr(self, "tl_first", None)
         ready = first if self.tl_i == 0 else self.tl_end + part.get("gap", 0)
@@ -1044,6 +1109,9 @@ class Brain:
             if have is not None:
                 self.gate_seen = now
             if have is None or have < need:
+                again = self.tl_stuck(obs, stage, parts) if have is not None else []
+                if again:
+                    return again
                 blind = now - (self.gate_seen or self.gate_wait) >= self.cfg.get("gate_blind", 15)
                 if not blind and now - self.gate_wait < self.cfg.get("area_timeout", 150):
                     self._warn_once(f"tl-gate-{stage}-{need}", f"Stage {stage}: waiting for area {need} to open")

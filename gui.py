@@ -16,15 +16,6 @@ for _name in ("stdout", "stderr"):   # started without a console (pythonw / the 
 if sys.stdin is None:
     sys.stdin = open(os.devnull, "r")
 
-try:
-    import tkinter as tk
-    from tkinter import font as tkfont
-except ImportError:  # Python without Tcl/Tk
-    print("This Python has no tkinter (the window toolkit). Run run_champions.bat instead, or reinstall Python "
-          "from python.org with 'tcl/tk and IDLE' ticked.")
-    input("Press Enter to close.")
-    sys.exit(1)
-
 import subprocess
 from pathlib import Path
 
@@ -40,6 +31,34 @@ if __name__ == "__main__" and not os.environ.get("CHAMPIONS_NO_UPDATE"):
     except Exception as exc:  # never stop the window from opening because of the updater
         print(f"Update check skipped ({type(exc).__name__}).")
 
+BOT_STARTED = False
+if __name__ == "__main__" and "--classic" not in sys.argv:
+    # The new window (webui.py + ui.html). While it is open this line never comes back; closing it closes the bot.
+    # It only comes back when the new window can't be shown: then the old window below opens, as before.
+    # The old window on purpose:  "classic_window": true  in config.json, or  gui.py --classic
+    _web = None
+    try:
+        try:  # (right after an update from an old version the two new files can still be missing: fetch them)
+            import updater as _upd
+            _upd.repair(print)
+        except Exception:
+            pass
+        import webui as _web
+        if _web.wanted():
+            _web.run()
+    except Exception as exc:
+        print(f"The new window couldn't start ({type(exc).__name__}: {exc}): opening the old window.")
+    BOT_STARTED = bool(_web is not None and _web.STATE.get("bot"))
+
+try:
+    import tkinter as tk
+    from tkinter import font as tkfont
+except ImportError:  # Python without Tcl/Tk
+    print("This Python has no tkinter (the window toolkit). Run run_champions.bat instead, or reinstall Python "
+          "from python.org with 'tcl/tk and IDLE' ticked.")
+    input("Press Enter to close.")
+    sys.exit(1)
+
 import champions as C
 
 try:
@@ -48,12 +67,13 @@ try:
 except Exception:
     VERSION = 0
 
-# charcoal with amber and rose
-BG, PANEL, EDGE, TEXT, MUTED = "#0f0e0d", "#1a1816", "#2e2a26", "#f5efe6", "#9a9086"
+# space: deep navy / purple with amber
+BG, PANEL, EDGE, TEXT, MUTED = "#0d0f24", "#171a3a", "#2c3066", "#eceaf7", "#9aa0d0"
 ACCENT, ACCENT2, GREEN, RED, CYAN = "#ffb020", "#ff4d6d", "#7ee081", "#ff6b6b", "#ffd27a"
 FONT = "Segoe UI"
 W, H = 660, 690
-CARD_EDGE = "#3d3731"   # (the rounded cards' outline: a little lighter, so the corners show)
+CARD_EDGE = "#3b3f7a"   # (the rounded cards' outline: a little lighter, so the corners show)
+SIDE_BG = "#090a1c"     # (the Tune window's side menu: the darkest, with its stars)
 
 
 def rounded(cv, x0, y0, x1, y1, r, **kw):
@@ -62,7 +82,7 @@ def rounded(cv, x0, y0, x1, y1, r, **kw):
     return cv.create_polygon(pts, smooth=True, **kw)
 
 
-LOG_BG = "#0b0a09"
+LOG_BG = "#090a1a"
 
 
 class RPill(tk.Canvas):
@@ -139,9 +159,10 @@ def round_box(parent, fill=PANEL, edge=CARD_EDGE, stripe=None, padx=(12, 10), pa
     return cv, inner
 
 
-def main():
+def main(start_bot=True):
     sys.argv = [sys.argv[0]]  # (the bot reads its own command line)
-    threading.Thread(target=C.main, daemon=True, name="bot").start()
+    if start_bot:             # (False: the new window already started it, then couldn't open)
+        threading.Thread(target=C.main, daemon=True, name="bot").start()
     here = Path(__file__).resolve().parent
 
     try:  # own taskbar entry and icon (otherwise Windows shows it as Python)
@@ -150,7 +171,7 @@ def main():
     except Exception:
         pass
     root = tk.Tk()
-    root.title("Champions Raid Bot  -  by XinRosa")
+    root.title("Champions Raid Macro  -  by XinRosa")
     root.geometry(f"{W}x{max(610, min(H, root.winfo_screenheight() - 90))}")
     root.minsize(W, 610)
     root.configure(bg=BG)
@@ -181,7 +202,7 @@ def main():
     tk.Label(top, text="M A D E   B Y   X I N R O S A", bg=ACCENT, fg=BG, font=f_credit, pady=3).pack(fill="x")
     head = tk.Frame(root, bg=BG)
     head.pack(fill="x", padx=18, pady=(8, 0))
-    tk.Label(head, text="XinRosa Bot", bg=BG, fg=TEXT, font=f_title).pack(side="left")
+    tk.Label(head, text="XinRosa Macro", bg=BG, fg=TEXT, font=f_title).pack(side="left")
     RPill(head, f"v{VERSION}", f_small, fg=MUTED, padx=7, pady=1, r=6).pack(side="left", padx=(8, 0), pady=(3, 0))
     state_pill = RPill(head, "LOADING", f_small, fg=MUTED, padx=10, pady=2, r=9)
     state_pill.pack(side="right", pady=(3, 0))
@@ -416,7 +437,7 @@ def main():
         msg = msg.replace("press F7 (or type on)", "click the power button or press F7")
         raid = msg.startswith("Raid #")
         tag = ("err" if msg.startswith("!!") or (raid and " lost" in msg) else
-               "good" if (raid and (" won" in msg or " done" in msg)) or msg.startswith(("Bot is ON", "Key dropped"))
+               "good" if (raid and (" won" in msg or " done" in msg)) or msg.startswith(("Macro is ON", "Key dropped"))
                else "card" if msg.startswith(("Card picked", "Cards:")) else "")
         box.config(state="normal")
         box.insert("end", stamp + " ", "time")
@@ -451,22 +472,84 @@ def main():
 
     def open_settings():
         top_win = popup("Tune", 890)
-        top_win.geometry(f"360x{min(890, top_win.winfo_screenheight() - 90)}")
-        # everything sits in a scrollable area (small screens / display scaling: nothing gets cut off)
+        top_win.geometry(f"560x{min(760, top_win.winfo_screenheight() - 90)}")
+        top_win.minsize(520, 420)
+        # left: the side menu (its own page per topic); right: the page, scrollable (small screens / scaling)
+        side = tk.Canvas(top_win, width=150, bg=SIDE_BG, highlightthickness=0)
+        side.pack(side="left", fill="y")
+        tk.Frame(top_win, bg=EDGE, width=1).pack(side="left", fill="y")
         canvas = tk.Canvas(top_win, bg=BG, highlightthickness=0)
         bar_ = tk.Scrollbar(top_win, command=canvas.yview)
         canvas.configure(yscrollcommand=bar_.set)
         bar_.pack(side="right", fill="y")
         canvas.pack(side="left", fill="both", expand=True)
-        win = tk.Frame(canvas, bg=BG)
-        win_id = canvas.create_window((0, 0), window=win, anchor="nw")
-        win.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
+        holder = tk.Frame(canvas, bg=BG)
+        win_id = canvas.create_window((0, 0), window=holder, anchor="nw")
+        holder.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
         canvas.bind("<Configure>", lambda e: canvas.itemconfigure(win_id, width=e.width))
 
         def wheel(e):
             canvas.yview_scroll(int(-e.delta / 120) or (-1 if e.delta > 0 else 1), "units")
         top_win.bind_all("<MouseWheel>", lambda e: wheel(e) if str(e.widget).startswith(str(top_win)) else None)
-        body = win
+        PAGES = (("raid", "⚔  Raid"), ("queue", "☰  Queue"), ("gem", "◆  Gem farm"), ("rejoin", "↻  Rejoin"),
+                 ("webhook", "✉  Webhook"), ("clicker", "☝  Clicker"), ("looks", "✦  Looks"))   # (simple symbols:
+        # Tk on Windows can show empty boxes for color emoji)
+        pages = {key: tk.Frame(holder, bg=BG) for key, _ in PAGES}
+        current = {"key": None}
+        stars = []
+
+        def draw_side():
+            side.delete("all")
+            stars.clear()
+            h = max(side.winfo_height(), 400)
+            rnd = __import__("random").Random(7)
+            for _ in range(70):
+                x, y = rnd.randint(4, 146), rnd.randint(4, h - 4)
+                big = rnd.random() < 0.15
+                col = rnd.choice(("#ffffff", "#cfd3ff", "#9aa0d0", "#6c71a8"))
+                stars.append((side.create_oval(x, y, x + (2 if big else 1), y + (2 if big else 1), fill=col,
+                                               outline=""), col))
+            # planet + title
+            side.create_oval(18, 16, 40, 38, fill="#3b5bb5", outline="")
+            side.create_oval(22, 19, 32, 27, fill="#7fb2ff", outline="")
+            side.create_oval(10, 23, 48, 31, outline=ACCENT, width=2)
+            side.create_text(56, 27, text="Tune", anchor="w", fill=ACCENT, font=f_bold)
+            for n_, (key, label) in enumerate(PAGES):
+                y = 70 + n_ * 40
+                on = key == current["key"]
+                if on:
+                    rounded(side, 8, y - 15, 160, y + 15, 10, fill=BG, outline=CARD_EDGE)
+                t = side.create_text(20, y, text=label, anchor="w", fill=ACCENT if on else MUTED, font=f_bold)
+                hit = side.create_rectangle(4, y - 16, 150, y + 16, fill="", outline="")
+                for item in (t, hit):
+                    side.tag_bind(item, "<Button-1>", lambda _e, k=key: show(k))
+                    side.tag_bind(item, "<Enter>", lambda _e: side.configure(cursor="hand2"))
+                    side.tag_bind(item, "<Leave>", lambda _e: side.configure(cursor=""))
+
+        def show(key):
+            if current["key"] == key:
+                return
+            if current["key"]:
+                pages[current["key"]].pack_forget()
+            current["key"] = key
+            pages[key].pack(fill="x")
+            canvas.yview_moveto(0)
+            draw_side()
+            top_win.after_idle(lambda: [f() for f in list(BOX_FITS)])
+
+        side.bind("<Configure>", lambda _e: draw_side())
+
+        def twinkle():
+            # ✨ Sparkles (Looks page): a few stars of the side menu blink. Off by default (costs a little CPU)
+            if not side.winfo_exists():
+                return
+            if (C.SHARED.get("cfg") or {}).get("sparkles") and stars:
+                rnd = __import__("random")
+                for item, col in rnd.sample(stars, min(6, len(stars))):
+                    side.itemconfigure(item, fill=rnd.choice(("#ffffff", "#ffe7a8", col, "#1a1d40")))
+            side.after(450, twinkle)
+        side.after(450, twinkle)
+        body = pages["raid"]
 
         # auto raid (test): from anywhere into a Curse City raid on your tier, then the raid bot goes on
         win = section(body, "AUTO RAID (TEST)")
@@ -485,24 +568,24 @@ def main():
                 assert 1 <= t_ <= 30
             except (ValueError, AssertionError):
                 ar_note.config(text="tier: a number", fg=RED)
-                return
+                return False   # (not saved: the note says why)
             cfg_ = C.SHARED.get("cfg")
             if cfg_ is not None:
                 cfg_["auto_tier"] = t_
             C.save_user_config({"auto_tier": t_})
             ar_note.config(text="saved - F4 in Roblox to go", fg=GREEN)
 
-        accent_btn(arow_, "Save", save_tier).pack(side="left")
         ar_note.pack(anchor="w", padx=16)
         tk.Label(win, text="From anywhere: Blue Planet > Champion City, turns to the Raids sign, warps, walks to the "
-                 "gate, picks Curse City + your tier, Start, T for auto attack, then turns the raid bot on (F7). "
-                 "F4 starts it, F4 again stops it.", bg=BG, fg=MUTED, font=f_base, wraplength=280, justify="left").pack(
+                 "gate, picks Curse City + your tier, Start, T for auto attack, then turns the raid macro on (F7). "
+                 "F4 starts it, F4 again stops it.", bg=BG, fg=MUTED, font=f_base, wraplength=330, justify="left").pack(
                  anchor="w", padx=16, pady=(4, 0))
 
         # the queue (F5): Geto / raid / gem farm steps in your order, round and round
+        body = pages["queue"]
         win = section(body, "QUEUE (F5)")
         tk.Label(win, text="F5 runs these steps top to bottom, then starts again at step 1. It loops until you "
-                 "stop it (F5, or F4 / F6 / F7 / End).", bg=BG, fg=MUTED, font=f_base, wraplength=280,
+                 "stop it (F5, or F4 / F6 / F7 / End).", bg=BG, fg=MUTED, font=f_base, wraplength=330,
                  justify="left").pack(anchor="w", padx=16, pady=(0, 4))
         cfgq = C.SHARED.get("cfg") or {}
         steps = [dict(x) for x in C.queue_list(cfgq)]
@@ -510,7 +593,7 @@ def main():
                           relief="flat", highlightthickness=1, highlightbackground=EDGE, font=f_base,
                           activestyle="none", exportselection=False)
         qbox.pack(fill="x", padx=16)
-        qnote = tk.Label(win, text="", bg=BG, fg=MUTED, font=f_base, wraplength=280, justify="left")
+        qnote = tk.Label(win, text="", bg=BG, fg=MUTED, font=f_base, wraplength=330, justify="left")
 
         def q_refresh(sel=None):
             qbox.delete(0, "end")
@@ -530,14 +613,16 @@ def main():
             cur = qbox.curselection()
             return cur[0] if cur else None
 
-        q_rmode = tk.StringVar(value="geto")
         q_rn = tk.StringVar(value="2")
         q_rmin = tk.StringVar(value="10")
         q_kills = tk.StringVar(value="800")
+        q_gmin = tk.StringVar(value="10")
+        q_ent = {}                           # (the number boxes themselves: read straight from them)
 
         def q_num(var, lo, hi, what):
             try:
-                v = int(float(var.get() or 0))
+                box = q_ent.get(id(var))
+                v = int(float((box.get() if box is not None else var.get()) or 0))
                 assert lo <= v <= hi
                 return v
             except (ValueError, AssertionError):
@@ -555,8 +640,13 @@ def main():
                 if k is None:
                     return
                 st = {"type": "gem", "kills": k}
+            elif kind == "gem_min":
+                m = q_num(q_gmin, 1, 1440, "gem minutes")
+                if m is None:
+                    return
+                st = {"type": "gem", "minutes": m}
             else:
-                mode = q_rmode.get()
+                mode = kind.split(":", 1)[1] if ":" in kind else "geto"   # ("raid:geto" / "raid:raids" / ...)
                 st = {"type": "raid", "until": mode}
                 if mode == "raids":
                     v = q_num(q_rn, 1, 999, "raids")
@@ -600,57 +690,68 @@ def main():
         pill(erow_, "Up", lambda: q_move(-1)).pack(side="left")
         pill(erow_, "Down", lambda: q_move(1)).pack(side="left", padx=6)
         pill(erow_, "Remove", q_remove).pack(side="left")
-        tk.Label(win, text="Add a step (goes after the one you clicked):", bg=BG, fg=TEXT, font=f_base).pack(
-            anchor="w", padx=16, pady=(8, 0))
+        tk.Label(win, text="Add a step (it goes after the step you clicked in the list, else at the end):",
+                 bg=BG, fg=TEXT, font=f_base, wraplength=330, justify="left").pack(anchor="w", padx=16, pady=(8, 0))
         addrow = tk.Frame(win, bg=BG)
         addrow.pack(fill="x", padx=16, pady=(2, 0))
         pill(addrow, "+ Geto", lambda: q_add("geto"), ACCENT).pack(side="left")
-        pill(addrow, "+ Raid", lambda: q_add("raid"), ACCENT).pack(side="left", padx=6)
-        pill(addrow, "+ Gem", lambda: q_add("gem"), ACCENT).pack(side="left")
-        tk.Label(win, text="New raid step lasts (pick this, then + Raid; every step keeps its own):", bg=BG,
-                 fg=TEXT, font=f_base, wraplength=280, justify="left").pack(anchor="w", padx=16, pady=(6, 0))
+        tk.Label(addrow, text="kill Geto, claim his rewards", bg=BG, fg=TEXT, font=f_base).pack(side="left", padx=8)
 
-        def q_radio(value, text, var=None, unit=""):
+        def q_raid_row(mode, text, var=None, unit=""):
             row = tk.Frame(win, bg=BG)
-            row.pack(fill="x", padx=12)
-            tk.Radiobutton(row, text=text, variable=q_rmode, value=value, bg=BG, fg=TEXT, selectcolor=PANEL,
-                           activebackground=BG, activeforeground=TEXT, font=f_base).pack(side="left")
+            row.pack(fill="x", padx=16, pady=(3, 0))
+            pill(row, "+ Raid", lambda: q_add("raid:" + mode), ACCENT).pack(side="left")
             if var is not None:
-                tk.Entry(row, textvariable=var, width=5, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
-                         highlightbackground=EDGE, highlightthickness=1, font=f_base, justify="right").pack(
-                    side="left", padx=4)
+                box = tk.Entry(row, textvariable=var, width=5, bg=PANEL, fg=TEXT, insertbackground=TEXT,
+                               relief="flat", highlightbackground=EDGE, highlightthickness=1, font=f_base,
+                               justify="right")
+                box.pack(side="left", padx=(8, 4))
+                q_ent[id(var)] = box
                 tk.Label(row, text=unit, bg=BG, fg=TEXT, font=f_base).pack(side="left")
+            else:
+                tk.Label(row, text=text, bg=BG, fg=TEXT, font=f_base).pack(side="left", padx=8)
 
-        q_radio("geto", "until Geto is back")
-        q_radio("raids", "", q_rn, "raids")
-        q_radio("minutes", "", q_rmin, "minutes")
+        q_raid_row("geto", "until Geto is back")
+        q_raid_row("raids", "", q_rn, "raids")
+        q_raid_row("minutes", "", q_rmin, "minutes")
         tk.Label(win, text="A raid step never leaves in the middle of a raid: it decides on the results screen, "
                  "Retry (one more) or Return (step done).\n"
                  "• Until Geto is back: after each raid, Geto back (or back within 45s)? Return and go to him; "
                  "if not, Retry.\n"
                  "• Raids: exactly that many raids, whether Geto is back or not.\n"
                  "• Minutes: keeps starting raids until the time is up; the last raid is always finished (10 min "
-                 "with 8 min raids = 2 raids).", bg=BG, fg=MUTED, font=f_base, wraplength=280,
+                 "with 8 min raids = 2 raids).", bg=BG, fg=MUTED, font=f_base, wraplength=330,
                  justify="left").pack(anchor="w", padx=16, pady=(2, 0))
         grow_ = tk.Frame(win, bg=BG)
         grow_.pack(fill="x", padx=16, pady=(6, 0))
-        tk.Label(grow_, text="New gem step:", bg=BG, fg=TEXT, font=f_base).pack(side="left")
-        tk.Entry(grow_, textvariable=q_kills, width=6, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
-                 highlightbackground=EDGE, highlightthickness=1, font=f_base, justify="right").pack(side="left",
-                                                                                               padx=4)
+        pill(grow_, "+ Gem", lambda: q_add("gem"), ACCENT).pack(side="left")
+        kbox = tk.Entry(grow_, textvariable=q_kills, width=6, bg=PANEL, fg=TEXT, insertbackground=TEXT,
+                        relief="flat", highlightbackground=EDGE, highlightthickness=1, font=f_base, justify="right")
+        kbox.pack(side="left", padx=(8, 4))
+        q_ent[id(q_kills)] = kbox
         tk.Label(grow_, text="kills (then the next step)", bg=BG, fg=TEXT, font=f_base).pack(side="left")
+        gmrow = tk.Frame(win, bg=BG)
+        gmrow.pack(fill="x", padx=16, pady=(3, 0))
+        pill(gmrow, "+ Gem", lambda: q_add("gem_min"), ACCENT).pack(side="left")
+        gmbox = tk.Entry(gmrow, textvariable=q_gmin, width=6, bg=PANEL, fg=TEXT, insertbackground=TEXT,
+                         relief="flat", highlightbackground=EDGE, highlightthickness=1, font=f_base, justify="right")
+        gmbox.pack(side="left", padx=(8, 4))
+        q_ent[id(q_gmin)] = gmbox
+        tk.Label(gmrow, text="minutes of farming (the trip there isn't counted)", bg=BG, fg=TEXT,
+                 font=f_base).pack(side="left")
         q_wait = tk.StringVar(value=str(int(float(cfgq.get("geto_wait", 60) or 0))))
         q_priv = tk.BooleanVar(value=bool(cfgq.get("queue_private")))
         wrow_ = tk.Frame(win, bg=BG)
         wrow_.pack(fill="x", padx=16, pady=(8, 0))
         tk.Label(wrow_, text="Geto dead: wait if he's back within", bg=BG, fg=TEXT, font=f_base).pack(side="left")
-        tk.Entry(wrow_, textvariable=q_wait, width=4, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
-                 highlightbackground=EDGE, highlightthickness=1, font=f_base, justify="right").pack(side="left",
-                                                                                               padx=4)
+        wbox = tk.Entry(wrow_, textvariable=q_wait, width=4, bg=PANEL, fg=TEXT, insertbackground=TEXT,
+                        relief="flat", highlightbackground=EDGE, highlightthickness=1, font=f_base, justify="right")
+        wbox.pack(side="left", padx=4)
+        q_ent[id(q_wait)] = wbox
         tk.Label(wrow_, text="s", bg=BG, fg=TEXT, font=f_base).pack(side="left")
         tk.Checkbutton(win, text="After a raid, rejoin my private server before Geto / gem farm (uses Auto "
                        "rejoin's link and way)", variable=q_priv, bg=BG, fg=TEXT, selectcolor=PANEL,
-                       activebackground=BG, activeforeground=TEXT, font=f_base, wraplength=270, justify="left",
+                       activebackground=BG, activeforeground=TEXT, font=f_base, wraplength=320, justify="left",
                        anchor="w").pack(anchor="w", padx=12, pady=(4, 0))
         srow_ = tk.Frame(win, bg=BG)
         srow_.pack(fill="x", padx=16, pady=(6, 0))
@@ -658,10 +759,10 @@ def main():
         def q_opts():
             w_ = q_num(q_wait, 0, 300, "Geto wait (seconds)")
             if w_ is None:
-                return
+                return False   # (not saved: the note says why)
             if q_priv.get() and not (C.SHARED.get("cfg") or {}).get("rejoin_link"):
                 qnote.config(text="set your server link in Auto rejoin first", fg=RED)
-                return
+                return False   # (not saved: the note says why)
             changes = {"geto_wait": w_, "queue_private": bool(q_priv.get())}
             cfg_ = C.SHARED.get("cfg")
             if cfg_ is not None:
@@ -669,16 +770,16 @@ def main():
             C.save_user_config(changes)
             qnote.config(text="saved", fg=GREEN)
 
-        accent_btn(srow_, "Apply", q_opts).pack(side="left")
         qnote.pack(anchor="w", padx=16, pady=(4, 0))
         tk.Label(win, text="Raids: Curse City on your Auto raid tier. Geto: kills him, opens the chest, claims the "
                  "rewards; if he's dead and back later than your wait, it skips him and goes on (it remembers when "
                  "he's back). Gem: the '3 Camps (Roof/Street)' farm. After a raid you land in a public server: "
                  "tick the box to go back to your private one first. After a disconnect it rejoins and carries on "
                  "(Auto rejoin on).",
-                 bg=BG, fg=MUTED, font=f_base, wraplength=280, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
+                 bg=BG, fg=MUTED, font=f_base, wraplength=330, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
 
         # heal wait before Next Stage
+        body = pages["raid"]
         win = section(body, "HEAL WAIT (before the boss)")
         cfgh = C.SHARED.get("cfg") or {}
         heal_var = tk.StringVar(value=f"{float(cfgh.get('heal_wait', 0) or 0):g}")
@@ -695,7 +796,7 @@ def main():
                 assert 0 <= value <= 60
             except (ValueError, AssertionError):
                 hnote.config(text="0 to 60", fg=RED)
-                return
+                return False   # (not saved: the note says why)
             cfg_ = C.SHARED.get("cfg")
             if cfg_ is not None:
                 cfg_["heal_wait"] = value
@@ -703,11 +804,10 @@ def main():
             C.log("Heal wait: " + ("off" if value <= 0 else f"{value:g}s before the boss"))
             hnote.config(text="saved", fg=GREEN)
 
-        accent_btn(hrow, "Apply", apply_heal).pack(side="left")
         hnote.pack(side="left", padx=8)
         tk.Label(win, text="After stage 3's card, waits this long before Next Stage so a healer can heal the team "
                  "(any number, 0 to 60; e.g. 8 = one 8s skill). 0 = off.", bg=BG, fg=MUTED,
-                 font=f_base, wraplength=280, justify="left").pack(anchor="w", padx=16)
+                 font=f_base, wraplength=330, justify="left").pack(anchor="w", padx=16)
 
         # chests after the boss
         win = section(body, "CHESTS (after the boss)")
@@ -728,7 +828,21 @@ def main():
                            anchor="w").pack(anchor="w", padx=12)
 
         # which gem farm F6 runs
+        body = pages["gem"]
         win = section(body, "GEM FARM (F6)")
+        gkrow = tk.Frame(win, bg=BG)
+        gkrow.pack(fill="x", padx=16, pady=(0, 6))
+        gk_lbl = tk.Label(gkrow, text="Trip + farm key: " + C.gem_key_name(), bg=BG, fg=TEXT, font=f_bold)
+        gk_lbl.pack(side="left")
+
+        def change_gem_key():
+            gk_lbl.config(text="Press the new key now (Esc = cancel)...", fg=ACCENT)
+
+            def done(name):
+                root.after(0, lambda: gk_lbl.config(text="Trip + farm key: " + C.gem_key_name(), fg=TEXT))
+            C.capture_gem_key(done)
+
+        pill(gkrow, "Change", change_gem_key, ACCENT).pack(side="left", padx=10)
         mode = tk.StringVar(value=(C.SHARED.get("cfg") or {}).get("farm_mode", "sway"))
 
         def set_mode():
@@ -741,20 +855,25 @@ def main():
                 return
             cfg_["farm_mode"] = mode.get()
             C.save_user_config({"farm_mode": mode.get()})
-            C.log("F6 now runs: " + {"sway": "the sway farm", "camps3": "3 Camps (Roof/Street)",
-                                     "camps4": "the rooftop farm, all 4 camps"}[mode.get()])
+            C.log("F6 now runs: " + {"sway": "the sway farm", "points": "Camp points (your saved set)"}[mode.get()])
 
-        for value, text in (("sway", "Sway (A / D side to side)"), ("camps3", "3 Camps (Roof/Street)"),
-                            ("camps4", "Rooftop: all 4 camps")):
+        for value, text in (("sway", "Sway (A / D side to side)"), ("points", "Camp points (your saved set)")):
             tk.Radiobutton(win, text=text, variable=mode, value=value, command=set_mode, bg=BG, fg=TEXT,
                            selectcolor=PANEL, activebackground=BG, activeforeground=TEXT, font=f_base,
                            anchor="w").pack(anchor="w", padx=12)
         camprow = tk.Frame(win, bg=BG)
         camprow.pack(fill="x", padx=16, pady=(6, 0))
-        pill(camprow, "Set camp spots", C.start_camp_setup, ACCENT).pack(side="left")
-        tk.Label(win, text="Choose the farm above first. Then click it, and in Roblox put the mouse on each camp "
-                 "the log asks for and press F8. Stand on the roof with the camera all the way out first.",
-                 bg=BG, fg=MUTED, font=f_base, wraplength=280, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
+        def camp_setup():
+            try:
+                C.start_camp_setup()
+            except ValueError as exc:
+                C.log(f"!! Camp spots: {exc}")
+
+        pill(camprow, "Set camp spots", camp_setup, ACCENT).pack(side="left")
+        tk.Label(win, text="Camp spots: the 3 street camps End and the queue click. Stand at the Curse City street "
+                 "gem spot, click it, and in Roblox put the mouse on each camp the log asks for and press F8. "
+                 "Camp points for F6 are set in the new window.",
+                 bg=BG, fg=MUTED, font=f_base, wraplength=330, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
         # street spot: every N kills, End's trip (Champion City > Curse City > gem spot) resets the gem cap
         cfgr = C.SHARED.get("cfg") or {}
         rk0 = int(cfgr.get("street_reset_kills", 0) or 0)
@@ -777,7 +896,7 @@ def main():
                 assert n == 0 or n >= 4
             except (ValueError, AssertionError):
                 rnote.config(text="a number of kills (4 per camp), or 0 = nonstop", fg=RED)
-                return
+                return False   # (not saved: the note says why)
             value = n if reset_on.get() else 0
             if n == 0:
                 reset_on.set(False)
@@ -788,14 +907,14 @@ def main():
             C.log(f"Street reset: every {n} kills ({n // 4} camps)" if value else "Street reset: off (farms nonstop)")
             rnote.config(text="saved", fg=GREEN)
 
-        accent_btn(rrow2, "Apply", apply_reset).pack(side="left")
         rnote.pack(side="left", padx=8)
         tk.Label(win, text="3 Camps at the street spot only. Every N kills (4 per camp) it travels Champion City > "
                  "Curse City and walks back (same as the End key), which resets the gem cap, then farms on. 0 or "
                  "unticked: it farms nonstop with no reset trip (gems per hour drop after about 800 kills: the gem cap).",
-                 bg=BG, fg=MUTED, font=f_base, wraplength=280, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
+                 bg=BG, fg=MUTED, font=f_base, wraplength=330, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
 
         # auto rejoin: Roblox disconnected / closed -> wait, open your server again, carry on
+        body = pages["rejoin"]
         win = section(body, "AUTO REJOIN")
         cfgj = C.SHARED.get("cfg") or {}
         rj_on = tk.BooleanVar(value=bool(cfgj.get("rejoin_on")))
@@ -804,6 +923,8 @@ def main():
         rj_then = tk.StringVar(value=str(cfgj.get("rejoin_then", "same")))
         rj_every = tk.StringVar(value=str(int(float(cfgj.get("rejoin_every_min", 0) or 0))))
         rj_via = tk.StringVar(value=str(cfgj.get("rejoin_via", "browser")))
+        if rj_via.get() not in ("browser", "app", "ram"):
+            rj_via.set("browser")                  # (the old "Saved login" option is gone)
         rj_ram = tk.StringVar(value=str(cfgj.get("rejoin_ram_account", "")))
         rj_ramp = tk.StringVar(value=str(cfgj.get("rejoin_ram_password", "")))
         jrow = tk.Frame(win, bg=BG)
@@ -823,10 +944,9 @@ def main():
                                         "'Always allow' when it asks to open Roblox)"),
                             ("app", "The Roblox app (only if the app itself is signed in)"),
                             ("ram", "Roblox Account Manager (its Web Server + Allow LaunchAccount Method on; "
-                                    "needs the long privateServerLinkCode link)"),
-                            ("login", "Saved login (advanced: for Roblox Account Manager users)")):
+                                    "needs the long privateServerLinkCode link)")):
             tk.Radiobutton(win, text=text, variable=rj_via, value=value, bg=BG, fg=TEXT, selectcolor=PANEL,
-                           activebackground=BG, activeforeground=TEXT, font=f_base, anchor="w", wraplength=270,
+                           activebackground=BG, activeforeground=TEXT, font=f_base, anchor="w", wraplength=320,
                            justify="left").pack(anchor="w", padx=12)
         mrow = tk.Frame(win, bg=BG)
         mrow.pack(fill="x", padx=16, pady=(4, 0))
@@ -838,69 +958,6 @@ def main():
         tk.Label(prow, text="Account Manager Webserver Password:", bg=BG, fg=TEXT, font=f_base).pack(side="left")
         tk.Entry(prow, textvariable=rj_ramp, width=10, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
                  highlightbackground=EDGE, highlightthickness=1, font=f_base, show="•").pack(side="left", padx=6)
-        srow = tk.Frame(win, bg=BG)
-        srow.pack(fill="x", padx=16, pady=(4, 0))
-        login_lbl = tk.Label(srow, text="", bg=BG, fg=MUTED, font=f_base)
-
-        def show_login():
-            name = C.login_name()
-            login_lbl.config(text=f"Saved login: {name}" if name and name != "?" else
-                             "Saved login: can't be opened on this PC" if name == "?" else "Saved login: none",
-                             fg=GREEN if name and name != "?" else MUTED)
-
-        def save_login():
-            dlg = popup("Save login", 330)
-            tk.Label(dlg, text="SAVED LOGIN", bg=BG, fg=ACCENT, font=f_bold).pack(anchor="w", padx=14, pady=(12, 4))
-            tk.Label(dlg, text="Paste your .ROBLOSECURITY cookie. It IS your account: never send it to anyone, "
-                     "not even XinRosa. The bot locks it to this PC and this Windows user (a copied file is useless "
-                     "anywhere else), keeps it out of config.json, and only sends it to roblox.com.\n\n"
-                     "Roblox Account Manager: right-click your account > Copy Cookie (or similar).",
-                     bg=BG, fg=MUTED, font=f_base, wraplength=320, justify="left").pack(anchor="w", padx=14)
-            val = tk.StringVar()
-            tk.Entry(dlg, textvariable=val, width=36, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
-                     highlightbackground=EDGE, highlightthickness=1, font=f_base, show="•").pack(
-                anchor="w", padx=14, pady=(10, 0))
-            brow = tk.Frame(dlg, bg=BG)
-            brow.pack(fill="x", padx=14, pady=(10, 0))
-            note = tk.Label(dlg, text="", bg=BG, fg=MUTED, font=f_base, wraplength=320, justify="left")
-
-            def go():
-                text = val.get()
-                val.set("")
-                note.config(text="checking with Roblox...", fg=MUTED)
-
-                def work():
-                    try:
-                        name = C.login_save(text)
-                        msg, ok = f"saved: {name}", True
-                    except Exception as exc:
-                        msg, ok = f"not saved: {exc}", False
-
-                    def done():
-                        if not dlg.winfo_exists():
-                            return
-                        note.config(text=msg, fg=GREEN if ok else RED)
-                        show_login()
-                        if ok:
-                            C.log(f"Auto rejoin: saved login for {msg[7:]} (locked to this PC)")
-                    root.after(0, done)
-                threading.Thread(target=work, daemon=True).start()
-
-            accent_btn(brow, "Save", go).pack(side="left")
-            pill(brow, "Close", dlg.destroy).pack(side="left", padx=8)
-            note.pack(anchor="w", padx=14, pady=(8, 0))
-
-        def remove_login():
-            C.login_clear()
-            show_login()
-            C.log("Auto rejoin: saved login removed")
-
-        login_lbl.pack(side="left")
-        srow2 = tk.Frame(win, bg=BG)
-        srow2.pack(fill="x", padx=16, pady=(4, 0))
-        pill(srow2, "Save login", save_login, ACCENT).pack(side="left")
-        pill(srow2, "Remove", remove_login).pack(side="left", padx=8)
-        show_login()
         erow = tk.Frame(win, bg=BG)
         erow.pack(fill="x", padx=16, pady=(6, 0))
         tk.Label(erow, text="Also reconnect every", bg=BG, fg=TEXT, font=f_base).pack(side="left")
@@ -908,11 +965,11 @@ def main():
                  highlightbackground=EDGE, highlightthickness=1, font=f_base, justify="right").pack(side="left", padx=4)
         tk.Label(erow, text="min (0 = off)", bg=BG, fg=TEXT, font=f_base).pack(side="left")
         tk.Label(win, text="After rejoining:", bg=BG, fg=TEXT, font=f_base).pack(anchor="w", padx=16, pady=(6, 0))
-        for value, text in (("same", "Carry on (gem farm: back to the spot and farm; raid bot: back into "
+        for value, text in (("same", "Carry on (gem farm: back to the spot and farm; raid macro: back into "
                                      "Curse City on your Auto raid tier)"),
-                            ("farm", "Gem farm at the street spot (also if the raid bot was on)")):
+                            ("farm", "Gem farm at the street spot (also if the raid macro was on)")):
             tk.Radiobutton(win, text=text, variable=rj_then, value=value, bg=BG, fg=TEXT, selectcolor=PANEL,
-                           activebackground=BG, activeforeground=TEXT, font=f_base, anchor="w", wraplength=270,
+                           activebackground=BG, activeforeground=TEXT, font=f_base, anchor="w", wraplength=320,
                            justify="left").pack(anchor="w", padx=12)
         arow = tk.Frame(win, bg=BG)
         arow.pack(fill="x", padx=16, pady=(6, 0))
@@ -924,27 +981,24 @@ def main():
                 assert 5 <= wsec <= 3600
             except (ValueError, AssertionError):
                 jnote.config(text="seconds: 5 to 3600", fg=RED)
-                return
+                return False   # (not saved: the note says why)
             try:
                 every = int(float(rj_every.get() or 0))
                 assert every == 0 or 10 <= every <= 1440
             except (ValueError, AssertionError):
                 jnote.config(text="reconnect every: 0, or 10 to 1440 min", fg=RED)
-                return
+                return False   # (not saved: the note says why)
             link = rj_link.get().strip()
             if rj_on.get() and not C.rejoin_uri(link):
                 jnote.config(text="paste your private server link", fg=RED)
-                return
-            if rj_on.get() and rj_via.get() == "login" and not C.login_name():
-                jnote.config(text="save your login first (Save login)", fg=RED)
-                return
+                return False   # (not saved: the note says why)
             if rj_on.get() and rj_via.get() == "ram":
                 if not rj_ram.get().strip():
                     jnote.config(text="type your account name (as in Account Manager)", fg=RED)
-                    return
+                    return False   # (not saved: the note says why)
                 if "/games/" not in link:
                     jnote.config(text="Account Manager needs the long link (privateServerLinkCode=)", fg=RED)
-                    return
+                    return False   # (not saved: the note says why)
             changes = {"rejoin_on": bool(rj_on.get()), "rejoin_wait": wsec, "rejoin_link": link,
                        "rejoin_then": rj_then.get(), "rejoin_every_min": every, "rejoin_via": rj_via.get(),
                        "rejoin_ram_account": rj_ram.get().strip(), "rejoin_ram_password": rj_ramp.get().strip()}
@@ -956,16 +1010,16 @@ def main():
                   if rj_on.get() else "Auto rejoin: off")
             jnote.config(text="saved", fg=GREEN)
 
-        accent_btn(arow, "Apply", apply_rejoin).pack(side="left")
         jnote.pack(side="left", padx=8)
-        tk.Label(win, text="When Roblox disconnects (its Disconnected / Error Code box) or closes, the bot waits this "
+        tk.Label(win, text="When Roblox disconnects (its Disconnected / Error Code box) or closes, the macro waits this "
                  "long, closes that Roblox, opens your server link again and carries on. 3 tries. Reconnect every X "
                  "min: a fresh join now and then (Roblox uses more memory the longer it runs; gem farm for now). "
                  "Best link: open your private server's share link in the browser once and copy the long link it "
                  "turns into (it has privateServerLinkCode= in it). Your link stays on this PC only.",
-                 bg=BG, fg=MUTED, font=f_base, wraplength=280, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
+                 bg=BG, fg=MUTED, font=f_base, wraplength=330, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
 
         # auto clicker key
+        body = pages["clicker"]
         win = section(body, "AUTO CLICKER")
         keyrow = tk.Frame(win, bg=BG)
         keyrow.pack(fill="x", padx=16)
@@ -1015,7 +1069,7 @@ def main():
                 assert rep.get() == "until" or n >= 1
             except (ValueError, AssertionError):
                 cps_note.config(text="interval at least 20 ms, times at least 1", fg=RED)
-                return
+                return False   # (not saved: the note says why)
             cfg_ = C.SHARED.get("cfg")
             if cfg_ is not None:
                 cfg_["autoclick_ms"], cfg_["autoclick_times"] = total, n
@@ -1023,13 +1077,13 @@ def main():
             C.log(f"Auto clicker: every {total} ms, " + (f"{n} clicks" if n else "until stopped"))
             cps_note.config(text="saved", fg=GREEN)
 
-        accent_btn(r4, "Apply", apply_clicker).pack(side="left")
         cps_note.pack(side="left", padx=8)
         tk.Label(win, text="Clicks where your mouse is, only while Roblox is in front. Press the key again to stop. "
-                 "Hold Ctrl / Alt / Shift with it for a combo.", bg=BG, fg=MUTED, font=f_base, wraplength=280,
+                 "Hold Ctrl / Alt / Shift with it for a combo.", bg=BG, fg=MUTED, font=f_base, wraplength=330,
                  justify="left").pack(anchor="w", padx=16, pady=(4, 0))
 
         # Discord webhook: updates (stats + screenshot) to your own channel
+        body = pages["webhook"]
         win = section(body, "DISCORD WEBHOOK")
         cfgw = C.SHARED.get("cfg") or {}
         url_var = tk.StringVar(value=cfgw.get("webhook_url", ""))
@@ -1066,13 +1120,13 @@ def main():
             url = url_var.get().strip()
             if url and not C.webhook_ok(url):
                 wnote.config(text="not a Discord webhook URL", fg=RED)
-                return
+                return False   # (not saved: the note says why)
             try:
                 n_r = max(1, int(float(wraids.get() or 5)))
                 n_m = max(1, int(float(wmins.get() or 30)))
             except ValueError:
                 wnote.config(text="raids / minutes: numbers", fg=RED)
-                return
+                return False   # (not saved: the note says why)
             changes = {"webhook_url": url, "webhook_mode": wmode.get(), "webhook_raids": n_r,
                        "webhook_minutes": n_m, "webhook_shot": bool(wshot.get()),
                        "webhook_alerts": bool(walert.get())}
@@ -1088,19 +1142,90 @@ def main():
                                      else f"every {n_m} minutes"))
                 wnote.config(text="saved", fg=GREEN)
 
-        accent_btn(wr3, "Apply", apply_webhook).pack(side="left")
-        pill(wr3, "Test", lambda: apply_webhook(test=True)).pack(side="left", padx=8)
+        pill(wr3, "Test", lambda: apply_webhook(test=True)).pack(side="left", padx=(0, 8))
         wnote.pack(side="left")
         tk.Label(win, text="Discord: your channel > Edit Channel > Integrations > Webhooks > New Webhook > Copy URL, "
                  "paste it here. Keep the URL private (anyone with it can post there).", bg=BG, fg=MUTED,
-                 font=f_base, wraplength=280, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
+                 font=f_base, wraplength=330, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
         tk.Frame(body, bg=BG, height=14).pack()
+
+        # looks
+        body = pages["looks"]
+        win = section(body, "LOOKS")
+        spark = tk.BooleanVar(value=bool((C.SHARED.get("cfg") or {}).get("sparkles")))
+
+        def set_spark():
+            on = bool(spark.get())
+            cfg_ = C.SHARED.get("cfg")
+            if cfg_ is not None:
+                cfg_["sparkles"] = on
+            C.save_user_config({"sparkles": on})
+            if not on:
+                draw_side()        # (the stars back to still)
+
+        tk.Checkbutton(win, text="✦ Sparkles (the stars in this menu twinkle)", variable=spark, command=set_spark,
+                       bg=BG, fg=TEXT, selectcolor=PANEL, activebackground=BG, activeforeground=TEXT,
+                       font=f_base, anchor="w").pack(anchor="w", padx=12)
+        tk.Label(win, text="Off by default. It only redraws a few dots a second while this window is open, so it "
+                 "doesn't slow Roblox down.", bg=BG, fg=MUTED, font=f_base, wraplength=300, justify="left").pack(
+            anchor="w", padx=16, pady=(4, 0))
+        for key in pages:
+            tk.Frame(pages[key], bg=BG, height=14).pack()
+
+        # every setting saves by itself (no Apply buttons: people forgot them): a change is saved once it has
+        # stayed the same for a moment (so typing a number doesn't save every digit), and on closing the window
+        def snap(vars_):
+            try:
+                return tuple(v.get() for v in vars_)
+            except Exception:
+                return None
+        watch = [[fn, vars_, snap(vars_), None, 0.0] for fn, vars_ in (
+            (save_tier, (ar_tier,)), (q_opts, (q_wait, q_priv)), (apply_heal, (heal_var,)),
+            (apply_reset, (reset_on, reset_n)),
+            (apply_rejoin, (rj_on, rj_wait, rj_link, rj_via, rj_ram, rj_ramp, rj_every, rj_then)),
+            (apply_clicker, (rep, times, *parts)), (apply_webhook, (url_var, wmode, wraids, wmins, wshot, walert)))]
+
+        def autosave(now_all=False):
+            t_now = time.monotonic()
+            for w in watch:
+                cur = snap(w[1])
+                if cur is None or cur == w[2]:
+                    w[3] = None
+                    continue
+                if w[3] != cur:
+                    w[3], w[4] = cur, t_now          # (changed: wait a moment for more typing)
+                if now_all or t_now - w[4] >= 0.8:
+                    try:
+                        ok = w[0]() is not False
+                    except Exception as exc:
+                        ok = True
+                        C.log(f"!! Tune: {type(exc).__name__}: {exc}")
+                    if ok:
+                        w[2], w[3] = cur, None
+                    else:
+                        # (it couldn't save yet, e.g. the private-server box before a server link is in: tried
+                        # again every 2s while this window is open, and once more when it closes)
+                        w[4] = t_now + 1.2
+
+        def autosave_tick():
+            if not top_win.winfo_exists():
+                return
+            autosave()
+            top_win.after(300, autosave_tick)
+
+        def close_tune():
+            autosave(now_all=True)
+            top_win.destroy()
+
+        top_win.protocol("WM_DELETE_WINDOW", close_tune)
+        top_win.after(300, autosave_tick)
+        show("raid")
 
     def open_cards():
         body = popup("Card priority", 600)
         body.geometry(f"440x{min(700, body.winfo_screenheight() - 90)}")
         win = section(body, "CARD PRIORITY")
-        tk.Label(win, text="The bot picks the highest card on this list. If none of them is offered, it picks a random one.",
+        tk.Label(win, text="The macro picks the highest card on this list. If none of them is offered, it picks a random one.",
                  bg=BG, fg=MUTED, font=f_base, wraplength=370, justify="left").pack(anchor="w", padx=16, pady=(0, 8))
         cfg = C.SHARED.get("cfg")
         words = {k[0]: list(k[1]) for k in C.KNOWN_CARDS}
@@ -1269,18 +1394,19 @@ def main():
         body = popup("Guide", 460)
         win = section(body, "GUIDE")
         steps = ("1.  Open Roblox (1920x1080 works best), join Anime Champions X and start the raid yourself.\n\n"
-                 "2.  Press the big power button (or F7 from any window). The bot takes over.\n\n"
+                 "2.  Press the big power button (or F7 from any window). The macro takes over.\n\n"
                  "3.  Press it again, or F7, to stop at once. While it is ON it uses your keyboard and mouse: leave the PC alone.\n\n"
                  "4.  F6 starts and stops the gem farm (Tune picks which one).\n\n"
                  "5.  Ctrl+K (change it in Tune) turns the auto clicker on/off (clicks where your mouse is, only in Roblox).\n\n"
-                 "6.  Path (the button with the arrow): Default (New), or Default (Old) if New doesn't work well for you "
+                 "6.  Path (the button with the arrow): Default (New), or Default (Stable) if New doesn't work well for you "
                  "(Curse City). It applies from the next raid. Marines is the same for both.\n\n"
                  "If something goes wrong, send the lines in the log (or champions.log) to XinRosa.")
         tk.Label(win, text=steps, bg=BG, fg=TEXT, font=f_base, wraplength=300, justify="left").pack(anchor="w", padx=14,
                                                                                                    pady=(0, 4))
 
     # Path: which Curse City path the bot plays (Marines is the same for both). Click it: a list opens.
-    PATHS = (("new", "Default (New)", "Default (New)"), ("1", "Default (Old)", "Default (Old)"))
+    PATHS = (("new", "Default (New)", "Default (New)"), ("fixed", "Default (Stage 3 fixed)", "Default (Stage 3 fixed)"),
+             ("1", "Default (Stable)", "Default (Stable)"))
 
     def route_text():
         cfg = C.SHARED.get("cfg") or {}
@@ -1294,7 +1420,8 @@ def main():
         cfg["path"] = key
         C.save_user_config({"path": key})
         route_chip.set(text=route_text())
-        C.log("Curse City: " + ("Default (Old)" if key == "1" else "Default (New)")
+        C.log("Curse City: " + ("Default (Stable)" if key == "1" else "Default (Stage 3 fixed)" if key == "fixed"
+                                else "Default (New)")
               + (": from the next raid" if C.ENABLED else ""))
 
     path_menu = tk.Menu(root, tearoff=0, bg=PANEL, fg=TEXT, activebackground=ACCENT, activeforeground=BG,
@@ -1413,4 +1540,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(start_bot=not BOT_STARTED)

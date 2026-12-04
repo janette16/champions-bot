@@ -1,0 +1,1119 @@
+"""The bot's window (new look): a page (ui.html) shown in its own app window, talking to the bot through a tiny server
+that only this PC can reach (127.0.0.1, with a key made fresh on every start).
+
+Nothing to install: the window is Microsoft Edge (on every Windows 10 / 11 PC) opened as an app window, with its own
+empty profile in the bot folder (.window). If it can't open, gui.py shows the old window instead.
+
+gui.py starts it:   webui.run()   (it never comes back while the window is open; closing the window closes the bot,
+like before). `"classic_window": true` in config.json, or  gui.py --classic , keeps the old window.
+"""
+import collections
+import json
+import os
+import queue
+import secrets
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import champions as C
+
+ROOT = Path(__file__).resolve().parent
+PAGE = ROOT / "ui.html"
+PROFILE = ROOT / ".window"           # the app window's own browser profile (window size and place are kept there)
+TOKEN = secrets.token_urlsafe(18)
+WL_KEYS = ("wins", "losses", "timeouts", "raid_secs", "timed", "cycle_secs", "cycles", "keys", "keys_used")
+GEM_SPOTS = C.GEM_SPOT_NAMES       # what End and the queue's gem step do (more to come)
+FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
+
+# What's new, shown once after an update (short: the full notes are on Discord).
+NOTES = {22: [
+    "A whole new window: dashboard, pages on the left, search (Ctrl+F), themes in Customize. Every change saves by itself.",
+    "Pause: stops on the spot and carries on from exactly there.",
+    "Paths: make your own copy of a path, record a part, test it, edit it on a timeline, share it as a code.",
+    "Gem farm here (F6): Sway or Camp points, your own 2 to 6 camps anywhere on the screen, in named sets. Saved 3 camps / rooftop spots became a set by themselves.",
+    "Every key can be changed on the Hotkeys page.",
+    "Send log: one button makes a file with only the log, private things taken out.",
+    "Auto gem farm: pick the farm. New: Cursed Street 30 minutes farm (rooftop, looks from above). If the street can't find its camps, the macro farms the rooftop for 30 minutes and tries the street again.",
+    "Camp points find the camps by their health bars, the yellow outline and the ATTACK / RETREAT word, for any number of camps.",
+    "Free recorder (Hotkeys page): record your own movement anywhere and save it as a file.",
+    "Recordings keep camera moves too: press a Test key (look from above, pan left / right / down) while you record and it is played back with the keys.",
+    "Small chest is the first choice now; with Both chests, running out of raid keys switches to Small chest by itself.",
+]}
+CHECKS = {"at": 0.0, "list": []}
+HIST = {"w": 0, "l": 0, "raids": "", "gems": [], "gt": 0.0}     # for the dashboard's small charts
+LOG = collections.deque(maxlen=800)   # (seq, "[12:01:02]", text) for the page's live log
+STATE = {"seq": 0, "seen": 0.0, "hits": 0, "run_since": None, "capture": None, "capture_note": "", "bot": False,
+         "live": 0, "live_t": 0.0, "bye": 0.0, "started": time.time()}
+LOCK = threading.Lock()
+
+
+def version():
+    try:
+        import updater
+        return updater.local_version()
+    except Exception:
+        return 0
+
+
+def wanted():
+    """False when the old window is asked for ("classic_window": true in config.json)."""
+    try:
+        return not (C.load_user_config() or {}).get("classic_window")
+    except Exception:
+        return True
+
+
+# --- what the page shows -----------------------------------------------------------------------------------------
+
+def drain_log():
+    with LOCK:
+        try:
+            while True:
+                stamp, msg = C.GUI_LOG.get_nowait()
+                STATE["seq"] += 1
+                LOG.append((STATE["seq"], stamp, msg.replace("press F7 (or type on)", "press Start or F7")))
+        except queue.Empty:
+            pass
+
+
+def wl_numbers(d):
+    """(wins, losses, win %, raids per hour, average raid) as text, from session or all-time counts."""
+    wins, losses = d.get("wins", 0), d.get("losses", 0)
+    pct = f"{round(100 * wins / (wins + losses))}%" if wins + losses else "-"
+    rph = f"{3600 * d['cycles'] / d['cycle_secs']:.1f}" if d.get("cycles") and d.get("cycle_secs") else "-"
+    avg = d.get("raid_secs", 0) / d["timed"] if d.get("timed") else None
+    avg = f"{int(avg // 60)}:{int(avg % 60):02d}" if avg else "-"
+    return {"wins": wins, "losses": losses, "pct": pct, "rph": rph, "avg": avg,
+            "defeated": max(0, losses - d.get("timeouts", 0)), "late": d.get("timeouts", 0),
+            "keys": d.get("keys", 0), "keys_used": d.get("keys_used", 0)}
+
+
+def status():
+    """One line for the pill at the top: what the bot is doing right now."""
+    brain = C.SHARED.get("brain")
+    if not C.SHARED.get("ready"):
+        return "loading", "Loading the screen reader"
+    if C.PAUSE["on"]:
+        return "paused", "Paused"
+    if C.REJOINING["on"]:
+        return "rejoin", "Rejoining your server"
+    stage_text = ""
+    if brain is not None and C.ENABLED:
+        stage = brain.stage
+        hud = C.SHARED.get("hud") or {}
+        area = hud.get("area")
+        stage_text = ("waiting for the raid" if stage is None else "boss" if stage == "boss" else f"stage {stage}")
+        if isinstance(stage, int) and area:
+            stage_text += f", area {area[0]}/{area[1]}"
+    if C.QUEUE["on"]:
+        step = C.QUEUE.get("step") or "starting"
+        return "queue", "Queue · " + step.split(" (")[0] + (f" · {stage_text}" if stage_text else "")
+    if C.GETO["on"]:
+        return "run", "Geto"
+    if C.AUTORAID["on"]:
+        return "run", "Going into a raid"
+    if C.GOTO["on"]:
+        return "run", "Going to the gem spot"
+    if C.ENABLED:
+        return "run", "Running · Raid, " + stage_text
+    if C.FARMING:
+        return "run", "Gem farm"
+    return "ready", "Ready"
+
+
+def clean_cfg(cfg):
+    """The settings the page shows. Secrets never leave the bot: the page only learns whether they are set."""
+    ms = int(round(float(cfg.get("autoclick_ms", 100) or 100)))
+    return {
+        "auto_tier": int(cfg.get("auto_tier", 1) or 1),
+        "geto_wait": int(float(cfg.get("geto_wait", 60) or 0)),
+        "queue_private": bool(cfg.get("queue_private")),
+        "heal_wait": float(cfg.get("heal_wait", 0) or 0),
+        "chests": cfg.get("chests", "small"),
+        "farm_mode": (C.STREET.get("prev") or cfg.get("farm_mode", "sway")),   # (the one picked, not End's street mode)
+        "street_reset_kills": int(cfg.get("street_reset_kills", 0) or 0),
+        "gem_spot": cfg.get("gem_spot") if cfg.get("gem_spot") in GEM_SPOTS else "curse_street",
+        "rejoin_on": bool(cfg.get("rejoin_on")),
+        "rejoin_wait": int(float(cfg.get("rejoin_wait", 120) or 120)),
+        "rejoin_link_set": bool(str(cfg.get("rejoin_link", "")).strip()),
+        "rejoin_then": cfg.get("rejoin_then", "same"),
+        "rejoin_every_min": int(float(cfg.get("rejoin_every_min", 0) or 0)),
+        "rejoin_via": cfg.get("rejoin_via", "browser") if cfg.get("rejoin_via") in ("browser", "app", "ram") else "browser",
+        "rejoin_ram_account": str(cfg.get("rejoin_ram_account", "")),
+        "rejoin_ram_password_set": bool(str(cfg.get("rejoin_ram_password", "")).strip()),
+        "autoclick_h": ms // 3600000, "autoclick_m": ms // 60000 % 60, "autoclick_s": ms // 1000 % 60,
+        "autoclick_msec": ms % 1000,
+        "autoclick_times": int(cfg.get("autoclick_times", 0) or 0),
+        "webhook_url_set": bool(str(cfg.get("webhook_url", "")).strip()),
+        "webhook_mode": cfg.get("webhook_mode", "raids"),
+        "webhook_raids": int(cfg.get("webhook_raids", 5) or 5),
+        "webhook_minutes": int(cfg.get("webhook_minutes", 30) or 30),
+        "webhook_shot": bool(cfg.get("webhook_shot", True)),
+        "webhook_alerts": bool(cfg.get("webhook_alerts", True)),
+        "path": path_key(cfg),
+        "watchdog_min": int(float(cfg.get("watchdog_min", 15) or 0)),
+        "discord_on": bool(cfg.get("discord_on")),
+        "discord_token_set": bool(str(cfg.get("discord_token", "")).strip()),
+        "discord_channel": str(cfg.get("discord_channel", "") or ""),
+        "discord_owner": str(cfg.get("discord_owner", "") or ""),
+        "ui_theme": cfg.get("ui_theme", "space"),
+        "ui_accent": cfg.get("ui_accent", ""),
+        "ui_effect": bool(cfg.get("ui_effect", False)),
+        "ui_reduce": bool(cfg.get("ui_reduce", False)),
+    }
+
+
+def path_key(cfg):
+    """The path in use: "new", "1", or "my:<name>" (one of your own, if it still exists)."""
+    key = str(cfg.get("path", "new"))
+    if key.startswith("my:") and key[3:] in C.my_paths():
+        return key
+    return "1" if key == "1" else "new"
+
+
+# A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
+# to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
+PROFILE_KEYS = ("queue", "queue_private", "geto_wait", "auto_tier", "path", "heal_wait", "chests", "farm_mode", "gem_spot",
+                "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
+                "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
+                "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
+USER = {"at": 0.0, "cfg": {}}
+
+
+def profile_now():
+    cfg = C.SHARED.get("cfg") or {}
+    snap = {k: cfg[k] for k in PROFILE_KEYS if k in cfg}
+    snap["farm_mode"] = C.STREET.get("prev") or snap.get("farm_mode", "sway")
+    return json.loads(json.dumps(snap))
+
+
+def profiles():
+    """(name in use, {name: settings}): there is always at least the one in use."""
+    user = user_cfg()
+    all_ = {str(n): p for n, p in (user.get("profiles") or {}).items() if isinstance(p, dict)}
+    name = str(user.get("profile") or "Default")
+    all_.setdefault(name, {})
+    return name, all_
+
+
+def profile_name_ok(name, taken):
+    name = " ".join(str(name or "").split())[:24]
+    if len(name) < 2:
+        raise ValueError("a name of 2 to 24 letters")
+    if any(name.lower() == n.lower() for n in taken):
+        raise ValueError("there is already a profile with that name")
+    return name
+
+
+def old_farm():
+    """A profile saved before v22 can still say "3 camps" / "rooftop": it becomes Camp points (see farm_mode_upgrade)."""
+    up = C.farm_mode_upgrade(C.load_user_config() or {})
+    if up:
+        cfg_set(up)
+
+
+def profile_do(what, name=None, new=None):
+    if C.running_now():
+        raise ValueError("stop the macro before changing the profile")
+    cur, all_ = profiles()
+    all_[cur] = profile_now()                      # (the one in use always holds what is set right now)
+    if what == "new":
+        name = profile_name_ok(name, all_)
+        if len(all_) >= 12:
+            raise ValueError("12 profiles at most")
+        all_[name] = profile_now()
+        cfg_set({"profiles": all_, "profile": name})
+        say(f"Profile '{name}' made (a copy of '{cur}'). It is the one in use now.")
+    elif what == "use":
+        if name not in all_:
+            raise ValueError("no such profile")
+        if name != cur:
+            cfg_set(dict(json.loads(json.dumps(all_[name])), profiles=all_, profile=name))
+            old_farm()
+            say(f"Profile: '{name}'.")
+    elif what == "rename":
+        new = profile_name_ok(new, [n for n in all_ if n != cur])
+        all_ = {(new if n == cur else n): p for n, p in all_.items()}
+        cfg_set({"profiles": all_, "profile": new})
+    elif what == "delete":
+        if len(all_) < 2:
+            raise ValueError("this is the only profile")
+        all_.pop(cur)
+        nxt = next(iter(all_))
+        cfg_set(dict(json.loads(json.dumps(all_[nxt])), profiles=all_, profile=nxt))
+        old_farm()
+        say(f"Profile '{cur}' deleted. Now on '{nxt}'.")
+    else:
+        raise ValueError("unknown")
+
+
+def health_rows(cfg):
+    h, d = C.HEALTH, C.DISCORD
+    dog = int(float(cfg.get("watchdog_min", 15) or 0))
+    rows = [{"name": "Stuck watchdog", "state": "ok" if dog and cfg.get("rejoin_on") else "off",
+             "text": (f"on · {dog} min" + (f" · fixed {h['watchdog']}" if h["watchdog"] else "")) if dog and cfg.get("rejoin_on")
+             else "off" if not dog else "needs Auto rejoin"},
+            {"name": "Discord commands", "state": {"ok": "info", "off": "off"}.get(d["state"], d["state"]),
+             "text": (d["text"] + (f" · {d['last_cmd']} {int((time.time() - d['last']) // 60)} min ago" if d["last"] else ""))}]
+    if h["rejoins"] or h["queue_rescues"]:
+        rows.append({"name": "Rejoined", "state": "ok", "text": f"{h['rejoins']}x this session"
+                     + (f" · {h['queue_rescues']} fresh starts of the queue" if h["queue_rescues"] else "")})
+    if C.LATE["count"]:
+        rows.append({"name": "Keys fired late", "state": "warn", "text": f"{C.LATE['count']}x: the PC was busy"})
+    return rows
+
+
+def user_cfg():
+    """config.json as saved (not merged with the built-in settings), read at most every 2 s."""
+    if time.time() - USER["at"] > 2:
+        USER["cfg"], USER["at"] = (C.load_user_config() or {}), time.time()
+    return USER["cfg"]
+
+
+def checks():
+    """The startup checks, looked at again every 15 s (Roblox may have been opened or resized since)."""
+    if time.time() - CHECKS["at"] > 15:
+        try:
+            CHECKS["list"] = [{"name": n, "state": st, "text": t} for n, st, t in C.startup_checks()]
+        except Exception as exc:
+            CHECKS["list"] = [{"name": "Checks", "state": "warn", "text": f"couldn't run ({type(exc).__name__})"}]
+        CHECKS["at"] = time.time()
+    return CHECKS["list"]
+
+
+def first_look():
+    """Which welcome the page shows: "wizard" for a brand-new folder, "new" (What's new) once after an update."""
+    user = user_cfg()
+    v = version()
+    if STATE.get("wizard") and not user.get("setup_done"):
+        return {"kind": "wizard", "v": v}      # (asked for again on the Guide page)
+    if not user.get("setup_done") and not (set(user) - {"walk_scale", "auto_update", "update_url", "seen_version"}):
+        STATE["wizard"] = True                 # (it stays up until finished, also once a setting is saved in it)
+        return {"kind": "wizard", "v": v}
+    if int(user.get("seen_version", 0) or 0) < v and v in NOTES:
+        return {"kind": "new", "v": v, "notes": NOTES[v]}
+    return None
+
+
+def history(brain):
+    """This session's raids as a row of w / l (the last 24) and the gems gained, sampled once a minute."""
+    if brain is not None:
+        w, l = brain.session.get("wins", 0), brain.session.get("losses", 0)
+        if w < HIST["w"] or l < HIST["l"]:
+            HIST["raids"] = ""                                    # (the stats were reset)
+        else:
+            HIST["raids"] = (HIST["raids"] + "w" * (w - HIST["w"]) + "l" * (l - HIST["l"]))[-24:]
+        HIST["w"], HIST["l"] = w, l
+    g = C.GEMS if C.FARMING and C.GEMS["start"] is not None else C.RGEMS
+    if g.get("start") is not None and g.get("last") is not None:
+        gained = g["last"] - g["start"]
+        if HIST["gems"] and gained < HIST["gems"][-1]:
+            HIST["gems"] = []                                     # (a new count started)
+        if not HIST["gems"] or time.time() - HIST["gt"] >= 60:
+            HIST["gems"], HIST["gt"] = (HIST["gems"] + [gained])[-40:], time.time()
+    return {"raids": HIST["raids"], "gems": HIST["gems"]}
+
+
+def playing(brain, cfg, stage):
+    """Curse City, for the dashboard: the path in use and where its parts are (read only, nothing is changed)."""
+    key = str(cfg.get("path") or "new")
+    name = key[3:] if key.startswith("my:") else (C.BUILTIN_PATHS.get(key) or C.BUILTIN_PATHS["new"])[0]
+    out = {"path": name, "part": None, "of": None, "state": None}
+    parts, i, end = getattr(brain, "timeline", None), getattr(brain, "tl_i", 0), getattr(brain, "tl_end", None)
+    if stage == "boss":
+        out["state"] = "boss"
+    elif isinstance(stage, int) and parts:
+        n = len(parts)
+        if i and end is not None and C.mono() < end:
+            out.update(part=i, of=n, state="playing")
+        elif i < n:
+            out.update(part=i + 1, of=n, state="next", gate=parts[i].get("gate"))
+        else:
+            out.update(part=n, of=n, state="done")
+    return out
+
+
+def snapshot(since):
+    drain_log()
+    brain = C.SHARED.get("brain")
+    cfg = C.SHARED.get("cfg") or {}
+    stats = C.SHARED.get("stats") or {}
+    on = bool(C.ENABLED)
+    if on and STATE["run_since"] is None:
+        STATE["run_since"] = time.time()
+    elif not on:
+        STATE["run_since"] = None
+    kind, text = status()
+    out = {
+        "v": version(), "ready": bool(C.SHARED.get("ready")), "enabled": on, "farming": bool(C.FARMING),
+        "busy": bool(C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"] or C.AUTORAID["on"] or C.GOTO["on"]),
+        "status": kind, "status_text": text,
+        "queue": {"on": bool(C.QUEUE["on"]), "i": C.QUEUE.get("i"),
+                  "steps": [dict(s, name=C.step_name(s)) for s in C.queue_list(cfg)]},
+        "runs": 0, "all_raids": stats.get("raids", 0), "runtime": int(time.time() - STATE["run_since"]) if on else None,
+        "last": None, "stage": None, "session": wl_numbers({}), "all": wl_numbers(stats),
+        "clock": {"raid": None, "avg": None}, "area": None, "tier": None, "raid": None, "playing": None,
+        "paused": bool(C.PAUSE["on"]), "autoraid": bool(C.AUTORAID["on"]), "gemtrip": bool(C.GOTO["on"]),
+        "keys": dict({name: C.hotkey_name(name) for name in C.HOTKEYS}, capture=STATE["capture"],
+                     note=STATE["capture_note"]),
+        "key_labels": {name: v[0] for name, v in C.HOTKEYS.items()},
+        "paths": [{"key": k, "name": v[0], "mine": False} for k, v in C.BUILTIN_PATHS.items()]
+                 + [{"key": "my:" + n, "name": n, "mine": True} for n in C.my_paths()],
+        "rec": {"armed": list(C.REC["armed"]) if C.REC["armed"] else None, "on": bool(C.REC["on"]),
+                "secs": round(time.perf_counter() - C.REC["t0"], 1) if C.REC["on"] else 0, "count": C.REC["count"],
+                "last": C.REC["last"]},
+        "ptest": bool(C.PTEST["on"]), "checks": checks(), "first": first_look(),
+        "free": {"on": bool(C.FREE_REC["on"]), "count": C.FREE_REC["count"], "last": C.FREE_REC["last"],
+                 "secs": round(time.perf_counter() - C.FREE_REC["t0"], 1) if C.FREE_REC["on"] else 0,
+                 "text": C.FREE_REC["text"], "file": C.FREE_REC["file"]},
+        "health": health_rows(cfg), "profile": profiles()[0], "profiles": list(profiles()[1]),
+        "camps": {"sets": {n: len(p) for n, p in C.camp_sets().items()}, "use": cfg.get("camp_set"),
+                  "old": bool(user_cfg().get("camps")) if not C.camp_sets() else False,
+                  "setup": None if C.CAMP_SETUP.get("i") is None else
+                  {"i": C.CAMP_SETUP["i"], "n": len(C.CAMP_SETUP.get("order") or []), "set": C.CAMP_SETUP.get("set")}},
+        "cfg": clean_cfg(cfg), "log_seq": STATE["seq"],
+        "log": [list(x) for x in LOG if x[0] > since][-400:],
+    }
+    if brain is not None:
+        stage = brain.stage
+        out["stage"] = 3 if stage == "boss" else (min(stage, 3) - 1 if isinstance(stage, int) and stage >= 1 else None)
+        out["stage"] = out["stage"] if on else None
+        out.update(runs=brain.runs, last=brain.last_run_seconds, session=wl_numbers(brain.session))
+        total = getattr(brain, "raid_total", None)
+        out["raid"] = {3: "Curse City", 4: "Marines"}.get(total) if on else None
+        started, d = getattr(brain, "run_started", None), brain.session
+        avg = d["raid_secs"] / d["timed"] if d.get("timed") else (
+            stats["raid_secs"] / stats["timed"] if stats.get("timed") and stats.get("raid_secs") else None)
+        out["clock"] = {"raid": max(0, int(C.mono() - started)) if on and started is not None else None,
+                        "avg": int(avg) if avg else None}
+        area = (C.SHARED.get("hud") or {}).get("area") if on else None
+        out["area"] = list(area[:2]) if area else None
+        out["tier"] = getattr(brain, "last_tier", None) if on and total == 3 else None
+        out["playing"] = playing(brain, cfg, stage) if on and total == 3 else None
+    out["hist"] = history(brain)
+    rate, gained = C.gems_display()
+    g = C.GEMS if C.FARMING and C.GEMS["start"] is not None else C.RGEMS
+    out["gems"] = {"rate": rate, "gained": gained, "total": g.get("last")}
+    due = C.GETO_INFO.get("due")
+    out["geto"] = {"kills": C.GETO_INFO.get("kills", 0), "back_in": max(0, int(due - C.mono())) if due else None}
+    farm = C.SHARED.get("farm") or {}
+    out["farm"] = {"camps": farm.get("done", 0), "resets": farm.get("resets", 0)} if C.FARMING else None
+    return out
+
+
+# --- what the page asks the bot to do -----------------------------------------------------------------------------
+
+def say(msg):
+    C.log(msg)
+
+
+def cfg_set(changes):
+    cfg = C.SHARED.get("cfg")
+    if cfg is not None:
+        cfg.update(changes)
+    C.save_user_config(changes)
+    USER["at"] = 0.0
+
+
+def num(value, lo, hi, what, kind=int):
+    try:
+        v = kind(float(str(value).replace(",", ".") or 0))
+    except (TypeError, ValueError):
+        raise ValueError(f"{what}: a number, {lo} to {hi}") from None
+    if not lo <= v <= hi:
+        raise ValueError(f"{what}: {lo} to {hi}")
+    return v
+
+
+def stop_all():
+    """The Stop button: whatever runs (like its own key would)."""
+    if C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"]:
+        say("Stop pressed: stopping the " + ("queue" if C.QUEUE["on"] else "rejoin" if C.REJOINING["on"]
+                                            else "Geto trip") + ". The macro is off.")
+        C.QUEUE["stop"] = C.QUEUE["on"]
+        C.STOP.set()
+    elif C.AUTORAID["on"] or C.GOTO["on"]:
+        C.STOP.set()
+    elif C.ENABLED:
+        C.STOP.set()
+        C.F7_PRESSED.set()
+    elif C.FARMING:
+        C.STOP.set()
+        C.FARM_PRESSED.set()
+
+
+def later(fn, secs=0.3):
+    """(a moment after the click, so the mouse is off the button and the window isn't mid-click)"""
+    threading.Timer(secs, fn).start()
+
+
+def roblox_front():
+    """Started from the window: bring Roblox to the front, so the bot's keys land there. (You are not locked in:
+    click the bot's window again any time, e.g. to press Stop.)"""
+    def go():
+        try:
+            hwnd = C.find_roblox_window()
+            if hwnd:
+                C.focus(hwnd)
+        except BaseException:       # (Stopped, or Windows saying no: never a reason to break the start)
+            pass
+    threading.Timer(0.15, go).start()
+
+
+def act_start(what):
+    if not C.SHARED.get("ready"):
+        raise ValueError("still loading the screen reader")
+    if C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"] or C.AUTORAID["on"] or C.GOTO["on"]:
+        raise ValueError("something is running: press Stop first")
+    if what == "raid":            # F7: the raid bot (you start the raid yourself)
+        if C.FARMING:
+            raise ValueError("the gem farm is on: press Stop first")
+        if not C.ENABLED:
+            later(C.F7_PRESSED.set)
+    elif what in ("queue", "autoraid"):      # F5 / F4
+        if C.ENABLED or C.FARMING:
+            raise ValueError("stop the raid macro / gem farm first")
+        if what == "queue" and not C.queue_list(C.SHARED.get("cfg") or {}):
+            raise ValueError("the queue has no steps yet: add one on the Queue page")
+        later(C.start_queue if what == "queue" else C.start_auto_raid_test)
+    elif what == "gemtrip":       # End
+        if C.ENABLED or C.FARMING:
+            raise ValueError("stop the raid macro / gem farm first")
+        later(lambda: threading.Thread(target=C.goto_gem_spot, daemon=True, name="goto").start())
+    elif what == "farm":          # F6
+        if C.ENABLED:
+            raise ValueError("the raid macro is on: press Stop first")
+        if not C.FARMING:
+            later(C.FARM_PRESSED.set)
+    else:
+        raise ValueError("unknown start")
+    roblox_front()
+
+
+def save_group(name, v):
+    """One group of settings from the page, checked like the old window's Apply did. Raises ValueError(reason)."""
+    cfg = C.SHARED.get("cfg") or {}
+    if name == "tier":
+        t = num(v.get("auto_tier"), 1, 30, "tier")
+        cfg_set({"auto_tier": t})
+    elif name == "queue_opts":
+        w = num(v.get("geto_wait"), 0, 300, "Geto wait (seconds)")
+        if v.get("queue_private") and not cfg.get("rejoin_link"):
+            raise ValueError("set your server link in Rejoin first")
+        cfg_set({"geto_wait": w, "queue_private": bool(v.get("queue_private"))})
+    elif name == "heal":
+        value = num(v.get("heal_wait"), 0, 60, "heal wait", float)
+        cfg_set({"heal_wait": value})
+        say("Heal wait: " + ("off" if value <= 0 else f"{value:g}s before the boss"))
+    elif name == "chests":
+        if v.get("chests") not in ("both", "small"):
+            raise ValueError("chests: both or small")
+        cfg_set({"chests": v["chests"]})
+        say("Chests: " + ("both chests (E after the boss)" if v["chests"] == "both" else "small chest only"))
+    elif name == "farm_mode":
+        if v.get("farm_mode") not in FARM_NAMES:
+            raise ValueError("unknown farm")
+        if C.FARMING:
+            raise ValueError("stop the farm (F6) before changing the farm")
+        cfg_set({"farm_mode": v["farm_mode"]})
+        say("F6 now runs: " + FARM_NAMES[v["farm_mode"]])
+    elif name == "gem_spot":
+        if v.get("gem_spot") not in GEM_SPOTS:
+            raise ValueError("unknown farm")
+        if v["gem_spot"] != (cfg.get("gem_spot") or "curse_street"):
+            if C.running_now():
+                raise ValueError("stop the macro before changing the farm")
+            cfg_set({"gem_spot": v["gem_spot"]})
+            say("Auto gem farm (End and the queue) now does: " + GEM_SPOTS[v["gem_spot"]])
+    elif name == "street_reset":
+        n = num(v.get("street_reset_kills") or 0, 0, 10 ** 6, "kills")
+        if n and n < 4:
+            raise ValueError("a number of kills (4 per camp), or 0 = nonstop")
+        value = n if v.get("on") else 0
+        cfg_set({"street_reset_kills": value})
+        say(f"Street reset: every {n} kills ({n // 4} camps)" if value else "Street reset: off (farms nonstop)")
+    elif name == "rejoin":
+        wsec = num(v.get("rejoin_wait"), 5, 3600, "seconds")
+        every = num(v.get("rejoin_every_min") or 0, 0, 1440, "reconnect every")
+        dog = num(v.get("watchdog_min") or 0, 0, 240, "watchdog minutes")
+        if dog and dog < 10:
+            raise ValueError("watchdog: 0 (off), or 10 to 240 minutes")
+        if every and every < 10:
+            raise ValueError("reconnect every: 0, or 10 to 1440 min")
+        link = v.get("rejoin_link")
+        link = str(cfg.get("rejoin_link", "")) if link is None else str(link).strip()      # (None = not retyped)
+        pw = v.get("rejoin_ram_password")
+        pw = str(cfg.get("rejoin_ram_password", "")) if pw is None else str(pw).strip()
+        on, via = bool(v.get("rejoin_on")), v.get("rejoin_via", "browser")
+        account = str(v.get("rejoin_ram_account", "")).strip()
+        if via not in ("browser", "app", "ram") or v.get("rejoin_then", "same") not in ("same", "farm"):
+            raise ValueError("unknown choice")
+        if on and not C.rejoin_uri(link):
+            raise ValueError("paste your private server link")
+        if on and via == "ram":
+            if not account:
+                raise ValueError("type your account name (as in Account Manager)")
+            if "/games/" not in link:
+                raise ValueError("Account Manager needs the long link (privateServerLinkCode=)")
+        cfg_set({"rejoin_on": on, "rejoin_wait": wsec, "rejoin_link": link, "rejoin_then": v.get("rejoin_then", "same"),
+                 "rejoin_every_min": every, "rejoin_via": via, "rejoin_ram_account": account,
+                 "rejoin_ram_password": pw, "watchdog_min": dog})
+        say(f"Auto rejoin: on, {wsec}s after a disconnect, {C.REJOIN_VIA.get(via, '')}" if on else "Auto rejoin: off")
+    elif name == "clicker":
+        h, m, sec, ms = (num(v.get(k) or 0, 0, 10 ** 6, "interval") for k in
+                         ("autoclick_h", "autoclick_m", "autoclick_s", "autoclick_msec"))
+        total = ((h * 60 + m) * 60 + sec) * 1000 + ms
+        n = num(v.get("autoclick_times") or 0, 0, 10 ** 9, "times") if v.get("repeat") == "times" else 0
+        if total < 20 or (v.get("repeat") == "times" and n < 1):
+            raise ValueError("interval at least 20 ms, times at least 1")
+        cfg_set({"autoclick_ms": total, "autoclick_times": n})
+        say(f"Auto clicker: every {total} ms, " + (f"{n} clicks" if n else "until stopped"))
+    elif name == "webhook":
+        url = v.get("webhook_url")
+        url = str(cfg.get("webhook_url", "")) if url is None else str(url).strip()          # (None = not retyped)
+        if url and not C.webhook_ok(url):
+            raise ValueError("not a Discord webhook URL")
+        n_r = max(1, num(v.get("webhook_raids") or 5, 1, 10 ** 6, "raids"))
+        n_m = max(1, num(v.get("webhook_minutes") or 30, 1, 10 ** 6, "minutes"))
+        mode = v.get("webhook_mode", "raids")
+        if mode not in ("raids", "minutes"):
+            raise ValueError("unknown choice")
+        cfg_set({"webhook_url": url, "webhook_mode": mode, "webhook_raids": n_r, "webhook_minutes": n_m,
+                 "webhook_shot": bool(v.get("webhook_shot")), "webhook_alerts": bool(v.get("webhook_alerts"))})
+        say("Webhook: " + ("off (no URL)" if not url else f"every {n_r} raids" if mode == "raids"
+                           else f"every {n_m} minutes"))
+    elif name == "discord":
+        token = v.get("discord_token")
+        token = str(cfg.get("discord_token", "")) if token is None else str(token).strip()   # (None = not retyped)
+        chan, owner = str(v.get("discord_channel") or "").strip(), str(v.get("discord_owner") or "").strip()
+        on = bool(v.get("discord_on"))
+        if token and (token.count(".") != 2 or len(token) < 50 or " " in token):
+            raise ValueError("that doesn't look like a bot token (Developer Portal > your bot > Bot > Reset Token)")
+        for label, value in (("channel ID", chan), ("your user ID", owner)):
+            if value and not (value.isdigit() and 15 <= len(value) <= 21):
+                raise ValueError(f"{label}: the long number (right-click > Copy ID, with Developer Mode on)")
+        if on and not (token and chan and owner):
+            raise ValueError("fill in the bot token, the channel ID and your user ID first")
+        cfg_set({"discord_on": on, "discord_token": token, "discord_channel": chan, "discord_owner": owner})
+        say("Discord commands: " + ("on" if on else "off"))
+    elif name == "path":
+        key = str(v.get("path"))
+        if key not in C.BUILTIN_PATHS and not (key.startswith("my:") and key[3:] in C.my_paths()):
+            raise ValueError("no such path")
+        cfg_set({"path": key})
+        say("Curse City: " + (C.BUILTIN_PATHS[key][0] if key in C.BUILTIN_PATHS else key[3:])
+            + (": from the next raid" if C.ENABLED else ""))
+    elif name == "looks":
+        theme = v.get("ui_theme", "space")
+        if theme not in ("space", "sakura", "ocean", "gold", "blood", "mint"):
+            raise ValueError("unknown theme")
+        accent = str(v.get("ui_accent", "") or "")
+        if accent and not (len(accent) == 7 and accent[0] == "#"
+                           and all(c in "0123456789abcdefABCDEF" for c in accent[1:])):
+            raise ValueError("colour: like #f472b6")
+        cfg_set({"ui_theme": theme, "ui_accent": accent, "ui_effect": bool(v.get("ui_effect")),
+                 "ui_reduce": bool(v.get("ui_reduce"))})
+    else:
+        raise ValueError("unknown settings group")
+
+
+def queue_save(steps):
+    if not isinstance(steps, list):
+        raise ValueError("not a list of steps")
+    if len(steps) > 20:
+        raise ValueError("20 steps at most")
+    clean = []
+    for s in steps:
+        t = (s or {}).get("type")
+        if t == "geto":
+            clean.append({"type": "geto"})
+        elif t == "gem":
+            if s.get("spot") == "roof":           # (the Cursed Street 30 minutes farm, as a step: 1 to 30 minutes)
+                clean.append({"type": "gem", "spot": "roof", "minutes": num(s.get("minutes", 30), 1, 30,
+                                                                             "Cursed Street farm minutes (30 at most)")})
+            elif s.get("minutes"):
+                clean.append({"type": "gem", "minutes": num(s["minutes"], 1, 1440, "gem minutes")})
+            else:
+                clean.append({"type": "gem", "kills": num(s.get("kills", 800), 4, 100000, "gem kills")})
+        elif t == "raid":
+            until = s.get("until", "geto")
+            st = {"type": "raid", "until": until}
+            if until == "raids":
+                st["n"] = num(s.get("n", 1), 1, 999, "raids")
+            elif until == "minutes":
+                st["n"] = num(s.get("n", 10), 1, 1440, "minutes")
+            elif until != "geto":
+                raise ValueError("unknown raid step")
+            clean.append(st)
+        else:
+            raise ValueError("unknown step")
+    cfg_set({"queue": clean})
+    return clean
+
+
+def cards_info():
+    cfg = C.SHARED.get("cfg") or {}
+    words = {k[0]: list(k[1]) for k in C.KNOWN_CARDS}
+    info = {k[0]: k[2] for k in C.KNOWN_CARDS}
+    try:  # the text the game really shows (saved by the bot when it saw the card) beats the list's own
+        for n, t in json.loads(C.CARD_TEXTS_FILE.read_text(encoding="utf-8")).items():
+            if n in info:
+                info[n] = "From the game: " + t
+    except Exception:
+        pass
+    user = C.load_user_config() or {}
+    custom = [n for n in user.get("custom_cards", []) if isinstance(n, str) and n.strip()]
+    for c in cfg.get("cards", []):          # cards already on the list that the built-in list doesn't know
+        if c["name"] not in words and c["name"] not in custom:
+            custom.append(c["name"])
+    for n in custom:
+        if n not in words:
+            words[n] = [n.lower()]
+            info[n] = "Added by name: picked when its name shows on the card."
+    chosen = [c["name"] for c in cfg.get("cards", []) if c["name"] in words]
+    return words, info, custom, chosen
+
+
+def cards_payload():
+    words, info, custom, chosen = cards_info()
+    return {"cards": [{"name": n, "info": info.get(n, ""), "custom": info.get(n, "").startswith("Added by name")}
+                      for n in words],
+            "chosen": chosen,
+            "defaults": [c["name"] for c in C.logic.DEFAULT_CONFIG["cards"] if c["name"] in words]}
+
+
+def cards_save(chosen):
+    words, _, _, _ = cards_info()
+    if not isinstance(chosen, list) or any(n not in words for n in chosen) or len(set(chosen)) != len(chosen):
+        raise ValueError("unknown card in the list")
+    new = [{"name": n, "words": list(words[n])} for n in chosen]
+    cfg_set({"cards": new})
+    say("Card priority is now: " + (" > ".join(n.split(" (")[0] for n in chosen) or "(empty)") + " > random")
+
+
+def card_add(name):
+    words, info, custom, chosen = cards_info()
+    n = " ".join(str(name or "").split()).title()
+    if len(n) < 3:
+        raise ValueError("type the card's name")
+    if any(n.lower() == x.lower() for x in words):
+        raise ValueError("that card is already there")
+    C.save_user_config({"custom_cards": custom + [n]})
+    words[n] = [n.lower()]
+    new = [{"name": c, "words": list(words[c])} for c in chosen + [n]]
+    cfg_set({"cards": new})
+    say(f"Card added to the priority list: {n}")
+
+
+def card_delete(name):
+    words, info, custom, chosen = cards_info()
+    if name not in words or not info.get(name, "").startswith("Added by name"):
+        raise ValueError("only cards you added can be deleted")
+    C.save_user_config({"custom_cards": [c for c in custom if c != name]})
+    new = [{"name": c, "words": list(words[c])} for c in chosen if c != name]
+    cfg_set({"cards": new})
+    say(f"Card deleted: {name}")
+
+
+def reset_session():
+    """Clears every number except the ALL TIME raid count (like the old Reset)."""
+    brain, stats = C.SHARED.get("brain"), C.SHARED.get("stats")
+    if brain is not None:
+        for k in brain.session:
+            brain.session[k] = 0
+        brain.last_results_at = None
+        brain.runs = 0
+        brain.last_run_seconds = None
+    STATE["run_since"] = time.time() if C.ENABLED else None
+    C.session_reset()
+    C.raid_gems_reset()
+    if stats is not None:
+        for k in WL_KEYS:
+            stats.pop(k, None)
+        try:
+            C.STATS_FILE.write_text(json.dumps(stats), encoding="utf-8")
+        except OSError:
+            pass
+    say("Stats cleared (the ALL TIME raid count is kept).")
+
+
+def reset_alltime():
+    stats = C.SHARED.get("stats")
+    if stats is not None:
+        stats["raids"] = 0
+        try:
+            C.STATS_FILE.write_text(json.dumps(stats), encoding="utf-8")
+        except OSError:
+            pass
+    say("ALL TIME raid count set back to 0.")
+
+
+def capture(which):
+    if STATE["capture"]:
+        raise ValueError("already waiting for a key")
+    if C.running_now():
+        raise ValueError("stop the macro before changing a key")
+    STATE["capture"], STATE["capture_note"] = which, ""
+
+    def done(name):
+        STATE["capture_note"] = f"Key is now {name}" if name else "Not changed"
+        STATE["capture"] = None
+
+    C.capture_hotkey(which, done)
+
+
+def do(req):
+    """One action from the page. Returns a dict for the page; raises ValueError(reason) when it can't."""
+    a = req.get("a")
+    if a == "start":
+        act_start(req.get("what"))
+    elif a == "stop":
+        stop_all()
+    elif a == "save":
+        save_group(req.get("group"), req.get("values") or {})
+    elif a == "queue":
+        return {"steps": [dict(s, name=C.step_name(s)) for s in queue_save(req.get("steps"))]}
+    elif a == "cards":
+        return cards_payload()
+    elif a == "cards_save":
+        cards_save(req.get("chosen"))
+    elif a == "card_add":
+        card_add(req.get("name"))
+        return cards_payload()
+    elif a == "card_delete":
+        card_delete(req.get("name"))
+        return cards_payload()
+    elif a == "reset_session":
+        reset_session()
+    elif a == "reset_alltime":
+        reset_alltime()
+    elif a == "capture":
+        if req.get("which") not in C.HOTKEYS:
+            raise ValueError("unknown key")
+        capture(req["which"])
+    elif a == "path_get":
+        key = str(req.get("key"))
+        path = C.path_get(key)
+        if path is None:
+            raise ValueError("no such path")
+        return {"key": key, "path": path, "mine": key.startswith("my:"),
+                "name": C.BUILTIN_PATHS[key][0] if key in C.BUILTIN_PATHS else key[3:]}
+    elif a == "path_new":
+        return {"key": "my:" + C.path_new(req.get("name"), str(req.get("copy_of") or "new"))}
+    elif a == "path_rename":
+        return {"key": "my:" + C.path_rename(str(req.get("name")), req.get("new"))}
+    elif a == "path_delete":
+        C.path_delete(str(req.get("name")))
+    elif a == "path_save":
+        C.path_save(str(req.get("name")), req.get("path"))
+        return {"path": C.path_get("my:" + str(req.get("name")))}
+    elif a == "path_export":
+        return {"code": C.path_export(str(req.get("key")))}
+    elif a == "path_import":
+        return {"key": "my:" + C.path_import(req.get("code"))}
+    elif a == "recording_keys":          # an old recorder's .rec / .txt text -> a part's key presses
+        return {"keys": C.recording_keys(req.get("text"))}
+    elif a == "rec_arm":
+        C.rec_arm(str(req.get("name")), str(req.get("stage")), req.get("index") or 0)
+        roblox_front()
+    elif a == "rec_cancel":
+        C.rec_cancel()
+    elif a == "rec_stop":
+        C.rec_stop()
+    elif a == "free_rec_start":
+        C.free_rec_start()
+        roblox_front()
+    elif a == "free_rec_stop":
+        C.free_rec_stop(save=bool(req.get("save", True)))
+    elif a == "path_test_stop":
+        C.path_test_stop()
+    elif a == "path_test":
+        C.path_test(req.get("keys"), str(req.get("what") or "the part")[:60], float(req.get("start") or 0))
+    elif a == "key_clear":
+        if C.running_now():
+            raise ValueError("stop the macro before changing a key")
+        C.hotkey_clear(str(req.get("which")))
+    elif a == "keys_reset":
+        if C.running_now():
+            raise ValueError("stop the macro before changing a key")
+        C.hotkeys_reset()
+    elif a == "pause":
+        if bool(req.get("on")) != bool(C.PAUSE["on"]):
+            if req.get("on") and not C.running_now():
+                raise ValueError("nothing is running")
+            later(C.toggle_pause, 0.25 if req.get("on") else 0.05)
+    elif a == "camp_setup":
+        if C.running_now():
+            raise ValueError("stop the macro first")
+        C.start_camp_setup()
+    elif a == "points_setup":
+        C.start_point_setup(req.get("name"), int(req.get("count") or 3))
+        roblox_front()
+    elif a == "points_use":
+        if str(req.get("name")) not in C.camp_sets():
+            raise ValueError("no such set")
+        cfg_set({"camp_set": str(req["name"])})
+    elif a == "points_delete":
+        sets = C.camp_sets()
+        if sets.pop(str(req.get("name")), None) is None:
+            raise ValueError("no such set")
+        C.save_camp_sets(sets, use=next(iter(sets), ""))
+        say(f"Camp points '{req.get('name')}' deleted.")
+    elif a == "points_from_old":         # the classic 3 camp spots (Set camp spots + F8) copied into a set
+        camps = (C.load_user_config() or {}).get("camps")
+        if not camps or len(camps) < 4:
+            raise ValueError("no camp spots are saved yet")
+        C.save_camp_sets(dict(C.camp_sets(), **{"My 3 camps": [camps[0], camps[1], camps[3]]}), use="My 3 camps")
+        say("Camp points 'My 3 camps' made from your camp spots.")
+    elif a == "profile":
+        profile_do(str(req.get("what")), req.get("name"), req.get("new"))
+    elif a == "welcome_done":            # the wizard was finished / skipped, or What's new was read
+        cfg_set({"setup_done": True, "seen_version": version()})
+    elif a == "wizard_again":
+        user = C.load_user_config() or {}
+        user.pop("setup_done", None)
+        C.CONFIG_FILE.write_text(json.dumps(user, indent=2) + "\n", encoding="utf-8")
+        STATE["wizard"], USER["at"] = True, 0.0
+    elif a == "send_log":
+        path = C.make_report()
+        try:
+            subprocess.Popen(["explorer", "/select,", path])      # (shows the file, ready to drag into Discord)
+        except OSError:
+            pass
+        return {"file": os.path.basename(path)}
+    elif a == "setup_cancel":
+        C.CAMP_SETUP.update(i=None, set=None, points=[], street=False)
+        say("Camp setup cancelled.")
+    elif a == "webhook_test":
+        threading.Thread(target=C.webhook_test, daemon=True).start()
+    else:
+        raise ValueError("unknown action")
+    return {}
+
+
+# --- the tiny server ----------------------------------------------------------------------------------------------
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "XinRosaBot"
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *_args):      # (quiet: nothing in the console for every request)
+        pass
+
+    def _send(self, code, body, kind="application/json; charset=utf-8"):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _ok(self):
+        """Only this PC, only our own page: the right host, and the key in the address or in the header."""
+        host = (self.headers.get("Host") or "").split(":")[0]
+        if host not in ("127.0.0.1", "localhost"):
+            return False
+        path, _, query = self.path.partition("?")
+        if path in ("/", "/api/bye", "/api/live"):
+            return ("k=" + TOKEN) in query.split("&")
+        return secrets.compare_digest(self.headers.get("X-Key") or "", TOKEN)
+
+    def do_GET(self):
+        if not self._ok():
+            return self._send(403, {"error": "no"})
+        path, _, query = self.path.partition("?")
+        if path == "/":
+            try:
+                return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+            except OSError:
+                return self._send(500, b"ui.html is missing next to webui.py", "text/plain; charset=utf-8")
+        if path == "/api/bye":                # (the page is going away: closed, or reloading)
+            STATE["bye"] = time.time()
+            return self._send(200, {})
+        if path == "/api/live":
+            return self._live()
+        if path == "/api/state":
+            STATE["seen"] = time.time()
+            STATE["hits"] += 1
+            since = 0
+            for part in query.split("&"):
+                if part.startswith("since="):
+                    try:
+                        since = int(part[6:])
+                    except ValueError:
+                        since = 0
+            try:
+                return self._send(200, snapshot(since))
+            except Exception as exc:            # (never a dead page because one number couldn't be read)
+                return self._send(200, {"error": f"{type(exc).__name__}: {exc}"})
+        return self._send(404, {"error": "not found"})
+
+    def _live(self):
+        """A line the page keeps open for as long as it exists: when the window closes (or its program ends) the
+        line drops at once, however slowly a hidden page is allowed to ask for news."""
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        with LOCK:
+            STATE["live"] += 1
+        try:
+            while True:
+                self.wfile.write(b": still here\n\n")
+                self.wfile.flush()
+                STATE["live_t"] = time.time()
+                time.sleep(0.5)
+        except OSError:
+            pass
+        finally:
+            with LOCK:
+                STATE["live"] -= 1
+
+    def do_POST(self):
+        if self._ok() and self.path.partition("?")[0] == "/api/bye":      # (the page is closing or reloading)
+            STATE["bye"] = time.time()
+            return self._send(200, {})
+        if not self._ok() or self.path != "/api/do":
+            return self._send(403, {"error": "no"})
+        try:
+            size = int(self.headers.get("Content-Length") or 0)
+            req = json.loads(self.rfile.read(size).decode("utf-8")) if 0 < size < 200000 else {}
+        except (ValueError, UnicodeDecodeError):
+            return self._send(400, {"ok": False, "error": "bad request"})
+        try:
+            out = do(req) or {}
+            return self._send(200, dict(out, ok=True))
+        except ValueError as exc:
+            return self._send(200, {"ok": False, "error": str(exc)})
+        except Exception as exc:
+            C.log(f"!! Window: {type(exc).__name__}: {exc}")
+            return self._send(200, {"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+
+
+def serve():
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    httpd.daemon_threads = True
+    threading.Thread(target=httpd.serve_forever, daemon=True, name="window-server").start()
+    return httpd, f"http://127.0.0.1:{httpd.server_address[1]}/?k={TOKEN}"
+
+
+# --- the app window -----------------------------------------------------------------------------------------------
+
+def find_browser():
+    """Edge (on every Windows 10 / 11), else Chrome: the program that shows the page as an app window."""
+    found = []
+    try:
+        import winreg
+        for exe in ("msedge.exe", "chrome.exe"):
+            for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+                try:
+                    with winreg.OpenKey(hive, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths" + "\\" + exe) as k:
+                        found.append(winreg.QueryValue(k, None))
+                except OSError:
+                    pass
+    except ImportError:
+        pass
+    for env in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"):
+        base = os.environ.get(env)
+        if base:
+            found.append(os.path.join(base, "Microsoft", "Edge", "Application", "msedge.exe"))
+    for env in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+        base = os.environ.get(env)
+        if base:
+            found.append(os.path.join(base, "Google", "Chrome", "Application", "chrome.exe"))
+    edge = [p for p in found if p and "edge" in p.lower() and os.path.isfile(p)]
+    other = [p for p in found if p and "edge" not in p.lower() and os.path.isfile(p)]
+    return (edge + other or [None])[0]
+
+
+def open_window(url):
+    exe = find_browser()
+    if not exe:
+        return None
+    args = [exe, f"--app={url}", f"--user-data-dir={PROFILE}", "--window-size=1280,840", "--no-first-run",
+            "--no-default-browser-check", "--disable-background-mode", "--disable-sync", "--disk-cache-size=1048576",
+            "--disable-features=Translate,msEdgeSidebarV2"]
+    try:
+        return subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return None
+
+
+def busy():
+    return C.running_now()
+
+
+def window_closed(program_ended, ended_at):
+    """True when the window is really gone. Closing the window closes the bot (like the old window), but a page
+    that only went quiet must never stop a running bot: a hidden page is slowed down, and can even be unloaded,
+    by the browser while Roblox is in front.
+
+    Signs of life: the open line (/api/live), the page asking for news, and its goodbye (sent when it closes)."""
+    now = time.time()
+    if STATE["live"] > 0:
+        if program_ended and ended_at and now - ended_at > 4:
+            STATE["handed"] = True       # (the window lives in another browser process: watch the page instead)
+        return False
+    bye, seen = STATE["bye"], max(STATE["seen"], STATE["live_t"])
+    if bye and bye >= seen - 2.5:        # it said goodbye and nothing came after (the open line notices a moment later)
+        if program_ended and not STATE.get("handed"):
+            return True
+        return now - bye > 4             # (a reload says goodbye too, and is back within a second or two)
+    if not program_ended:
+        return False                     # no goodbye and the browser still runs: asleep or unloaded, not closed
+    if not STATE.get("handed"):
+        return now - seen > 5            # the browser ended without a goodbye (ended by Windows, crashed)
+    return now - seen > 20 and not busy()  # other browser process, page silent: only when nothing is running
+
+
+def run():
+    """Start the bot and show the new window. Comes back only if the window could NOT be shown: then it returns
+    True (the bot is already started: the caller shows the old window with start_bot=False)."""
+    if not PAGE.exists():
+        raise FileNotFoundError("ui.html is missing")
+    sys.argv = [sys.argv[0]]  # (the bot reads its own command line)
+    threading.Thread(target=C.main, daemon=True, name="bot").start()
+    STATE["bot"] = True       # (gui.py reads this: the bot must never be started twice)
+    httpd, url = serve()
+    proc = open_window(url)
+    if proc is None:
+        httpd.shutdown()
+        print("The new window needs Microsoft Edge or Chrome: opening the old window instead.")
+        return True
+    t0 = time.time()
+    while time.time() - t0 < 25 and STATE["hits"] == 0:      # (the page asks for /api/state as soon as it's up)
+        if proc.poll() is not None and time.time() - t0 > 4:
+            break
+        time.sleep(0.2)
+    if STATE["hits"] == 0:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+        httpd.shutdown()
+        print("The new window didn't open: opening the old window instead.")
+        return True
+    C.log("Window: open (" + ("Edge" if "edge" in os.path.basename(proc.args[0]).lower() else "Chrome") + ").")
+    ended = None
+    while not window_closed(proc.poll() is not None, ended):
+        if proc.poll() is not None and ended is None:
+            ended = time.time()
+        time.sleep(0.25)
+    if proc.poll() is None:                                  # (the page is gone but its program lingers: end it)
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+    if busy():
+        C.QUEUE["stop"] = C.QUEUE["on"]
+        C.STOP.set()
+        time.sleep(0.3)
+    os._exit(0)

@@ -80,6 +80,12 @@ NOTES = {22: [
     "Already in the town it should travel to (F5 pressed in Curse City, for example): it now goes through Champion City so it lands fresh, instead of the menu's Return, which kept the old camera and made the Geto walk and the Boss marker go wrong.",
     "Geto is back every 5 minutes (the macro assumed 4 when it couldn't read his timer).",
     "The switch \"In a Gem farm step, go to Geto every time he is back\" moved from the Gem Farm page to the Queue page: it only ever worked in the queue, never for the End key.",
+], 27: [
+    "Discord panel: the Queue page's presets are in its list now. Pick Gem farm only, Geto and Gem farm, 1 Raid and Geto, or 15 Raids then gem farm until Raid reset, and press Start. A preset started from the panel runs by itself: the steps saved on your Queue page are not changed.",
+    "Names: on the panel \"Auto raid\" is now \"15 Raids then gem farm until Raid reset\" and \"Auto gem farm\" is \"Gem farm only\". The Queue page's preset \"Raids and Gem farm\" has the same new name. What they do is unchanged.",
+    "Discord & Webhook page: the set-up steps open from a big button now, so it is easy to find.",
+    "Pause now has a key: F2 (it shows on the Pause button). It freezes everything exactly where it is — a 5-second walk paused at 2.6s finishes the last 2.4s on resume — and the area-reset, stuck and reconnect timers don't count the paused time. Change or clear F2 on the Hotkeys page.",
+    "Discord panel: new \"Reset Character\" button (also !reset). It stops whatever is running and takes your character to Champion City — Forfeit if you're in a raid, Return on a results screen, or Travel there if you're already out in a town.",
 ]}
 CHECKS = {"at": 0.0, "list": []}
 HIST = {"w": 0, "l": 0, "raids": "", "gems": [], "gt": 0.0}     # for the dashboard's small charts
@@ -152,7 +158,7 @@ def status():
         short = step.split(" (")[0]          # (for the bar at the top: the long names cut to their start)
         short = ("Raid at xx:00" if short.startswith("Raid at xx:00") else
                  "Gem farm: filling the wait" if short.startswith("Gem farm: until the queue") else short)
-        return "queue", (("Auto raid · " if C.QUEUE.get("auto") else "Queue · ") + short
+        return "queue", ((C.queue_label() + " · ") + short
                          + (f" · {stage_text}" if stage_text else ""))
     if C.GETO["on"]:
         return "run", "Geto"
@@ -405,6 +411,7 @@ def snapshot(since):
                   "steps": [dict(s, name=C.step_name(s)) for s in C.queue_list(cfg)],
                   # (Auto raid runs its own two steps on the queue's loop: "steps" stays your queue)
                   "auto": bool(C.QUEUE["on"] and C.QUEUE.get("auto")),
+                  "label": C.QUEUE.get("label") if C.QUEUE["on"] else None,
                   "run": [dict(s, name=C.step_name(s)) for s in (C.QUEUE.get("steps") or [])]},
         "runs": 0, "all_raids": stats.get("raids", 0), "runtime": int(time.time() - STATE["run_since"]) if on else None,
         "last": None, "stage": None, "session": wl_numbers({}), "all": wl_numbers(stats),
@@ -486,7 +493,7 @@ def num(value, lo, hi, what, kind=int):
 def stop_all():
     """The Stop button: whatever runs (like its own key would)."""
     if C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"]:
-        say("Stop pressed: stopping the " + ("auto raid" if C.QUEUE["on"] and C.QUEUE.get("auto") else
+        say("Stop pressed: stopping the " + ((C.QUEUE.get("label") or "auto raid") if C.QUEUE["on"] and C.QUEUE.get("auto") else
                                             "queue" if C.QUEUE["on"] else "rejoin" if C.REJOINING["on"]
                                             else "Geto trip") + ". The macro is off.")
         C.QUEUE["stop"] = C.QUEUE["on"]

@@ -263,7 +263,7 @@ HOTKEYS = {
     "gem": ("Auto gem farm", {"vk": 0x23}),            # End
     "camp": ("Save a camp spot", {"vk": 0x77}),        # F8
     "click": ("Auto clicker", {"vk": 0x4B, "ctrl": True, "alt": False, "shift": False}),   # Ctrl+K
-    "pause": ("Pause", {"vk": 0}),                     # no key until you set one (F2 does things in Roblox)
+    "pause": ("Pause", {"vk": VK_F2}),                 # F2 (change or clear it on the Hotkeys page)
     "record": ("Stop a recording", {"vk": 0x52, "ctrl": True, "alt": False, "shift": False}),   # Ctrl+R
     "test": ("Test: zoom out and look from above", {"vk": 0}),   # no key until you set one
     "test_right": ("Test: pan a bit to the right", {"vk": 0}),
@@ -468,7 +468,7 @@ def perf():
 def running_now():
     """Something is going on that Pause can hold: the raid bot, a gem farm, the queue or a trip."""
     return bool(ENABLED or FARMING or QUEUE["on"] or GETO["on"] or AUTORAID["on"] or GOTO["on"] or REJOINING["on"]
-                or PTEST["on"])
+                or PTEST["on"] or RESET["on"])
 
 
 def _held_ups():
@@ -492,7 +492,7 @@ def pause_set(on, quiet=False):
                 _send_raw(*ups)                      # (let go of everything; HELD remembers what to press again)
             PAUSE.update(on=True, since=time.monotonic(), since_perf=time.perf_counter(), count=PAUSE["count"] + 1)
             log("Paused. " + (f"{keep(hotkey_name('pause'))} or Resume" if hotkey("pause")["vk"] else
-                              "Resume (in the macro's window)")
+                              "Resume (in the macro's window)")  # F2 by default; can be cleared on the Hotkeys page
                 + " carries on from here. The game itself keeps going: Roblox disconnects after 20 minutes "
                 "without any input.")
             return
@@ -631,7 +631,7 @@ def watch_f7():
             new = [name for name in hit if not was.get(name, False)]
             if new and not (STOP.is_set() and QUEUE["stop"] == QUEUE["on"]):
                 log(f"{keep(hotkey_name(new[0]))} pressed: stopping the "
-                    + ("auto raid" if QUEUE["on"] and QUEUE.get("auto") else "queue" if QUEUE["on"]
+                    + ((QUEUE.get("label") or "auto raid") if QUEUE["on"] and QUEUE.get("auto") else "queue" if QUEUE["on"]
                        else "rejoin" if REJOINING["on"]
                        else "path test" if PTEST["on"] else "Geto trip") + ". The macro is off.")
                 QUEUE["stop"] = QUEUE["on"]
@@ -2785,6 +2785,7 @@ def gems_display():
 # --- End key: from Champion City to the street gem spot in Curse City (Travel, then the recorded walk) ---------------
 
 GOTO = {"on": False}
+RESET = {"on": False}                 # the panel's Reset Character (go to Champion City) is going on
 # the recorded walk (from the moment you can move in Curse City): W held with Q dashes, then D, then W
 # Your recorded camera turn after the zoom-out (sakura.txt): (gap before the tap, how long the left arrow is held), seconds
 SIGN_TAPS = [(0.85, 0.026), (0.566, 0.023), (1.269, 0.044), (1.199, 0.039), (0.8, 0.038), (0.502, 0.034),
@@ -3172,6 +3173,148 @@ def goto_gem_spot():
         STOP.clear()
         if not FARMING and not FARM_PRESSED.is_set():
             street_mode(False)          # (no farm started: back to the mode picked for F6)
+
+
+def wait_champion(sct, rect, most=45):
+    """Wait for Champion City to land: the loading screen comes and goes, then the Travel button shows. (The same
+    wait as Auto raid's Return step; the 6-second fallback covers a transition that doesn't darken fully.)"""
+    mid = {"left": rect["left"] + rect["width"] // 4, "top": rect["top"] + rect["height"] // 4,
+           "width": rect["width"] // 2, "height": rect["height"] // 2}
+    t0, seen = mono(), False
+    while mono() - t0 < most:
+        if STOP.is_set():
+            raise Stopped()
+        gray = cv2.cvtColor(grab(sct, mid), cv2.COLOR_BGR2GRAY)
+        if float(gray.mean()) < 45 and float(gray.std()) < 42:      # (the loading screen)
+            seen = True
+        elif (seen or mono() - t0 > 6) and goto_find(sct, rect, ["travel"], (0, 0.1, 0.2, 0.8)):
+            return True
+        pause(0.3)
+    return False
+
+
+def land_after_return(sct, rect, click_pt, who):
+    """Click Return on a results screen, then wait for Champion City to land. True when landed."""
+    click_at(*click_pt)
+    return wait_champion(sct, rect)
+
+
+def reset_to_champion(sct, hwnd, rect):
+    """Get the character to Champion City from wherever it is, by reading the screen (it only ever clicks a button
+    it can actually read): on a results screen it clicks Return; in a raid it clicks Forfeit; with the results not
+    open yet it clicks Results first; already out in a town it travels Blue Planet > Champion City (a fresh
+    landing). True when in Champion City."""
+    who = "Reset Character"
+    full = (0.0, 0.0, 1.0, 1.0)
+    for _ in range(6):              # (each change of screen is one step: Forfeit -> town, Results -> results screen)
+        if STOP.is_set():
+            raise Stopped()
+        if not focus(hwnd):
+            log(f"!! {who}: lost the Roblox window")
+            return False
+        lines = lines_in(sct, rect, full)
+        ret = next((r for t, r in lines if logic.normalize(t) == "return"), None)
+        forfeit = logic.has_phrase(lines, "forfeit", 0.8)
+        travel = logic.has_phrase(lines, "travel", 0.8)
+        results = logic.has_phrase(lines, "results", 0.8)
+
+        if ret and (logic.has_phrase(lines, "retry", 0.8) or logic.has_phrase(lines, "next tier", 0.8) or results):
+            a, b, c, d = ret
+            log(f"{who}: on the results screen: Return (to Champion City)")
+            if land_after_return(sct, rect, ((a + c) // 2, (b + d) // 2), who):
+                pause(1.5)
+                log(f"{who}: in Champion City. Done.")
+                return True
+            log(f"!! {who}: didn't land in Champion City after Return")
+            return False
+
+        if forfeit:
+            a, b, c, d = forfeit[1]
+            log(f"{who}: in a raid: Forfeit, then to Champion City")
+            click_at((a + c) // 2, (b + d) // 2)              # the Forfeit button in the left menu
+            # the "Forfeit Match?" box comes up: Stay on the left, a green Forfeit on the right. Click that Forfeit
+            # (the word "Forfeit", on the right half, below the title: never Stay). It takes a moment to show.
+            conf = None
+            for _ in range(10):
+                if STOP.is_set():
+                    raise Stopped()
+                conf = goto_find(sct, rect, ["forfeit"], (0.5, 0.52, 0.98, 0.82))
+                if conf:
+                    break
+                pause(0.3)
+            if not conf:
+                log(f"!! {who}: the Forfeit confirm button didn't show up")
+                return False
+            click_at(*conf)
+            if wait_champion(sct, rect):                       # Forfeit takes you straight back to Champion City
+                pause(1.5)
+                log(f"{who}: in Champion City. Done.")
+                return True
+            log(f"!! {who}: didn't land in Champion City after Forfeit")
+            return False
+
+        if travel:
+            log(f"{who}: out in a town: Blue Planet, then Champion City (a fresh landing)")
+            if not town_travel(sct, rect, "Blue Planet", "blue", who=who):
+                return False
+            if not town_travel(sct, rect, "Champion City", "champion", who=who):
+                return False
+            pause(1.0)
+            log(f"{who}: in Champion City. Done.")
+            return True
+
+        if results:
+            pt = goto_find(sct, rect, ["results"], full)
+            log(f"{who}: opening the results screen")
+            if pt:
+                click_at(*pt)
+            pause(1.5)
+            continue
+
+        log(f"!! {who}: can't tell what this screen is (no Forfeit, Return, Results or Travel). Nothing was clicked.")
+        return False
+    log(f"!! {who}: gave up after too many steps.")
+    return False
+
+
+def reset_character_run():
+    """The panel's Reset Character, on its own thread."""
+    RESET["on"] = True
+    STOP.clear()
+    try:
+        hwnd = foreground_roblox() or find_roblox_window()
+        if hwnd is None or not focus(hwnd):
+            log("!! Reset Character: can't find the Roblox window")
+            return
+        rect = client_rect(hwnd)
+        if rect is None:
+            return
+        log("Reset Character: going to Champion City. Stop (or the panel's Stop) ends it.")
+        with mss.MSS() as sct:
+            reset_to_champion(sct, hwnd, rect)
+    except Stopped:
+        log("Reset Character: stopped.")
+    except Exception as exc:   # (show it instead of failing silently)
+        log(f"!! Reset Character: {type(exc).__name__}: {exc}")
+    finally:
+        RESET["on"] = False
+        STOP.clear()
+
+
+def remote_reset():
+    """The panel's Reset Character: stop whatever is running, then go to Champion City. Returns the line to show;
+    ValueError(reason) when it can't."""
+    if RESET["on"]:
+        raise ValueError("already going to Champion City")
+    if PAUSE["on"]:
+        raise ValueError("it is paused: press Pause / Resume first")
+    stopped = remote_stop()
+    if stopped:
+        t0 = time.monotonic()               # let the running thread wind down before taking over the keyboard
+        while running_now() and time.monotonic() - t0 < 8:
+            time.sleep(0.2)
+    threading.Thread(target=reset_character_run, daemon=True, name="reset").start()
+    return "stopped what was running; going to Champion City" if stopped else "going to Champion City"
 
 
 CHAT_ICON = (135, 31)      # the chat bubble in Roblox's top bar, from the window's top left corner (100% scaling)
@@ -4353,7 +4496,8 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
         if not FARMING and not REJOINING["on"] and not REJOIN.get("pending"):
             log("!! Queue: the gem farm went off: stopping the queue")
             return None
-        if cfg.get("gem_geto") and FARMING and not REJOINING["on"] and geto_due() and mono() - geto_at > 120:
+        if ((cfg.get("gem_geto") or QUEUE.get("force_geto")) and FARMING and not REJOINING["on"] and geto_due()
+                and mono() - geto_at > 120):
             # "During the gem farm, go to Geto when he is back": he takes over, then the farm again
             geto_at = mono()
             log("Queue: gem farm: Geto is back: to him first, then the gem farm again")
@@ -4390,13 +4534,37 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
 GEM_STOOD = {"t": -1e9}      # when a queue gem step last ended standing at the Ant Invasion boss
 
 
-def queue_run(auto=False):
-    """The queue's loop. auto: Auto raid (F4) instead of your queue: AUTO_RAID_LOOP's two steps."""
+# Presets the Discord panel can start (v27): the same step lists as the Queue page's preset buttons, run on the
+# queue's loop the way Auto raid is: your own queue on the Queue page stays as it is. key: (name, steps, the Geto
+# switch for this run: True = a Gem farm step leaves for Geto whenever he is back, whatever the saved switch says).
+QUEUE_PRESETS = {
+    "geto_gem": ("Geto and Gem farm", [{"type": "geto"}, {"type": "gem", "minutes": 5}], True),
+    "raid_geto": ("1 Raid and Geto", [{"type": "raid", "until": "raids", "n": 1}, {"type": "geto"}], False),
+}
+
+
+def queue_label():
+    """What is running on the queue's loop, for the log, the window and Discord."""
+    return QUEUE.get("label") or ("Auto raid" if QUEUE.get("auto") else "Queue")
+
+
+def queue_run(auto=False, preset=None):
+    """The queue's loop. auto: Auto raid (F4) instead of your queue: AUTO_RAID_LOOP's two steps. preset: one of
+    QUEUE_PRESETS instead (from the Discord panel)."""
     cfg = SHARED.get("cfg") or {}
-    steps = [dict(x) for x in AUTO_RAID_LOOP] if auto else queue_list(cfg)
-    QUEUE.update(on=True, stop=False, auto=bool(auto), steps=steps if auto else None)
+    label, force_geto = None, False
+    if preset:
+        label, steps, force_geto = QUEUE_PRESETS[preset]
+        steps, auto = [dict(x) for x in steps], True
+    else:
+        steps = [dict(x) for x in AUTO_RAID_LOOP] if auto else queue_list(cfg)
+    QUEUE.update(on=True, stop=False, auto=bool(auto), steps=steps if auto else None, label=label,
+                 force_geto=bool(force_geto))
     STOP.clear()
-    if auto:
+    if preset:
+        log(f"{label} is ON (F5 or Stop ends it): " + " > ".join(step_name(x) for x in steps) + " > (again). It runs "
+            "like a queue of these steps: its lines in the log start with \"Queue:\". Your own queue isn't changed.")
+    elif auto:
         log("Auto raid is ON (F4 stops it): " + " > ".join(step_name(x) for x in steps) + " > (again). It runs "
             "like a queue of these two steps: its lines in the log start with \"Queue:\".")
     else:
@@ -4513,7 +4681,7 @@ def queue_run(auto=False):
         brain = SHARED.get("brain")
         if brain is not None:
             brain.leave_fn = None
-        QUEUE.update(on=False, stop=False, i=None, step=None, auto=False, steps=None)
+        QUEUE.update(on=False, stop=False, i=None, step=None, auto=False, steps=None, label=None, force_geto=False)
         try:
             if ENABLED:
                 F7_PRESSED.set()
@@ -4548,6 +4716,14 @@ def start_auto_raid_test():
         log("!! Auto raid: stop the raid macro / gem farm / gem trip / queue first")
         return
     threading.Thread(target=queue_run, kwargs={"auto": True}, daemon=True, name="autoraid").start()
+
+
+def start_preset(key):
+    """A queue preset from the Discord panel (QUEUE_PRESETS), on the queue's loop."""
+    if AUTORAID["on"] or GOTO["on"] or ENABLED or FARMING or GETO["on"] or QUEUE["on"]:
+        log("!! Preset: stop the raid macro / gem farm / gem trip / queue first")
+        return
+    threading.Thread(target=queue_run, kwargs={"preset": key}, daemon=True, name="preset").start()
 
 def goto_run(hwnd, rect, in_champion=False):
     """Champion City (or Return there), Curse City, the walk, zoom out. True if the Sakura-Dori sign is in view at
@@ -6309,7 +6485,7 @@ def discord_call(token, method, path, payload=None, image=None, timeout=15, file
 def discord_status_text():
     brain, cfg = SHARED.get("brain"), SHARED.get("cfg") or {}
     doing = ("Paused" if PAUSE["on"] else "Rejoining" if REJOINING["on"] else
-             ("Auto raid: " if QUEUE.get("auto") else "Queue: ") + str(QUEUE.get("step") or "starting")
+             queue_label() + ": " + str(QUEUE.get("step") or "starting")
              if QUEUE["on"] else "Geto" if GETO["on"] else
              "Going into a raid" if AUTORAID["on"] else "Going to the gem spot" if GOTO["on"] else
              "Raid macro" if ENABLED else "Gem farm" if FARMING else "Idle")
@@ -6362,8 +6538,13 @@ def discord_command(text):
     if cmd in ("!screenshot", "!shot", "screenshot"):
         shot = webhook_shot(find_roblox_window())
         return ("Roblox right now:" if shot else "Can't see the Roblox window (closed or minimized)."), shot
+    if cmd in ("!reset", "reset"):
+        try:
+            return "Reset Character: " + remote_reset() + ".", None
+        except ValueError as exc:
+            return f"Reset Character not started: {exc}.", None
     if cmd in ("!help", "help", "!commands"):
-        return "`!status`  `!pause`  `!resume`  `!stop`  `!start`  `!screenshot`  `!panel`", None
+        return "`!status`  `!pause`  `!resume`  `!stop`  `!start`  `!screenshot`  `!reset`  `!panel`", None
     return None, None
 
 
@@ -6433,9 +6614,14 @@ def discord_loop():
 # Only the owner's presses do anything. The token goes to Discord only: never into the log.
 
 DISCORD_GATEWAY = "wss://gateway.discord.gg/?v=10&encoding=json"
-PANEL_MODES = (("queue", "Queue", "Your loop of steps; the gem farm fills the time when no step can run"),
-               ("autoraid", "Auto raid", "The hour's 15 raids, then the gem farm until xx:00, and again"),
-               ("gemtrip", "Auto gem farm", "The farm picked on the Gem Farm page, non-stop"))
+# (v27, XinRosa: the Queue page's presets on the panel too, under the same names. "Auto raid" is now listed as
+# "15 Raids then gem farm until Raid reset", "Auto gem farm" as "Gem farm only": what they start is unchanged.)
+PANEL_MODES = (("queue", "Queue", "Your own steps from the Queue page"),
+               ("gemtrip", "Gem farm only", "The farm picked on the Gem Farm page, non-stop"),
+               ("geto_gem", "Geto and Gem farm", "Geto first, then the gem farm, back to Geto every time he is alive"),
+               ("raid_geto", "1 Raid and Geto", "One raid, then Geto, and again. Gems when the hour's wins are used"),
+               ("autoraid", "15 Raids then gem farm until Raid reset",
+                "The hour's 15 raids, then the gem farm until xx:00, and again"))
 PANEL = {"state": "off", "id": None, "chan": None, "last": "", "sig": None, "edited": 0.0, "ask": False,
          "restart": False, "tried": 0.0}
 LOG_MINUTES = 30     # "Send log" on the panel: this much of the log (the window's Send log makes the long one)
@@ -6592,7 +6778,8 @@ def panel_body(owner):
                                    button("stop", "\u23f9 Stop", 4)]},
         {"type": 1, "components": [button("status", "Status", 2), button("shot", "Screenshot", 2),
                                    button("log", f"Send log ({LOG_MINUTES} min)", 2),
-                                   button("restart", "Restart Roblox", 4)]},
+                                   button("restart", "Restart Roblox", 4),
+                                   button("reset", "Reset Character", 2)]},
         {"type": 1, "components": [{"type": 3, "custom_id": "xr:mode", "placeholder": "Switch mode\u2026",
                                     "options": [{"label": label, "value": value,
                                                  "description": farm_about if value == "gemtrip" else about,
@@ -6694,6 +6881,8 @@ def remote_start(what):
         start_auto_raid_test()
     elif what == "gemtrip":
         threading.Thread(target=goto_gem_spot, daemon=True, name="goto").start()
+    elif what in QUEUE_PRESETS:
+        start_preset(what)
     else:
         FARM_PRESSED.set()
     return name
@@ -6807,6 +6996,11 @@ def panel_action(what, values):
             return remote_restart(), None
         except ValueError as exc:
             return f"Not restarted: {exc}", None
+    if what == "reset":
+        try:
+            return "Reset Character: " + remote_reset(), None
+        except ValueError as exc:
+            return f"Reset Character not started: {exc}", None
     if what == "mode":
         value = str(values[0]) if values else ""
         name = next((m[1] for m in PANEL_MODES if m[0] == value), None)

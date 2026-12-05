@@ -223,6 +223,11 @@ main{position:relative;flex:1;min-width:0;display:flex;flex-direction:column}
 details.more{margin-top:10px;border-top:1px solid rgba(255,255,255,.08);padding-top:8px}
 details.more summary{cursor:pointer;color:var(--muted);font-size:13px;padding:4px 0;user-select:none}
 details.more summary:hover{color:var(--text,#fff)}
+/* (v27, XinRosa: "make it that big": the Discord set-up line as a full-width button, like Set camp spots) */
+details.more summary.btn{display:flex;justify-content:center;align-items:center;width:100%;box-sizing:border-box;list-style:none;font-size:15px;padding:12px 22px;margin:6px 0 2px;color:var(--acc-ink)}
+details.more summary.btn:hover{color:var(--acc-ink)}
+details.more summary.btn::-webkit-details-marker{display:none}
+details.more[open] summary.btn{margin-bottom:12px}
 .keyrow{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:12px 0 4px}
 .bigkey{display:flex;align-items:center;gap:10px;padding:8px 12px 8px 8px;border-radius:12px;border:1px solid var(--line2,rgba(255,255,255,.14));background:rgba(255,255,255,.04);color:inherit;font:inherit;cursor:pointer;transition:background .15s,border-color .15s}
 .bigkey:hover{background:rgba(var(--acc-rgb),.14);border-color:var(--acc)}
@@ -715,13 +720,13 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
   <section class="page" id="p-queue" hidden>
     <h1>Queue</h1>
     <p class="lead"><span data-key="queue">F5</span> runs these steps from top to bottom, then starts again at step 1. It loops until you stop it.</p>
-    <div class="card" id="q-presets" data-search="presets preset ready made queue gem farm only geto and gem farm 1 raid and geto raids and gem farm beginner">
+    <div class="card" id="q-presets" data-search="presets preset ready made queue gem farm only geto and gem farm 1 raid and geto 15 raids then gem farm until raid reset beginner">
       <div class="head"><h2>Presets <small>one click sets the steps up for you</small></h2></div>
       <div class="pbar">
         <button class="btn small" data-qpreset="gem">Gem farm only</button>
         <button class="btn small" data-qpreset="geto_gem">Geto and Gem farm</button>
         <button class="btn small" data-qpreset="raid_geto">1 Raid and Geto</button>
-        <button class="btn small" data-qpreset="raids_gem">Raids and Gem farm</button>
+        <button class="btn small" data-qpreset="raids_gem">15 Raids then gem farm until Raid reset</button>
       </div>
       <p class="help" id="q-preset-about">Pick one and its steps appear below; you can still change them by hand. Nothing starts until you press <span data-key="queue">F5</span>.</p>
     </div>
@@ -960,9 +965,9 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
           <div class="note" data-note="discord"></div>
         </div>
         <div>
-          <p class="help" style="margin-top:6px">Your bot posts a panel with buttons in your channel: Start, Pause / Resume, Stop, Status, Screenshot, Send log (the last 30 minutes), Restart Roblox, and a list to pick what Start runs. Only you can press them. Typing works too: <b>!status</b>, <b>!pause</b>, <b>!resume</b>, <b>!stop</b>, <b>!start</b>, <b>!screenshot</b>, and <b>!panel</b> posts the panel again.</p>
+          <p class="help" style="margin-top:6px">Your bot posts a panel with buttons in your channel: Start, Pause / Resume, Stop, Status, Screenshot, Send log (the last 30 minutes), Restart Roblox, Reset Character (stops and goes to Champion City), and a list to pick what Start runs. Only you can press them. Typing works too: <b>!status</b>, <b>!pause</b>, <b>!resume</b>, <b>!stop</b>, <b>!start</b>, <b>!screenshot</b>, <b>!reset</b>, and <b>!panel</b> posts the panel again.</p>
           <details class="more" id="dc-walk" data-search="discord set up bot token how to steps invite channel id user id">
-            <summary>Set-up, step by step (6 steps, about 3 minutes)</summary>
+            <summary class="btn acc big">Set-up, step by step (6 steps, about 3 minutes)</summary>
             <div class="banner steps" id="dc-box"></div>
           </details>
           <p class="help"><b>Is it safe?</b> It is YOUR bot: the token stays in config.json on this PC, never in the log or a report. It only listens in that one channel and only to your user ID. Never share the token; if it leaks, press Reset Token in the Developer Portal. The macro never asks for your Discord password or account token: nobody should.</p>
@@ -980,7 +985,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
         <div class="keys" id="keylist"></div>
         <div class="row"><span class="lab"></span><button class="link" id="keys-reset">Back to the first keys</button></div>
         <div class="note" id="n-keys"></div>
-        <p class="help">Press Change, then the new key (Ctrl, Alt or Shift can be held with it). Esc cancels. Two things can't share a key, and the game's own keys (W A S D Q E T, Space, arrows) need Ctrl or Alt with them. The keys work from any window (the Test keys only while Roblox is in front); the Queue, Raid macro, Auto raid and gem farm keys also stop what is running. Pause has no key until you give it one (the Pause button always works). Keys can only be changed while the macro is stopped.</p>
+        <p class="help">Press Change, then the new key (Ctrl, Alt or Shift can be held with it). Esc cancels. Two things can't share a key, and the game's own keys (W A S D Q E T, Space, arrows) need Ctrl or Alt with them. The keys work from any window (the Test keys only while Roblox is in front); the Queue, Raid macro, Auto raid and gem farm keys also stop what is running. Pause works from any window too (F2 by default; clear it here if you'd rather only use the button), and the Pause button always works. Keys can only be changed while the macro is stopped.</p>
       </div>
       <div class="card">
         <h2>Free recorder <small>your own movement, anywhere</small></h2>
@@ -1045,7 +1050,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
         <li><span><b>Queue (<span data-key="queue">F5</span>):</b> your own loop of raid, Geto and gem farm steps. Set it up on the Queue page.</span></li>
         <li><span><b>Gem farm:</b> <span data-key="gem">End</span> travels to the farm picked on the Gem Farm page and farms there. <span data-key="farm">F6</span> farms where you stand.</span></li>
         <li><span><b>Auto clicker:</b> <span data-key="click">Ctrl+K</span> clicks where your mouse is, only in Roblox.</span></li>
-        <li><span><b>Pause</b> (the button at the top; its key: <span data-key="pause">None</span>, set one on the Hotkeys page): stops on the spot and carries on from exactly there. The game itself keeps going, so pause between raids if you can.</span></li>
+        <li><span><b>Pause</b> (the button at the top; its key: <span data-key="pause">None</span>, change it on the Hotkeys page): stops on the spot and carries on from exactly there. The game itself keeps going, so pause between raids if you can.</span></li>
         <li><span>Press the same key again, or Stop, to stop at once. While it runs it uses your keyboard and mouse: leave the PC alone. Every key can be changed on the Hotkeys page.</span></li>
         <li><span>If something goes wrong, press <b>Send log</b> on the Dashboard and send that file to XinRosa.</span></li>
       </ol>
@@ -1339,8 +1344,8 @@ const QPRESETS = {
               about: "Geto and Gem farm: Geto first, then the gem farm, and back to Geto every time he is alive again, about every 5 minutes (the Geto switch in Options is on now)." },
   raid_geto: { name: "1 Raid and Geto", steps: [{ type: "raid", until: "raids", n: 1 }, { type: "geto" }],
                about: "1 Raid and Geto: one raid, then Geto, again and again. When the hour's 15 wins are used up it farms gems until xx:00 and still goes to Geto." },
-  raids_gem: { name: "Raids and Gem farm", steps: [{ type: "raid", until: "wins" }, { type: "gem", until: "hour" }],
-               about: "Raids and Gem farm: raids until the hour's 15 wins are used, then the gem farm until xx:00, again and again (the same loop as F4)." },
+  raids_gem: { name: "15 Raids then gem farm until Raid reset", steps: [{ type: "raid", until: "wins" }, { type: "gem", until: "hour" }],
+               about: "15 Raids then gem farm until Raid reset: raids until the hour's 15 wins are used, then the gem farm until xx:00 when the wins are back, again and again (the same loop as F4)." },
 };
 let qArmed = null, qArmTimer = 0;
 function qDisarm() { clearTimeout(qArmTimer); if (qArmed) { const b = $('[data-qpreset="' + qArmed + '"]'); b.textContent = QPRESETS[qArmed].name; b.classList.remove("armed"); } qArmed = null; }
@@ -1683,7 +1688,7 @@ function drawWelcome() {
     p("In Discord: your channel > Edit Channel > Integrations > Webhooks > New Webhook > Copy URL. Keep it private.");
   } else {
     setText("wl-title", "Try it");
-    const ul = el("ul"); for (const t of ["Start a raid yourself in Roblox.", "Press Start here, or " + (S ? S.keys.raid : "F7") + " from any window. The macro plays the raid, picks cards and retries.", "Press the same key (or Stop) to stop at once. The Pause button holds it and carries on from the same spot (give Pause a key on the Hotkeys page if you like).", "While it runs it uses your keyboard and mouse: leave the PC alone.", "Something wrong? Dashboard > Send log, and send that file to XinRosa."]) ul.append(el("li", "", t));
+    const ul = el("ul"); for (const t of ["Start a raid yourself in Roblox.", "Press Start here, or " + (S ? S.keys.raid : "F7") + " from any window. The macro plays the raid, picks cards and retries.", "Press the same key (or Stop) to stop at once. The Pause button holds it and carries on from the same spot (or press F2; change that key on the Hotkeys page).", "While it runs it uses your keyboard and mouse: leave the PC alone.", "Something wrong? Dashboard > Send log, and send that file to XinRosa."]) ul.append(el("li", "", t));
     body.append(ul);
   }
 }
@@ -2036,7 +2041,7 @@ function paintV2(s) {
     const chip = $("#h-chip"); chip.className = "hchip " + (s.paused ? "paused" : s.status === "rejoin" ? "rejoin" : "run");
     setText("h-chiptext", s.paused ? "Paused" : s.status === "rejoin" ? "Rejoining" : "Running");
     const qs = q.auto ? q.run : q.steps;        // (Auto raid runs its own two steps; q.steps is your queue)
-    setText("h-eye", q.on && q.i != null && qs.length ? (q.auto ? "AUTO RAID · STEP " : "QUEUE · STEP ") + (q.i + 1) + " OF " + qs.length : "");
+    setText("h-eye", q.on && q.i != null && qs.length ? (q.auto ? (q.label || "Auto raid").toUpperCase() + " · STEP " : "QUEUE · STEP ") + (q.i + 1) + " OF " + qs.length : "");
     const title = s.status === "rejoin" ? "Rejoining your server" : s.enabled ? "Raid" + (s.raid ? " in " + s.raid : "") : s.farming ? "Gem farm" : s.autoraid ? "Going into a raid"
       : s.gemtrip ? "Going to the gem spot" : q.on && q.i != null && qs[q.i] ? stepName(qs[q.i]) : s.status_text;
     setText("h-title", title); setText("h-title2", s.enabled && s.tier ? " · tier " + s.tier : "");

@@ -1398,15 +1398,15 @@ def main(start_bot=True):
                  "3.  Press it again, or F7, to stop at once. While it is ON it uses your keyboard and mouse: leave the PC alone.\n\n"
                  "4.  F6 starts and stops the gem farm (Tune picks which one).\n\n"
                  "5.  Ctrl+K (change it in Tune) turns the auto clicker on/off (clicks where your mouse is, only in Roblox).\n\n"
-                 "6.  Path (the button with the arrow): Default (New), or Default (Stable) if New doesn't work well for you "
+                 "6.  Path (the button with the arrow): Default (Fast), or Default (Stable) Improved if Fast doesn't work well for you "
                  "(Curse City). It applies from the next raid. Marines is the same for both.\n\n"
                  "If something goes wrong, send the lines in the log (or champions.log) to XinRosa.")
         tk.Label(win, text=steps, bg=BG, fg=TEXT, font=f_base, wraplength=300, justify="left").pack(anchor="w", padx=14,
                                                                                                    pady=(0, 4))
 
     # Path: which Curse City path the bot plays (Marines is the same for both). Click it: a list opens.
-    PATHS = (("new", "Default (New)", "Default (New)"), ("fixed", "Default (Stage 3 fixed)", "Default (Stage 3 fixed)"),
-             ("1", "Default (Stable)", "Default (Stable)"))
+    PATHS = (("new", "Default (Fast)", "Default (Fast)"), ("fixed", "Default (Stage 3 fixed)", "Default (Stage 3 fixed)"),
+             ("1", "Default (Stable) Improved", "Default (Stable) Improved"))
 
     def route_text():
         cfg = C.SHARED.get("cfg") or {}
@@ -1420,8 +1420,8 @@ def main(start_bot=True):
         cfg["path"] = key
         C.save_user_config({"path": key})
         route_chip.set(text=route_text())
-        C.log("Curse City: " + ("Default (Stable)" if key == "1" else "Default (Stage 3 fixed)" if key == "fixed"
-                                else "Default (New)")
+        C.log("Curse City: " + ("Default (Stable) Improved" if key == "1" else "Default (Stage 3 fixed)" if key == "fixed"
+                                else "Default (Fast)")
               + (": from the next raid" if C.ENABLED else ""))
 
     path_menu = tk.Menu(root, tearoff=0, bg=PANEL, fg=TEXT, activebackground=ACCENT, activeforeground=BG,

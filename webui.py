@@ -52,6 +52,21 @@ NOTES = {22: [
     "Gems this session: one count for raids, Geto and the gem farm together, read from your gem total, with gems per hour (the GEMS tile, the top card, the webhook and Discord status).",
     "Discord panel: your own bot posts buttons in your channel: Start, Pause / Resume, Stop, Status, Screenshot, Send log (the last 30 minutes), Restart Roblox, and a list to pick what Start runs (Queue, Auto raid, Auto gem farm). Only you can press them. Set it up under Discord & Webhook > Discord commands.",
     "Starting from Discord is possible now (the panel's Start, or !start).",
+], 24: [
+    "Speed fix: since V22, Windows ran the macro as background work on many PCs, which made reading the screen about 3 times slower (cards, Next Stage and Retry all waited on it). The macro now asks Windows for full speed.",
+    "Cards: your champions' name tags are no longer mistaken for cards (a random pick could click one, and nothing happened). The picked card gets 3 clicks, and the macro waits for Next Stage instead of clicking the card again too early.",
+    "Wins left: the number is read more carefully (14/15 could be read as 4/15).",
+    "Auto attack: on some PCs the macro took a switched-on Auto button for off, pressed T again and so turned it off for the raid. Fixed.",
+    "After every raid the log has a \"Speed:\" line: how long a look at the screen takes on your PC.",
+    "New raid: Fire Clan. Pick it on Raids & Paths > Auto raid (Curse City or Fire Clan, each with its own tier). It plays Default (Fast), the one path it has, and no chests are opened there: after the boss it goes to Results and Retry. The raid picked there is also the one F7 plays.",
+    "Curse City: a new boss path in all three Default paths.",
+    "New option: Fast Cards Pick (Raids & Paths > Auto raid). Once a stage's path is played, the macro clicks very fast on the right card's corner and on Next Stage's place, about 15 clicks a second, until the next stage loads. It takes whichever card is there, so the card list and the heal wait aren't used with it. Off unless you tick it.",
+    "After the boss with no chest to open (Small chest, Fire Clan): Results is clicked the moment its button shows, Retry and its question are clicked faster. About 7 seconds less between two raids.",
+    "Paths renamed: Default (New) is now Default (Fast), Default (Stable) is now Default (Stable) Improved.",
+    "Default (Stable) Improved is a new path: part 1 as in Default (Fast), then a new recording: up to a jump, and when area 2 opens the rest in one go. Boss as in Default (Fast).",
+    "Auto raid: the tier list is scrolled to the bottom first and then upwards (faster for high tiers). A trip that didn't happen (the game froze after Travel) is tried again, up to 3 times.",
+    "After a card pick, Next Stage is clicked the moment it shows.",
+    "Rejoin page: the two Account Manager boxes only show while Roblox Account Manager is picked.",
 ]}
 CHECKS = {"at": 0.0, "list": []}
 HIST = {"w": 0, "l": 0, "raids": "", "gems": [], "gt": 0.0}     # for the dashboard's small charts
@@ -144,6 +159,9 @@ def clean_cfg(cfg):
     ms = int(round(float(cfg.get("autoclick_ms", 100) or 100)))
     return {
         "auto_tier": int(cfg.get("auto_tier", 1) or 1),
+        "fire_tier": int(cfg.get("fire_tier", 1) or 1),
+        "auto_raid": C.raid_choice(cfg)[0],
+        "fast_cards": bool(cfg.get("fast_cards")),
         "geto_wait": int(float(cfg.get("geto_wait", 60) or 0)),
         "queue_private": bool(cfg.get("queue_private")),
         "heal_wait": float(cfg.get("heal_wait", 0) or 0),
@@ -192,7 +210,7 @@ def path_key(cfg):
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = ("queue", "queue_private", "geto_wait", "auto_tier", "path", "heal_wait", "chests", "farm_mode", "gem_spot", "gem_geto",
+PROFILE_KEYS = ("queue", "queue_private", "geto_wait", "auto_tier", "auto_raid", "fire_tier", "fast_cards", "path", "heal_wait", "chests", "farm_mode", "gem_spot", "gem_geto",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -338,6 +356,8 @@ def playing(brain, cfg, stage):
     """Curse City, for the dashboard: the path in use and where its parts are (read only, nothing is changed)."""
     key = str(cfg.get("path") or "new")
     name = key[3:] if key.startswith("my:") else (C.BUILTIN_PATHS.get(key) or C.BUILTIN_PATHS["new"])[0]
+    if getattr(brain, "raid_kind", "curse") == "fire":
+        name = "Fire Clan"                     # (Fire Clan has its one path: the Curse City choice doesn't apply)
     out = {"path": name, "part": None, "of": None, "state": None}
     parts, i, end = getattr(brain, "timeline", None), getattr(brain, "tl_i", 0), getattr(brain, "tl_end", None)
     if stage == "boss":
@@ -403,7 +423,7 @@ def snapshot(since):
         out["stage"] = out["stage"] if on else None
         out.update(runs=brain.runs, last=brain.last_run_seconds, session=wl_numbers(brain.session))
         total = getattr(brain, "raid_total", None)
-        out["raid"] = {3: "Curse City", 4: "Marines"}.get(total) if on else None
+        out["raid"] = {3: brain.raid_label(), 4: "Marines"}.get(total) if on else None
         started, d = getattr(brain, "run_started", None), brain.session
         avg = d["raid_secs"] / d["timed"] if d.get("timed") else (
             stats["raid_secs"] / stats["timed"] if stats.get("timed") and stats.get("raid_secs") else None)
@@ -518,8 +538,28 @@ def save_group(name, v):
     """One group of settings from the page, checked like the old window's Apply did. Raises ValueError(reason)."""
     cfg = C.SHARED.get("cfg") or {}
     if name == "tier":
-        t = num(v.get("auto_tier"), 1, 30, "tier")
-        cfg_set({"auto_tier": t})
+        raid = v.get("auto_raid", cfg.get("auto_raid", "curse"))
+        if raid not in C.logic.RAID_NAMES:
+            raise ValueError("no such raid")
+        was, changes, problem = C.raid_choice(cfg), {"auto_raid": raid}, None
+        fast = bool(v.get("fast_cards", cfg.get("fast_cards")))
+        if fast != bool(cfg.get("fast_cards")):
+            changes["fast_cards"] = fast
+            say("Fast Cards Pick: " + ("on: once a stage's path is played, it clicks the right card's place and "
+                                       "Next Stage's place very fast until the next stage loads (a random card)"
+                                       if fast else "off: cards are picked from your list again"))
+        for key, label, kind in (("auto_tier", "Curse City tier", "curse"), ("fire_tier", "Fire Clan tier", "fire")):
+            try:
+                changes[key] = num(v.get(key, cfg.get(key, 1)), 1, 30, label)
+            except ValueError as exc:
+                if kind == raid:          # (the other raid's box isn't on the page now: its saved tier just stays)
+                    problem = exc
+        cfg_set(changes)                  # the raid picked is always saved: the page shows that raid's rows at once
+        now = C.raid_choice(C.SHARED.get("cfg") or {})
+        if now[:2] != was[:2]:
+            say(f"Auto raid: {now[2]} Tier {now[1]}" + (": from the next raid" if C.ENABLED else ""))
+        if problem:
+            raise problem
     elif name == "queue_opts":
         w = num(v.get("geto_wait"), 0, 300, "Geto wait (seconds)")
         if v.get("queue_private") and not cfg.get("rejoin_link"):
@@ -822,11 +862,13 @@ def do(req):
         capture(req["which"])
     elif a == "path_get":
         key = str(req.get("key"))
-        path = C.path_get(key)
+        raid = "fire" if req.get("raid") == "fire" else "curse"     # (Fire Clan: Default (Fast)'s other side)
+        path = C.path_get(key, raid)
         if path is None:
             raise ValueError("no such path")
-        return {"key": key, "path": path, "mine": key.startswith("my:"),
-                "name": C.BUILTIN_PATHS[key][0] if key in C.BUILTIN_PATHS else key[3:]}
+        return {"key": key, "path": path, "mine": key.startswith("my:") and raid == "curse", "raid": raid,
+                "name": (C.BUILTIN_PATHS[key][0] if key in C.BUILTIN_PATHS else key[3:])
+                        + (", Fire Clan" if raid == "fire" else "")}
     elif a == "path_new":
         return {"key": "my:" + C.path_new(req.get("name"), str(req.get("copy_of") or "new"))}
     elif a == "path_rename":

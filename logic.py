@@ -257,8 +257,13 @@ DEFAULT_CONFIG["speedrun"]["curse_new"] = dict(
     timeline={n: [{"gate": None, "gap": 0, "keys": _NEW_P1}, {"gate": None, "gap": 0.452, "keys": _CP1_A},
                   {"gate": 2, "gap": 0, "keys": _CP1_B}]
               for n in ("1", "2", "3")},
-    # boss: XinRosa's "bsssss" recording, from the boss stage's start (it ends at the chests: the bot does the E)
-    boss_timeline=[[0.0, "d", 0.834], [0.008, "s", 0.808], [0.123, "q", 0.107], [0.525, "q", 0.181], [0.95, "a", 3.169], [1.077, "s", 2.472], [1.653, "q", 0.339], [2.211, "q", 0.199], [2.95, "q", 0.245], [4.021, "s", 0.195], [4.138, "d", 1.054], [5.124, "w", 4.423]],
+    # boss: XinRosa's "Curse Raid boss path" recording (Dec 5, v24: it replaces the "bsssss" one in every built-in
+    # Curse City path), from the boss stage's start (it ends at the chests: the bot does the E)
+    boss_timeline=[[0.0, "a", 0.366], [0.336, "w", 1.472], [0.574, "q", 0.143], [1.107, "q", 0.127], [1.603, "q", 0.13],
+                   [2.12, "s", 1.844], [2.534, "q", 0.105], [3.083, "q", 0.13], [3.603, "q", 0.1], [4.156, "s", 1.392],
+                   [4.284, "d", 1.198], [4.52, "q", 0.105], [4.95, "q", 0.113], [5.138, "q", 0.07], [5.512, "a", 1.614],
+                   [5.713, "q", 0.167], [6.235, "s", 0.404], [6.316, "q", 0.353], [7.008, "s", 0.476],
+                   [7.402, "d", 1.057], [8.484, "w", 4.145]],
 )
 
 # Default (Stage 3 fixed): Default (New) with XinRosa's "after_jump_y" recording as stage 3's part after the jump
@@ -267,6 +272,49 @@ _FIX_S3 = [[0.0, "a", 0.235], [1.073, "w", 2.105], [4.055, "d", 0.455], [5.147, 
 DEFAULT_CONFIG["speedrun"]["curse_fixed"] = copy.deepcopy(DEFAULT_CONFIG["speedrun"]["curse_new"])
 DEFAULT_CONFIG["speedrun"]["curse_fixed"]["timeline"] = copy.deepcopy(_NEW_TL_V22)
 DEFAULT_CONFIG["speedrun"]["curse_fixed"]["timeline"]["3"][2]["keys"] = _FIX_S3
+
+# DEFAULT (IMPROVED) [key "1", was Default (Stable)], v24: XinRosa's "Stable fixing after part 1" recording (Dec 5)
+# replaces the classic path. Part 1 is Default (Fast)'s; then his recording: part 2 up to and with the first jump,
+# part 3 (when area 2 opens) the rest in one go: up to the second jump and straight on after it (no waiting for
+# area 3: his order of Dec 5 08:15). Stages 1, 2 and 3 alike. The boss and everything else: Default (Fast)'s.
+# (Made last, from a copy of Default (Fast) = curse_new: the two paths above stay as they are.)
+_STB_P2 = [[0.0, "a", 0.702], [0.853, "w", 2.023], [1.04, "q", 0.127], [2.972, "a", 0.233], [3.307, "w", 1.48],
+           [4.932, "a", 2.806], [7.866, "space", 0.164]]
+_STB_P3 = [[0.0, "a", 0.554], [0.678, "w", 3.429], [4.172, "a", 0.348], [4.543, "w", 0.762], [6.765, "space", 0.143]]
+_STB_P4 = [[0.0, "w", 2.206], [2.242, "d", 0.62], [2.901, "w", 1.102], [4.041, "d", 0.502], [4.546, "w", 1.381],
+           [5.072, "q", 0.132]]
+_STB_GO = 7.05      # (part 4 starts here in part 3: right after the second jump, which ends at 6.908)
+_STB_P34 = _STB_P3 + [[round(_STB_GO + at, 3), key, held] for at, key, held in _STB_P4]
+DEFAULT_CONFIG["speedrun"]["curse_path1"] = dict(
+    copy.deepcopy(DEFAULT_CONFIG["speedrun"]["curse_new"]),
+    timeline={n: [{"gate": None, "gap": 0, "keys": copy.deepcopy(_NEW_P1)},
+                  {"gate": None, "gap": 0.452, "keys": copy.deepcopy(_STB_P2)},
+                  {"gate": 2, "gap": 0, "keys": copy.deepcopy(_STB_P34)}]
+              for n in ("1", "2", "3")})
+
+# FIRE CLAN (a second raid, v24; in the window it is Default (Fast)'s Fire Clan side, the only path it has):
+# XinRosa's "New Raid Fire Clan" recording (Dec 5), its stage 3 for all three stages:
+# W 5.55 s from the stage's start (to area 2, while the champions clear area 1), then, when area 2 opens, W 3.71 s
+# (towards area 3). The jumps in his recording were marks for me, not part of the path. Everything else as
+# Default (Fast). After the boss: no chest (see Brain.chests): Results, then Retry.
+DEFAULT_CONFIG["speedrun"]["fire"] = dict(
+    copy.deepcopy(DEFAULT_CONFIG["speedrun"]["curse_new"]),
+    timeline={n: [{"gate": None, "gap": 0, "keys": [[0.0, "w", 5.55]]},
+                  {"gate": 2, "gap": 0, "keys": [[0.0, "w", 3.71]]}]
+              for n in ("1", "2", "3")},
+    # boss: his "new fire clan boss path" recording (Dec 5 09:12): six dashes, nothing else
+    boss_timeline=[[0.0, "q", 0.13], [0.462, "q", 0.132], [0.905, "q", 0.142], [1.344, "q", 0.124],
+                   [1.837, "q", 0.141], [2.31, "q", 0.076]])
+DEFAULT_CONFIG["fast_cards"] = False     # "Fast Cards Pick" (Raids page): see Brain.fast_cards
+# where it clicks, as shares of the window (XinRosa's two marks, Dec 5; measured in his videos): the top left corner
+# of the right card (his second mark, 10:16: the first one, the card's middle, lay on an enemy while the champions
+# still fought, and every click sent them at that enemy and back), and the Next Stage button
+FAST_CARD_SPOT = (0.528, 0.28)
+FAST_NEXT_SPOT = (0.5005, 0.268)
+CONFIRM_SPOT = (0.549, 0.598)             # the green Retry of the "Retry Raid?" question (same videos)
+DEFAULT_CONFIG["auto_raid"] = "curse"      # the raid Auto raid goes into (and whose path the raid macro plays):
+DEFAULT_CONFIG["fire_tier"] = 1            # "curse" (tier: auto_tier) or "fire" (tier: fire_tier)
+RAID_NAMES = {"curse": "Curse City", "fire": "Fire Clan"}
 
 
 def merged_config(user):
@@ -317,33 +365,77 @@ def center(rect):
 RAID_WINS = 15      # raid wins the game allows per hour ("Wins left 14/15" on the results window); back at xx:00
 
 
-def wins_left_in(lines):
-    """"Wins left 14/15" on a raid's results window: how many raid wins are left this hour (0 to 15), or None when
-    it isn't there / can't be read. The number can be its own line next to the words; OCR may read a 0 as O."""
-    def number(text):
-        m = re.search(r"([0-9oO]{1,2})\s*[/|]\s*1[5sS]\b", text)
-        if not m:
-            return None
-        n = m.group(1).replace("o", "0").replace("O", "0")
-        return int(n) if n.isdigit() and 0 <= int(n) <= RAID_WINS else None
+def wins_value(text):
+    """The N of "N/15" in a piece of text ("Wins left 14/15", "l4/15", "1 4/15", "4/15"), 0 to 15, or None. The
+    game's 1 is thin and stands close to the next digit: OCR reads it as l, I or |, sets it apart with a space,
+    or (worst) drops it: that last case can't be seen here, see wins_decide."""
+    t = re.sub(r"^.*?(?:left|lef[tl1]|eft)", "", text, flags=re.I)      # (only what comes after "Wins left")
+    m = re.search(r"([0-9oOlI|!i\s]{0,4}?[0-9oOlI|!i])\s*[/|]\s*[1lI|!i]\s?[5sS](?![0-9])", t)
+    if not m:
+        return None
+    digits = re.sub(r"\s", "", m.group(1))
+    digits = re.sub(r"[lI|!i]", "1", digits).replace("o", "0").replace("O", "0")[-2:]
+    if not digits.isdigit() or not 0 <= int(digits) <= RAID_WINS:
+        digits = digits[-1:]                                 # ("7 4/15": the 7 isn't part of it)
+    return int(digits) if digits.isdigit() and 0 <= int(digits) <= RAID_WINS else None
+
+
+def wins_row(lines):
+    """("Wins left 14/15" as one text, the words' rect) from a results window's lines: the words and whatever stands
+    right of them on the same row (the number can be a line of its own). (None, None) when it isn't there."""
     words = None
     for text, rect in lines:
-        if phrase_score("winsleft", normalize(re.sub(r"[0-9oO]{1,2}\s*[/|]\s*1[5sS]\b.*", "", text))) >= 0.8 \
-                or re.search(r"wins?\s*left", text, re.I):
-            n = number(text)
-            if n is not None:
-                return n
-            words = rect
+        head = re.sub(r"[0-9oOlI|!i\s]*[/]\s*[1lI|!i]\s?[5sS].*", "", text)
+        if re.search(r"wins?\s*le", text, re.I) or phrase_score("winsleft", normalize(head)) >= 0.8:
+            words = (text, rect)
+            break
     if words is None:
-        return None
-    x0, y0, x1, y1 = words
-    for text, rect in lines:                 # the number as a line of its own: on the same row, right of the words
-        if rect == words or not re.fullmatch(r"\W*[0-9oO]{1,2}\s*[/|]\s*1[5sS]\W*", text):
-            continue
+        return None, None
+    x0, y0, x1, y1 = words[1]
+    row = [words]
+    for text, rect in lines:
         cy = (rect[1] + rect[3]) / 2
-        if y0 - (y1 - y0) <= cy <= y1 + (y1 - y0) and rect[0] >= x0:
-            return number(text)
-    return None
+        if rect != words[1] and rect[0] >= x1 - 4 and y0 - (y1 - y0) <= cy <= y1 + (y1 - y0) \
+                and rect[0] - x1 < 8 * (y1 - y0):
+            row.append((text, rect))
+    row.sort(key=lambda p: p[1][0])
+    return " ".join(t for t, _ in row), words[1]
+
+
+def wins_left_in(lines):
+    """"Wins left 14/15" on a raid's results window: how many raid wins are left this hour (0 to 15), or None when
+    it isn't there / can't be read."""
+    text, _ = wins_row(lines)
+    return wins_value(text) if text else None
+
+
+def wins_decide(close, whole, boxes=None, expected=None, boxes_ok=False):
+    """The wins left, from everything there is: `close` = the number read from the close-up, `whole` = from the
+    whole screen (None = not read), `boxes` = how many of the small boxes next to it look lit (None = not counted),
+    `expected` = what the macro's own count says (the last confirmed number this hour minus the wins since; None =
+    no such count), `boxes_ok` = the box count was right before on this PC.
+    The ONE mistake the reading makes is losing the thin 1 (14 read as 4, 10 read as 0). So a number is only ever
+    corrected UPWARDS by 10, never downwards (v24's first try let "0 boxes lit" turn a correctly read 12 into 2 and
+    10 into 0: the box count had failed, and the raids stopped at 10 wins left). The readings come first; the
+    boxes and the count can only put a lost 1 back, or confirm a low number. Returns (number or None, confirmed)."""
+    reads = [r for r in (close, whole) if r is not None]
+    if not reads:
+        return None, False
+    if len(reads) == 2 and abs(close - whole) == 10:
+        base, sure = max(reads), True            # (one of the two lost the 1: the one that has it is right)
+    else:
+        base, sure = reads[0], len(reads) == 2 and close == whole     # (they differ otherwise: the close-up)
+    if base > RAID_WINS - 10:                    # 6 to 15: no lost 1 is possible here
+        return base, True
+    # 0 to 5: it could be 10 to 15 with the 1 lost in every reading
+    if expected is not None and expected == base + 10:
+        return base + 10, True
+    if boxes is not None and boxes >= 6 and abs(boxes - (base + 10)) <= 2:
+        return base + 10, True
+    low = ((expected is not None and expected == base)
+           or (boxes is not None and boxes >= 1 and abs(boxes - base) <= 1)
+           or (boxes == 0 and base == 0 and boxes_ok))
+    return base, bool(low)
 
 
 def next_hour(now=None):
@@ -404,9 +496,23 @@ def enemies_from_lines(lines):
 
 # ---- the card screen --------------------------------------------------------------------------------------------
 
+def card_like(lines):
+    """True when a column of text reads like a card: one of its lines is part of a description (a sentence: two
+    or more plain lower-case words, or a %). What else stands in that band of the screen doesn't: your champions'
+    name tags ("Shadow Soldier", "Water Goddess Lv150 29,819") and damage numbers. (Tried on the 2,005 'cards'
+    in XinRosa's log: every real card kept, 349 name tags dropped.)"""
+    for text, _ in lines:
+        low = [w for w in (re.sub(r"[^A-Za-z]", "", x) for x in text.split() if x[:1].islower())
+               if len(w) >= 3 and w.islower()]
+        if "%" in text or len(low) >= 2:
+            return True
+    return False
+
+
 def find_cards(lines, size):
-    """The cards on a 'Choose a card' screen, as [{"text": all its words, "point": (x, y) of its title}], left to
-    right. Cards are columns of centred text, so lines are grouped by how far apart they are sideways."""
+    """The columns of text on a 'Choose a card' screen, as [{"text": all its words, "point": (x, y) of its title,
+    "card": does it read like a card (card_like)}], left to right. Cards are columns of centred text, so lines are
+    grouped by how far apart they are sideways."""
     w, h = size
     body = [(t, r) for t, r in lines if 0.38 * h <= center(r)[1] <= 0.88 * h and t.strip()]
     body.sort(key=lambda tr: center(tr[1])[0])
@@ -423,7 +529,8 @@ def find_cards(lines, size):
     for g in groups:
         ordered = sorted(g["lines"], key=lambda tr: center(tr[1])[1])
         title_rect = ordered[0][1]
-        cards.append({"text": " ".join(t for t, _ in ordered), "point": (int(g["x"]), center(title_rect)[1])})
+        cards.append({"text": " ".join(t for t, _ in ordered), "point": (int(g["x"]), center(title_rect)[1]),
+                      "card": card_like(ordered)})
     return cards
 
 
@@ -451,9 +558,17 @@ def choose_card(cards, priorities, rng=random):
 # ---- the brain --------------------------------------------------------------------------------------------------
 
 class Observation:
-    def __init__(self, lines, hud, size, now, green=None, yellow=None, red=None):
+    def __init__(self, lines, hud, size, now, green=None, yellow=None, red=None, wins=None):
         self.lines, self.hud, self.size, self.now = lines, hud, size, now
-        self._green, self._yellow, self._red = green, yellow, red
+        self._green, self._yellow, self._red, self._wins = green, yellow, red, wins
+
+    def wins(self):
+        """A closer look at "Wins left N/15" on the results window: {"texts": [...], "boxes": lit boxes or None},
+        or None."""
+        try:
+            return self._wins() if self._wins else None
+        except Exception:
+            return None
 
     def red(self):
         """Share (0..1) of the arena floor that is tinted red: the area still has enemies to kill."""
@@ -483,6 +598,11 @@ class Brain:
         # hour, and until when raids are used up (a time.time() value; None: not used up as far as it knows)
         self.wins_left = None
         self.wins_read = None      # (the hour it was read in, the wins counted in that hour at that moment)
+        self.wins_sure = False     # (that reading was confirmed: by the boxes next to it, or by the count)
+        self.boxes_ok = False      # (the box count next to the number was right once: it can be believed on this PC)
+        self.zero_doubt = 0        # (results in a row that read 0 wins left with nothing to confirm it)
+        self.next_spot = None      # where the Next Stage button was last clicked, as shares of the window (x, y)
+        self.raid_seen = None      # "curse" / "fire": the raid's name as last read off the screen (None: not yet)
         self.hour_wins = [None, 0]
         self.raids_back = None
         self.clock = time.time     # (a stand-in clock can be put here to try the hour rules)
@@ -505,8 +625,14 @@ class Brain:
         if self.route_mode is None:
             self.route_mode = "speedrun"          # (always now: the Consistent routes aren't used any more)
             self.path_mode = str(self.cfg.get("path", "new"))
+            # which raid: what the screen said last (a results window, a "Starting in" banner), else the raid
+            # picked for Auto raid. Curse City and Fire Clan both have 3 areas a stage: the counter can't tell.
+            picked = str(self.cfg.get("auto_raid", "curse"))
+            self.raid_kind = self.raid_seen or (picked if picked in RAID_NAMES else "curse")
         if self.route_mode == "speedrun":
             sp = self.cfg.get("speedrun") or {}
+            if name == "curse" and self.raid_kind == "fire" and sp.get("fire"):
+                return sp["fire"]                 # Fire Clan: its own path, in Curse City's place
             if name == "curse" and self.path_mode == "1" and sp.get("curse_path1"):
                 return sp["curse_path1"]          # Default (Stable)
             if name == "curse" and self.path_mode == "fixed" and sp.get("curse_fixed"):
@@ -524,6 +650,15 @@ class Brain:
                 return sp["curse_new"]            # Default (New) (also for any old, removed path choice)
             return sp.get(name) or {}
         return self.cfg.get(name) or {}
+
+    def raid_label(self):
+        """ "Curse City" / "Fire Clan": the raid being played, for the log and the webhook."""
+        return RAID_NAMES.get(self.raid_kind, "Curse City")
+
+    def chests(self):
+        """ "both" / "small". Fire Clan is always "small": no E after the boss (its one chest there is the Big
+        Chest, which takes a raid key): Results, then Retry, as in XinRosa's recording."""
+        return "small" if self.raid_kind == "fire" else self.cfg.get("chests", "both")
 
     def unrecorded(self, kind):
         """Speedrun only: this stage has no recording yet (then the bot doesn't move: never half a route)."""
@@ -574,6 +709,10 @@ class Brain:
         self.boss_walked = False
         self.cards_seen_at = None
         self.card_clicks = 0
+        self.fast_job = None       # Fast Cards Pick: the clicking handed out last (the macro writes how it ended)
+        self.fast_stage = None     # ...the stage it is clicking in (None: not yet in this stage)
+        self.fast_next_at = None   # ...and when Next Stage was first read while it clicked
+        self.pick_first = None     # (when this card screen's first card click was: for the log)
         self.picked_at = None
         self.last_click = {}
         self.retry_at = None
@@ -585,6 +724,7 @@ class Brain:
         self.win_seen = None       # when the Results window first showed (its rewards and numbers fill in after)
         self.res_clicks = 0
         self.route_mode = None     # "consistent" / "speedrun": taken from the config when the raid starts
+        self.raid_kind = "curse"   # "curse" / "fire": taken with it (see section)
         self.heal_from = None      # when the heal wait before Next Stage began
         self.path_mode = "1"       # Curse City path ("1" / "2"): taken from the config when the raid starts
         self.count_seen = None     # last enemy count and when it last changed (to spot a stuck character)
@@ -622,6 +762,15 @@ class Brain:
         """What to do now: a list of actions (maybe empty)."""
         lines, now = obs.lines, obs.now
         self.fast_gate = None   # (set while a Speedrun part waits for the area counter: then it's watched quickly)
+        job, self.fast_job = self.fast_job, None
+        if job and job.get("how") == "loading":
+            # Fast Cards Pick clicked until the screen went dark: the card is picked and Next Stage clicked
+            self.note(f"Fast Cards Pick: {job.get('clicks', 0)} clicks, the next stage is loading")
+            self.next_expected(now)
+        if lines:               # (the raid's name is on the "Starting in" banner, the VICTORY banner and the results)
+            fire, curse = has_phrase(lines, "fire clan", 0.85), has_phrase(lines, "curse city", 0.8)
+            if bool(fire) != bool(curse):
+                self.raid_seen = "fire" if fire else "curse"
         if self.known_at is None:
             self.known_at = now
         if obs.hud.get("title") or has_phrase(lines, "choose a card", 0.75) or has_phrase(lines, "raid completed", 0.8):
@@ -645,10 +794,12 @@ class Brain:
         if (has_phrase(lines, "retry raid", 0.85) or has_phrase(lines, "restart from the first stage", 0.8)):
             return self.on_confirm(obs)  # the "Retry Raid?" question: the results screen is still behind it
         if has_phrase(lines, "choose a card", 0.75):
-            return self.on_cards(obs)
+            fast = self.fast_cards(obs, "cards")
+            return fast if fast is not None else self.on_cards(obs)
         nxt = has_phrase(lines, "next stage", 0.8)
         if nxt:
-            return self.on_next(obs, center(nxt[1]))
+            fast = self.fast_cards(obs, "next", center(nxt[1]))
+            return fast if fast is not None else self.on_next(obs, center(nxt[1]))
         cont = has_phrase(lines, "click to continue", 0.8)
         items = has_phrase(lines, "items obtained", 0.85)
         if cont:
@@ -710,13 +861,14 @@ class Brain:
         if not title and self.stage is None and has_phrase(lines, "starting in", 0.8):
             # the "Curse City - Raid - Starting in 3" banner covers the top bar, but you can already move:
             # Speedrun Curse City starts its first part right away
-            total = 3 if has_phrase(lines, "curse city", 0.8) else 4 if has_phrase(lines, "marines", 0.85) else self.raid_total
+            total = (3 if has_phrase(lines, "curse city", 0.8) or has_phrase(lines, "fire clan", 0.85)
+                     else 4 if has_phrase(lines, "marines", 0.85) else self.raid_total)
             coming = self.expect if self.expect in (1, 2, 3, "boss") else (1 if self.expect is None else None)
             sc = self.section("curse")
             if total == 3 and coming and (sc.get("boss_timeline") if coming == "boss"
                                           else sc.get("timeline", {}).get(str(coming))):
                 self.raid_total = 3
-                self.note(f"'Starting in' banner: Curse City {'boss' if coming == 'boss' else f'stage {coming}'}, "
+                self.note(f"'Starting in' banner: {self.raid_label()} {'boss' if coming == 'boss' else f'stage {coming}'}, "
                           "starting your speedrun recording")
                 title = ("boss",) if coming == "boss" else ("stage", coming)
         if (self.expect in (1, 2, 3) and self.stage is None and self.expect_since is not None
@@ -761,19 +913,47 @@ class Brain:
             return max(0, RAID_WINS - won), False
         return None
 
-    def count_wins(self, lines, won):
-        """A raid just ended (its results window is up): keep count of the hour's wins. True when none are left:
-        "Wins left 0/15" was read, or, when it can't be read, the count says so (the last number read this hour
-        minus the wins since; nothing read this hour: 15 wins counted)."""
+    def count_wins(self, lines, won, fine=None):
+        """A raid just ended (its results window is up): keep count of the hour's wins. True when none are left.
+        The number comes from the screen ("Wins left N/15", top right): the whole-screen reading, a close-up
+        reading and the lit boxes next to it (fine = Observation.wins()), put together by wins_decide. Raids only
+        stop on a 0 that is confirmed (both readings say 0, or the count / the boxes agree); a single unconfirmed
+        0 gets one more raid first (it could be a 10 whose 1 wasn't read). Only when nothing can be read: the
+        macro's own count (the last number read this hour minus the wins since; nothing read this hour: 15 minus
+        the wins counted)."""
         now = self.clock()
         hour = time.strftime("%Y%m%d%H", time.localtime(now))
         if self.hour_wins[0] != hour:
             self.hour_wins = [hour, 0]
         if won:
             self.hour_wins[1] += 1
-        left = wins_left_in(lines)
+        fine = fine or {}
+        whole = wins_left_in(lines)
+        close = wins_left_in(fine.get("lines") or [])
+        if close is None:
+            close = next((v for v in (wins_value(t) for t, _ in fine.get("lines") or [] if "/" in t or "|" in t)
+                          if v is not None), None)
+        boxes = fine.get("boxes")
+        expected = None
+        if self.wins_read and self.wins_read[0] == hour and self.wins_sure:
+            expected = max(0, self.wins_left - (self.hour_wins[1] - self.wins_read[1]))
+        left, sure = wins_decide(close, whole, boxes, expected, self.boxes_ok)
         if left is not None:
-            self.wins_left, self.wins_read = left, (hour, self.hour_wins[1])
+            if boxes is not None and left >= 6 and abs(boxes - left) <= 1:
+                self.boxes_ok = True
+            if close != whole or left not in (close, whole):
+                self.note(f"Wins left: read {whole if whole is not None else '-'} on the whole screen, "
+                          f"{close if close is not None else '-'} close up, "
+                          f"{boxes if boxes is not None else '-'} boxes lit: it is {left}/{RAID_WINS}")
+            if left == 0 and not sure and not (close == 0 and whole == 0):
+                self.zero_doubt += 1
+                if self.zero_doubt < 2:
+                    self.note(f"Wins left reads 0/{RAID_WINS}, but only one reading says so and nothing confirms "
+                              "it (a 10 whose 1 wasn't read looks the same): one more raid, then it is sure")
+                    return False
+            else:
+                self.zero_doubt = 0
+            self.wins_left, self.wins_read, self.wins_sure = left, (hour, self.hour_wins[1]), sure
         elif self.wins_read and self.wins_read[0] == hour:
             left = self.wins_left - (self.hour_wins[1] - self.wins_read[1])
         else:
@@ -817,7 +997,7 @@ class Brain:
         if again:
             self.retry_at = now
             self.note("Retry did not take: clicking it again")
-            return [("click", spot, "Retry")]
+            return [("click", spot, "Retry")] + self.quick_confirm(obs)
         # Retry from the Results window (Obtained Rewards, Your Stats), not from the RAID COMPLETED banner: the
         # webhook screenshot and the key count are taken there. After the chests it pops up by itself: give it a
         # few seconds, then open it with the Results button (left); still nothing: Retry on the banner anyway.
@@ -845,7 +1025,7 @@ class Brain:
             # so the webhook screenshot and the key check see the rewards
             if self.win_seen is None:
                 self.win_seen = now
-            if now - self.win_seen < 2.0:
+            if now - self.win_seen < 1.0:        # (v24: was 2 s; in XinRosa's video it is filled in after 1 s)
                 return []
         # how did it end? The results panel's title: "Raid Completed", "Raid Lost" (DEFEAT) or "Out of Time"
         lines = obs.lines
@@ -885,7 +1065,7 @@ class Brain:
         self.last_timed = timed
         took = f" ({int(self.last_run_seconds // 60)}m{int(self.last_run_seconds % 60):02d}s)" if self.last_run_seconds else ""
         how = {"win": "won", "lost": "lost (defeat)", "timeout": "lost (out of time)"}.get(result, "done")
-        out = self.count_wins(lines, result == "win")
+        out = self.count_wins(lines, result == "win", obs.wins())
         leave = self.leaving() or out
         self.note(f"Raid #{self.runs} {how}{took}: "
                   + (f"wins left 0/{RAID_WINS}: no more raids until "
@@ -894,8 +1074,9 @@ class Brain:
                      else "clicking Retry" + (f" (wins left {self.wins_left}/{RAID_WINS})"
                                               if self.wins_read and self.wins_read[0] == self.hour_wins[0] else "")))
         total = self.raid_total if self.raid_total in (3, 4) else (
-            3 if has_phrase(lines, "curse city", 0.8) else 4 if has_phrase(lines, "marines", 0.85) else None)
-        raid = {3: "Curse City", 4: "Marines"}.get(total)
+            3 if has_phrase(lines, "curse city", 0.8) or has_phrase(lines, "fire clan", 0.85)
+            else 4 if has_phrase(lines, "marines", 0.85) else None)
+        raid = {3: self.raid_label(), 4: "Marines"}.get(total)
         tier = None   # "Curse City (Tier 10)" on the Results window (OCR may read a 0 as O)
         for text, _rect in lines:
             m = re.search(r"tier\W*([0-9oO]{1,2})\b", text, re.I)
@@ -908,8 +1089,10 @@ class Brain:
             tier = self.last_tier   # (not read this time: same raid, most likely the same tier)
         self.last_raid, self.last_tier = raid, tier
         path = self.path_mode if self.route_mode is not None else str(self.cfg.get("path", "new"))
-        self.last_path = ("Default (Stable)" if path == "1" else "Default (Stage 3 fixed)" if path == "fixed"
-                          else path[3:] if path.startswith("my:") else "Default (New)") if total == 3 else None
+        self.last_path = ("Default (Stable) Improved" if path == "1" else "Default (Stage 3 fixed)" if path == "fixed"
+                          else path[3:] if path.startswith("my:") else "Default (Fast)"
+                          ) if total == 3 and self.raid_kind != "fire" else (
+            "Default (Fast)" if total == 3 else None)      # (Fire Clan has one path: Default (Fast)'s)
         self.reset_run()
         if leave:
             self.left_at = now
@@ -917,7 +1100,14 @@ class Brain:
             return []
         self.retry_at = now
         self.expect, self.expect_since, self.expect_for = 1, now, 90  # loading + the countdown: ignore old bars
-        return [("click", spot, "Retry")]
+        return [("click", spot, "Retry")] + self.quick_confirm(obs)
+
+    def quick_confirm(self, obs):
+        """Straight after the yellow Retry: the "Retry Raid?" question's green Retry, clicked the moment it shows
+        at its place (the macro waits there up to 2.5 s, watching only the colour). If it doesn't show, the next
+        look reads the question and on_confirm clicks it, as before."""
+        w, h = obs.size
+        return [("click", (int(CONFIRM_SPOT[0] * w), int(CONFIRM_SPOT[1] * h)), "Confirm Retry now")]
 
     def on_confirm(self, obs):
         """"Retry Raid? You will restart from the first stage." with Cancel and a green Retry: click the green one."""
@@ -951,13 +1141,21 @@ class Brain:
             self.picked_at = self.picked_at or now
             spot = obs.green()
             if spot and not self.heal_hold(now) and self._cool("next", now, 2.0):
-                self.note("Card chosen: clicking Next Stage (found by its colour)")
+                self.note("Card chosen: clicking Next Stage (found by its colour)" + self.pick_took(now))
+                if self.next_spot is None:
+                    self.next_spot = (spot[0] / obs.size[0], spot[1] / obs.size[1])
                 return self.after_next(obs, spot)
             return []
-        if not self._cool("card", now, 1.6):
+        # after a pick the game takes 3 to 4 seconds to show Next Stage: clicking the card again before that is
+        # wasted (v24: it used to click again after 1.6 s, in two of three card screens). Only when Next Stage
+        # still isn't there after card_again seconds did the click not take: then the card again.
+        if not self._cool("card", now, float(self.cfg.get("card_again", 5.0)) if self.card_clicks else 1.6):
             return []
         w, h = obs.size
         elapsed = now - self.cards_seen_at
+        # only what reads like a card, or is on your list: your champions' name tags stand in the same band of the
+        # screen, and a "random card" used to land on one of those (a click on nothing, then again, and again)
+        cards = [c for c in cards if c["card"] or card_rank(c, self.cfg["cards"]) is not None]
         noisy = len(cards) < 2 or any(re.search(r"\d\s*xp", c["text"].lower()) for c in cards)
         best = choose_card(cards, self.cfg["cards"], self.rng) if len(cards) >= 2 else None
         wanted = best is not None and card_rank(best[0], self.cfg["cards"]) is not None
@@ -967,7 +1165,10 @@ class Brain:
             self.last_click.pop("card", None)
             return []
         self.card_clicks += 1
-        if len(cards) < 2:
+        if len(cards) == 1 and self.card_clicks <= 2:
+            point, why = cards[0]["point"], "only one card could be read: that one"
+            self.note("Cards: " + cards[0]["text"][:60])
+        elif len(cards) < 2:
             x = self.rng.choice([0.24, 0.5, 0.75])
             point, why = (int(x * w), int(0.54 * h)), "couldn't read the cards: picking one at random"
         else:
@@ -983,7 +1184,64 @@ class Brain:
             self.note("Cards: " + " | ".join(c["text"][:60] for c in cards))
         self.note(f"Card picked: {why}")
         self.picked_at = now
-        return [("click", point, "card")]
+        self.pick_first = self.pick_first if self.card_clicks > 1 and self.pick_first is not None else now
+        return [("click", point, "card")] + self.quick_next(obs)
+
+    def quick_next(self, obs):
+        """Right after the card click: Next Stage at once, where it was clicked last time (the button is always in
+        the same place), without waiting for the next look at the screen. A few quick clicks; if they come too
+        early or the card didn't take, nothing is there to click and the usual way goes on (it sees the button and
+        clicks it). Not before the button was seen once since the macro started, and not when a heal wait is set
+        before the boss."""
+        if self.next_spot is None or not self.cfg.get("quick_next", True):
+            return []
+        if self.stage == 3 and float(self.cfg.get("heal_wait", 0) or 0) > 0:
+            return []
+        now, (w, h) = obs.now, obs.size
+        if isinstance(self.stage, int):          # (as after any Next Stage click: the next stage is expected now)
+            self.expect, self.expect_since, self.expect_for = (self.stage + 1 if self.stage < 3 else "boss"), now, 25
+            self.stage = None
+            self.walks = 0
+            self.seen_enemies = False
+        self.picked_at = None
+        self.last_click["next"] = now            # (the usual click only if the button is still there after the spam)
+        self.note("Next Stage: waiting on its place to click it the moment it shows")
+        return [("click", (int(self.next_spot[0] * w), int(self.next_spot[1] * h)), "Next Stage now")]
+
+    def fast_cards(self, obs, where, next_at=None):
+        """Fast Cards Pick (Raids page, off unless ticked; XinRosa, Dec 5): once a stage's path is played to its
+        end, click very fast on two fixed places, the right card and the Next Stage button, three clicks each, again
+        and again, even before the cards are up, until the next stage loads. No reading, no card list: whichever
+        card is under the click is taken. The macro does the clicking in stretches of a few seconds (action
+        "fastpick") and looks at the screen in between; it stops by itself the moment the screen goes dark.
+        where: "fight" (path done, the champions still fight), "cards" (the card screen is up), "next" (Next Stage
+        is up). Returns the actions, or None when the usual way should do it: the setting is off, or the fast clicks
+        don't seem to land (cards still up after 6 s, Next Stage still up after 3 s)."""
+        if not self.cfg.get("fast_cards"):
+            return None
+        now, (w, h) = obs.now, obs.size
+        if where == "cards":
+            if self.cards_seen_at is None:
+                self.cards_seen_at = now
+            if now - self.cards_seen_at > 6.0:
+                self._warn_once(f"fast-cards-{self.stage}", "Fast Cards Pick: the cards are still up after 6s: "
+                                "picking the usual way this time")
+                return None
+        elif where == "next":
+            self.next_spot = (next_at[0] / w, next_at[1] / h)        # (read by its words: the real place)
+            if self.fast_next_at is None:
+                self.fast_next_at = now
+            if now - self.fast_next_at > 3.0:
+                self._warn_once(f"fast-next-{self.stage}", "Fast Cards Pick: Next Stage is still up after 3s: "
+                                "clicking it the usual way this time")
+                return None
+        self.fast_stage = self.stage
+        self._warn_once(f"fast-on-{self.stage}", "Fast Cards Pick: clicking the card's place and Next Stage's place "
+                        "until the next stage loads")
+        nx = self.next_spot or FAST_NEXT_SPOT
+        self.fast_job = {"card": (int(FAST_CARD_SPOT[0] * w), int(FAST_CARD_SPOT[1] * h)),
+                         "next": (int(nx[0] * w), int(nx[1] * h))}
+        return [("fastpick", self.fast_job, "Fast Cards Pick")]
 
     # -- next stage --
     def heal_hold(self, now):
@@ -1002,22 +1260,38 @@ class Brain:
             return []
         if not self._cool("next", obs.now, 2.0):
             return []
-        self.note("Next Stage: clicking it")
+        self.note("Next Stage: clicking it" + self.pick_took(obs.now))
+        self.next_spot = (spot[0] / obs.size[0], spot[1] / obs.size[1])     # (found by its words: remembered)
         return self.after_next(obs, spot)
 
+    def pick_took(self, now):
+        """For the log: how long the card screen took (" (3.4s after the card pick, 1 card click)"), once."""
+        first, clicks = self.pick_first, self.card_clicks
+        self.pick_first = None
+        if first is None or not clicks:
+            return ""
+        return f" ({now - first:.1f}s after the card pick, {clicks} card click{'s' if clicks != 1 else ''})"
+
     def after_next(self, obs, spot):
+        self.next_expected(obs.now)
+        return [("click", spot, "Next Stage")]
+
+    def next_expected(self, now):
+        """Next Stage was clicked: this stage is over, the next one is waited for."""
         self.heal_from = None
         self.picked_at = None
         self.cards_seen_at = None
         self.card_clicks = 0
+        self.fast_stage = self.fast_next_at = None
         coming = None
         if isinstance(self.stage, int):
             coming = self.stage + 1 if self.stage < 3 else "boss"
-        self.expect, self.expect_since, self.expect_for = coming, obs.now, 25
+        elif self.stage is None and self.expect in (2, 3, "boss"):
+            coming = self.expect      # (Next Stage clicked a second time: still waiting for the same stage)
+        self.expect, self.expect_since, self.expect_for = coming, now, 25
         self.stage = None
         self.walks = 0
         self.seen_enemies = False
-        return [("click", spot, "Next Stage")]
 
     # -- inside a raid --
     def on_raid(self, obs, title):
@@ -1038,6 +1312,11 @@ class Brain:
                     return []
             else:
                 kind = self.stage
+        elif (self.stage is not None and kind != self.stage and self.expect is None
+              and self.fast_stage is not None and self.fast_stage == self.stage
+              and kind == (self.stage + 1 if isinstance(self.stage, int) and self.stage < 3 else "boss")):
+            self.kind_seen = None     # (Fast Cards Pick was clicking in this stage and its dark screen was missed:
+            #                            the next stage's number is no misread)
         elif (self.stage is not None and kind != self.stage and self.expect is None):
             # a different stage number out of nowhere is most likely a misread: wait until it is seen a few times
             self.kind_seen = (kind, (self.kind_seen[1] + 1) if self.kind_seen and self.kind_seen[0] == kind else 1)
@@ -1107,6 +1386,8 @@ class Brain:
         self.boss_walked = False
         self.count_seen, self.count_at, self.nudges = None, obs.now, 0
         self.cards_seen_at = None
+        self.card_clicks, self.pick_first = 0, None      # (a new stage: the card screen before it is over)
+        self.fast_stage = self.fast_next_at = None
         self.script_i, self.script_next, self.script_on = 0, None, False
         self.gate_wait = self.gate_open = self.gate_seen = None
         self.gate_held = False
@@ -1134,7 +1415,7 @@ class Brain:
             self.tl_tries, self.stuck_rule = 0, curse.get("stuck") or self.cfg.get("stuck")
             self.tl_first = obs.now + curse.get("start_delay", 0.0)
             self.script_on = True
-            self.note("Curse City: your speedrun recording")
+            self.note(f"{self.raid_label()}: your speedrun recording")
         elif kind != "boss" and not self.walks and self.raid_total == 3 and str(kind) in curse.get("scripts", {}):
             self.script_steps = curse["scripts"][str(kind)]
             self.script_on = True
@@ -1195,7 +1476,10 @@ class Brain:
         now = obs.now
         parts = self.timeline
         if self.tl_i >= len(parts):
-            return self.tl_stuck(obs, stage, parts)   # all played: the units fight, the cards come
+            again = self.tl_stuck(obs, stage, parts)  # all played: the units fight, the cards come
+            if again or self.raid_total != 3 or self.tl_end is None or now < self.tl_end:
+                return again
+            return self.fast_cards(obs, "fight") or []
         part = parts[self.tl_i]
         first = self.script_next if self.script_next is not None else getattr(self, "tl_first", None)
         ready = first if self.tl_i == 0 else self.tl_end + part.get("gap", 0)
@@ -1524,7 +1808,7 @@ class Brain:
                 self.boss_walked = True
                 self.last_walk = now
                 keys = cv["boss_timeline"]
-                self.note("Curse City boss: your speedrun recording (" +
+                self.note(f"{self.raid_label()} boss: your speedrun recording (" +
                           " ".join(f"{k}{held:g}" for _, k, held in keys) + ")")
                 return [("timed", keys, "speedrun boss")]
             bp = (cv or {}).get("boss_prep")
@@ -1558,6 +1842,19 @@ class Brain:
             self._warn_once("boss-timeout", "Boss: no VICTORY seen: trying the chest anyway")
             start = now - self.cfg.get("chest_wait", 6)
         chest_wait = marines.get("chest_wait", 5) if marines else self.cfg.get("chest_wait", 6)
+        if (start is not None and now - start < chest_wait and self.chests() == "small" and self.no_keys is None
+                and not marines):
+            # no chest to open (Small chest, or Fire Clan): the Results button comes up on the left about 2.5 s
+            # after VICTORY. The moment it is read: click it (v24; it used to wait the chest's 6 s first)
+            w, h = obs.size
+            res = next(((t, r) for t, r in obs.lines if phrase_score("results", normalize(t)) >= 0.85
+                        and len(normalize(t)) <= 9 and center(r)[0] < 0.12 * w and 0.3 * h < center(r)[1] < 0.7 * h),
+                       None)
+            if res and self._cool("results", now, 8.0):
+                self.no_keys = now - 4
+                self.note("Chests: " + ("Fire Clan" if self.raid_kind == "fire" else "Small chest chosen")
+                          + ", no E: Results is there, opening it to Retry")
+                return [("click", center(res[1]), "Results")]
         if start is None or now - start < chest_wait:
             return []
         actions = []
@@ -1572,10 +1869,11 @@ class Brain:
         # Press E while it shows; otherwise take SHORT steps (looking after each) to find the next one.
         if self.claims >= 2:
             return actions  # both opened: the raid-completed screen follows
-        if self.cfg.get("chests", "both") == "small" and self.no_keys is None:
-            # "Small chest" chosen in Tune: no E at all, on to Retry (same way as when there's no raid key)
+        if self.chests() == "small" and self.no_keys is None:
+            # "Small chest" chosen in Tune (Fire Clan: always): no E at all, on to Retry (same way as when there's
+            # no raid key)
             self.no_keys = now - 4
-            self.note("Chests: Small chest chosen, no E: going to Retry")
+            self.note("Chests: " + ("Fire Clan" if self.raid_kind == "fire" else "Small chest chosen") + ", no E: going to Retry")
         if self.no_keys is not None:
             # no key: no more E (it only brings the Robux popup back). If the Raid Completed window doesn't show
             # by itself, the "Results" button (bottom-left) opens it, then Retry.
@@ -1583,7 +1881,7 @@ class Brain:
                 res = has_phrase(obs.lines, "results", 0.85)
                 w, h = obs.size
                 spot = center(res[1]) if res else (int(0.036 * w), int(0.53 * h))
-                self.note(("Small chest: " if self.cfg.get("chests", "both") == "small" else "No key: ")
+                self.note(("Small chest: " if self.chests() == "small" else "No key: ")
                           + "opening the Results window to Retry")
                 return actions + [("click", spot, "Results")]
             return actions

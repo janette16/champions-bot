@@ -1060,9 +1060,10 @@ def _mouse_to(x, y):
            MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK)
 
 
-def click_at(x, y):
+def click_at(x, y, times=1):
     """Left-click a screen point, then put the mouse back. Roblox only takes a click once the mouse has been seen
-    over the button: come in from just outside, rest on it, wiggle, click."""
+    over the button: come in from just outside, rest on it, wiggle, click. times: that many clicks in a row on
+    the spot (a card: one click doesn't always take)."""
     check_stop()
     saved = wintypes.POINT()
     user32.GetCursorPos(ctypes.byref(saved))
@@ -1081,10 +1082,205 @@ def click_at(x, y):
     _mouse(0, 0, MOUSEEVENTF_LEFTDOWN)
     time.sleep(0.1)
     _mouse(0, 0, MOUSEEVENTF_LEFTUP)
+    for _ in range(max(0, int(times) - 1)):
+        time.sleep(0.12)
+        _mouse(1, 0, MOUSEEVENTF_MOVE)        # (a nudge, so each one is a click of its own and not a double click)
+        _mouse(-1, 0, MOUSEEVENTF_MOVE)
+        _mouse(0, 0, MOUSEEVENTF_LEFTDOWN)
+        time.sleep(0.08)
+        _mouse(0, 0, MOUSEEVENTF_LEFTUP)
     time.sleep(0.2)
     _mouse_to(saved.x, saved.y)
 
 
+CARD_CLICKS = 3      # left clicks on the picked card, one after the other (XinRosa: "just to be safe")
+QUICK_CLICKS = ("Results", "Retry", "Confirm Retry")     # (after the boss: clicked with click_quick, v24)
+
+
+def click_quick(x, y):
+    """click_at in half the time (about 0.55 s instead of 1.1 s), for the buttons between two raids (Results,
+    Retry, the question's green Retry): XinRosa, Dec 5: "make it click Results > Retry much faster". The same
+    steps, shorter rests: in from just outside, rest on the button, wiggle, click, mouse back. If a click doesn't
+    take, the brain sees the same screen at its next look and clicks again, as it always did."""
+    check_stop()
+    saved = wintypes.POINT()
+    user32.GetCursorPos(ctypes.byref(saved))
+    _mouse_to(x - 30, y + 20)
+    time.sleep(0.06)
+    _mouse_to(x, y)
+    time.sleep(0.18)
+    _mouse(2, 0, MOUSEEVENTF_MOVE)
+    time.sleep(0.05)
+    _mouse(-2, 0, MOUSEEVENTF_MOVE)
+    time.sleep(0.08)
+    _mouse(0, 0, MOUSEEVENTF_LEFTDOWN)
+    time.sleep(0.08)
+    _mouse(0, 0, MOUSEEVENTF_LEFTUP)
+    time.sleep(0.08)
+    _mouse_to(saved.x, saved.y)
+
+
+def confirm_there(img, fx, fy):
+    """True when the green Retry of the "Retry Raid?" question is at its place (fx, fy = shares of the window):
+    green in more than 4.5% of the window's width, in a band around that spot. (Its green is cut into two
+    short pieces by the word, too short for next_there's rule: measured in XinRosa's video, 7.6% with the button,
+    0.2% on the results window before it.)"""
+    h, w = img.shape[:2]
+    x0, x1 = max(0, int((fx - 0.11) * w)), min(w, int((fx + 0.11) * w))
+    y0, y1 = max(0, int((fy - 0.025) * h)), min(h, int((fy + 0.025) * h))
+    sub = img[y0:y1, x0:x1].astype(int)
+    if sub.size == 0:
+        return False
+    b, g, r = sub[..., 0], sub[..., 1], sub[..., 2]
+    mask = (g > 110) & (g - r > 60) & (g - b > 60)
+    return int((mask.sum(axis=0) >= 0.3 * mask.shape[0]).sum()) >= 0.045 * w
+
+
+FAST_DARK = 18       # a loading screen: the window's top and bottom are darker than this (0 to 255)
+
+
+def loading_now(sct, rect):
+    """True while a stage loads: the screen is dark above and below the banner in the middle. Measured in XinRosa's
+    four videos (Dec 5): two bands, 8 to 22% and 72 to 86% down the window, the middle 60% of its width. Loading:
+    both at 0 to 15 (Curse City black, Fire Clan dark blue). A stage, also behind the dimmed card screen: 50 and
+    up. Two small grabs, no reading: quick enough for ten checks a second."""
+    w, h = rect["width"], rect["height"]
+    for y0, y1 in ((0.08, 0.22), (0.72, 0.86)):
+        box = {"left": rect["left"] + int(0.2 * w), "top": rect["top"] + int(y0 * h),
+               "width": max(8, int(0.6 * w)), "height": max(4, int((y1 - y0) * h))}
+        band = grab(sct, box)[::3, ::3]
+        if float(cv2.cvtColor(np.ascontiguousarray(band[..., :3]), cv2.COLOR_BGR2GRAY).mean()) >= FAST_DARK:
+            return False
+    return True
+
+
+def fast_pick(rect, card, nxt, most=4.0):
+    """Fast Cards Pick (Raids page): three quick clicks on the card's place, three on Next Stage's place, and
+    again, about fifteen clicks a second (XinRosa, Dec 5 10:16), for `most` seconds or until the next stage loads.
+    The screen is checked for the loading screen (loading_now) after every click: dark twice in a row = loading,
+    and it stops at once. card, nxt: screen points. Returns (seconds, clicks,
+    "loading" / "timeout"). The stop keys end it between two clicks."""
+    check_stop()
+    saved = wintypes.POINT()
+    user32.GetCursorPos(ctypes.byref(saved))
+    t0, clicks, dark, how = time.perf_counter(), 0, 0, "timeout"
+    try:
+        with mss.MSS() as sct:
+            while how == "timeout" and time.perf_counter() - t0 < most:
+                for x, y in (card, nxt):
+                    _mouse_to(x - 5, y + 3)
+                    time.sleep(0.008)
+                    _mouse_to(x, y)
+                    time.sleep(0.012)
+                    for i in range(3):
+                        check_stop()
+                        _mouse(1 if i % 2 == 0 else -1, 0, MOUSEEVENTF_MOVE)     # (a nudge: each click its own)
+                        time.sleep(0.008)
+                        _mouse(0, 0, MOUSEEVENTF_LEFTDOWN)
+                        time.sleep(0.03)
+                        _mouse(0, 0, MOUSEEVENTF_LEFTUP)
+                        clicks += 1
+                        time.sleep(0.008)
+                        try:                         # (after every click: about fifteen checks a second)
+                            dark = dark + 1 if loading_now(sct, rect) else 0
+                        except Exception:
+                            dark = 0
+                        if dark >= 2:
+                            how = "loading"
+                            break
+                    if how != "timeout":
+                        break
+    finally:
+        _mouse_to(saved.x, saved.y)
+    return time.perf_counter() - t0, clicks, how
+
+
+def next_there(img, fx, fy):
+    """True when the green Next Stage button is at its place (fx, fy = shares of the window): wide, flat green
+    (button_bits) in a band around that spot."""
+    h, w = img.shape[:2]
+    x0, x1 = max(0, int((fx - 0.1) * w)), min(w, int((fx + 0.1) * w))
+    y0, y1 = max(0, int((fy - 0.025) * h)), min(h, int((fy + 0.025) * h))
+    sub = img[y0:y1, x0:x1].astype(int)
+    if sub.size == 0:
+        return False
+    b, g, r = sub[..., 0], sub[..., 1], sub[..., 2]
+    bits = button_bits((g > 200) & (r < 120) & (b < 120) & (g - r > 100), w, h)
+    return sum(q[2] for q in bits) >= 0.05 * w
+
+
+NEXT_QUICK = {"fails": 0}      # (times in a row the quick Next Stage never saw its button: after 2 it is left out)
+
+
+def next_spam(x, y, rect, most=4.5, gap=0.2, there_fn=None, tally=True):
+    """Next Stage straight after a card pick (XinRosa's video: the card says CHOSEN, about 2.4 s later the button
+    appears, and a click on it works at once). The mouse waits on the button's place and the screen is checked ten
+    times a second (only the colour, no reading); the moment the green button is there it is clicked, again every
+    `gap` s while it stays. Nothing is clicked before the button is there: the cards are still up at first, and
+    with three cards the middle one lies under that spot. Stops when the button was there and is gone (the stage
+    loads) or after `most` seconds. Returns (seconds it took, clicks, "gone" / "timeout").
+    there_fn, tally: the same wait-and-click for another green button (the "Retry Raid?" question's Retry, with
+    confirm_there): its own rule for "the button is there", and not counted in NEXT_QUICK."""
+    check_stop()
+    there_fn = there_fn or next_there
+    saved = wintypes.POINT()
+    user32.GetCursorPos(ctypes.byref(saved))
+    t0, clicks, seen, how = time.perf_counter(), 0, False, "timeout"
+    fx, fy = (x - rect["left"]) / rect["width"], (y - rect["top"]) / rect["height"]
+    _mouse_to(x - 20, y + 12)
+    time.sleep(0.05)
+    _mouse_to(x, y)
+    try:
+        with mss.MSS() as sct:
+            while time.perf_counter() - t0 < most:
+                check_stop()
+                try:
+                    there = there_fn(grab(sct, rect), fx, fy)
+                except Exception:
+                    there = False
+                if there:
+                    seen = True
+                    _mouse(2, 0, MOUSEEVENTF_MOVE)
+                    _mouse(-2, 0, MOUSEEVENTF_MOVE)
+                    time.sleep(0.03)
+                    _mouse(0, 0, MOUSEEVENTF_LEFTDOWN)
+                    time.sleep(0.06)
+                    _mouse(0, 0, MOUSEEVENTF_LEFTUP)
+                    clicks += 1
+                    time.sleep(gap)
+                elif seen:
+                    how = "gone"
+                    break
+                else:
+                    time.sleep(0.08)
+    finally:
+        _mouse_to(saved.x, saved.y)
+    if tally:
+        NEXT_QUICK["fails"] = 0 if how == "gone" else NEXT_QUICK["fails"] + 1
+    return time.perf_counter() - t0, clicks, how
+
+
+def click_spam(x, y, times=3, gap=0.25):
+    """A few quick left clicks on a spot where a button is about to be (Next Stage right after a card): the mouse
+    goes there, and every click comes with a small wiggle so Roblox has seen the mouse over it. About 1 second."""
+    check_stop()
+    saved = wintypes.POINT()
+    user32.GetCursorPos(ctypes.byref(saved))
+    _mouse_to(x - 20, y + 12)
+    time.sleep(0.05)
+    _mouse_to(x, y)
+    time.sleep(0.12)
+    for i in range(max(1, int(times))):
+        _mouse(2, 0, MOUSEEVENTF_MOVE)
+        _mouse(-2, 0, MOUSEEVENTF_MOVE)
+        time.sleep(0.05)
+        _mouse(0, 0, MOUSEEVENTF_LEFTDOWN)
+        time.sleep(0.07)
+        _mouse(0, 0, MOUSEEVENTF_LEFTUP)
+        if i < times - 1:
+            time.sleep(gap)
+    time.sleep(0.15)
+    _mouse_to(saved.x, saved.y)
 MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP = 0x0008, 0x0010
 
 
@@ -2896,6 +3092,19 @@ def chat_close(sct, rect, who="Go to gem spot"):
 
 
 def town_travel(sct, rect, town, key, open_menu=True, who="Go to gem spot"):
+    """town_travel_once, up to three times: a trip that didn't happen (the game froze for a moment after the click
+    on Travel, so no loading screen came) is tried again from the Travel button. If the first try did get there
+    after all, the second finds the town's button saying "Return" and that counts as arrived."""
+    for attempt in (1, 2, 3):
+        if town_travel_once(sct, rect, town, key, open_menu or attempt > 1, who):
+            return True
+        if attempt < 3:
+            log(f"{who}: the trip to {town} didn't happen: trying again ({attempt + 1}/3)")
+            pause(2.0)
+    return False
+
+
+def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot"):
     """Travel > town > its button, then wait for the loading screen to come and go. In the town you're
     already in, the button says "Return" (back to that town's spawn, no loading screen)."""
     def open_travel():
@@ -3088,10 +3297,22 @@ def tier_lines(sct, rect):
     return rows
 
 
+def raid_choice(cfg=None):
+    """(raid, tier, name) picked for Auto raid on the Raids & Paths page: ("curse", auto_tier, "Curse City") or
+    ("fire", fire_tier, "Fire Clan"). The queue's raid steps and a rejoin use it too."""
+    cfg = cfg if cfg is not None else (SHARED.get("cfg") or {})
+    raid = cfg.get("auto_raid", "curse")
+    raid = raid if raid in logic.RAID_NAMES else "curse"
+    tier = int(cfg.get("fire_tier" if raid == "fire" else "auto_tier", 1) or 1)
+    return raid, tier, logic.RAID_NAMES[raid]
+
+
 def enter_raid(hwnd, rect, raid="curse", tier=1):
     """Blue Planet > Champion City (resets the camera), turn to the Raids sign, warp, walk to the gate (W+D), E,
-    Curse City, your tier, Select Raid, Start; then T (auto attack) once the raid starts. True when in."""
+    the raid (Curse City or Fire Clan), your tier, Select Raid, Start; then T (auto attack) once the raid starts.
+    True when in."""
     who = "Auto raid"
+    raid_name = logic.RAID_NAMES.get(raid, "Marines")
     with mss.MSS() as sct:
         def dropped():
             """Roblox's Disconnected box is up: stop here (auto rejoin takes over if it's on)."""
@@ -3200,7 +3421,7 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
             play_timed(RAID_GATE_STEP)
             pause(0.4)
         play_timed([[0.0, "e", 0.11]])
-        name = {"curse": "curse city", "marines": "marines"}[raid]
+        name = {"curse": "curse city", "marines": "marines", "fire": "fire clan"}[raid]
         card = None
         for attempt in range(4):
             for _ in range(6):
@@ -3210,17 +3431,32 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
                 pause(0.5)
             if card:
                 break
+            # the menu is open, but on ANOTHER raid's tier page (Wins left, Select Raid, no raid cards)? Its back
+            # arrow (top left of the raid's picture) leads to the raid cards. (A guess of v24, from XinRosa's
+            # screenshot of that page: placed from the "Wins left" and "Select Raid" texts.)
+            page = lines_in(sct, rect, (0.05, 0.1, 0.95, 0.95))
+            wl, sr = logic.has_phrase(page, "wins left", 0.8), logic.has_phrase(page, "select raid", 0.8)
+            if wl and sr:
+                span = (sr[1][1] + sr[1][3]) // 2 - (wl[1][1] + wl[1][3]) // 2
+                if span > 80:
+                    log(f"{who}: the raid menu shows another raid's tiers: back to the raid list")
+                    click_at(wl[1][0] + int(0.089 * span), (wl[1][1] + wl[1][3]) // 2 + int(0.165 * span))
+                    pause(1.2)
+                    continue
             log(f"{who}: the raid menu didn't open, pressing E again")
             play_timed([[0.0, "e", 0.11]])
         if not card:
             if dropped():
                 return False
-            log(f"!! {who}: the raid menu never opened (not at the gate?)")
+            other = goto_find(sct, rect, ["curse city", "fire clan", "wins left"], (0.05, 0.1, 0.95, 0.90))
+            log(f"!! {who}: " + (f"{raid_name} isn't in the raid menu right now (a raid that comes and goes?)"
+                                 if other else "the raid menu never opened (not at the gate?)"))
             return False
         click_at(*card)
         pause(1.2)
-        # the tier: the list opens at your last tier. Scroll it all the way up (mouse on it), then down step by
-        # step until your tier shows, then click it
+        # the tier: scroll the list all the way DOWN (mouse on it), then up step by step until your tier shows,
+        # then click it. (v24, XinRosa: it used to go all the way up and then down; most people raid a high tier,
+        # which is near the bottom.)
         lx, ly = rect["left"] + int(0.65 * rect["width"]), rect["top"] + int(0.50 * rect["height"])
         _mouse_to(lx, ly)
         pause(0.15)
@@ -3230,7 +3466,7 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
         rows = tier_lines(sct, rect)
         if tier not in rows:
             for _ in range(4):
-                scroll(10)               # (up: to Tier 1)
+                scroll(-10)              # (down: to the highest tier)
                 pause(0.15)
             pause(0.5)
         chosen = None
@@ -3248,7 +3484,7 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
                 log(f"{who}: tiers in view: {sorted(rows) or 'none read'}, scrolling to Tier {tier}")
             _mouse_to(lx, ly)
             pause(0.05)
-            scroll(-2)                   # (down: higher tiers)
+            scroll(2)                    # (up: lower tiers)
             pause(0.4)
         if chosen is None:
             log(f"!! {who}: couldn't find Tier {tier} in the list")
@@ -3271,7 +3507,7 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
             log(f"!! {who}: no Start button in the party panel")
             return False
         click_at(*start)
-        log(f"{who}: Curse City Tier {tier}: started, loading")
+        log(f"{who}: {raid_name} Tier {tier}: started, loading")
         # wait for the raid (countdown / Raid - Stage), then T for auto attack (once: it stays on after Retry)
         t0, looked = mono(), mono()
         while mono() - t0 < 90:
@@ -3314,9 +3550,9 @@ def auto_raid_test():
         rect = client_rect(hwnd)
         if rect is None:
             return
-        tier = int((SHARED.get("cfg") or {}).get("auto_tier", 1) or 1)
-        log(f"Auto raid: going into Curse City Tier {tier} (Blue Planet > Champion City > Raids). F4 stops it.")
-        ok = enter_raid(hwnd, rect, "curse", tier)
+        raid, tier, raid_name = raid_choice()
+        log(f"Auto raid: going into {raid_name} Tier {tier} (Blue Planet > Champion City > Raids). F4 stops it.")
+        ok = enter_raid(hwnd, rect, raid, tier)
         if ok and not ENABLED:
             log("Auto raid: turning the raid macro on (like F7)")
             F7_PRESSED.set()
@@ -3419,6 +3655,9 @@ def chest_prompt(sct, rect):
     return any(logic.normalize(t) == "open" for t, _ in lines) or bool(logic.has_phrase(lines, "chest open", 0.8))
 
 
+AUTO_BLUE = 0.085     # how blue the Auto button must be to count as on (see auto_attack_on)
+
+
 def auto_attack_on(sct, rect):
     """The round Auto button (bottom right, next to your units, "Auto" under it): True = on (blue), False = off
     (grey), None = not found. Returns (state, how blue) for the log."""
@@ -3433,7 +3672,9 @@ def auto_attack_on(sct, rect):
            "width": size, "height": int(size * 0.75)}
     hsv = cv2.cvtColor(grab(sct, box), cv2.COLOR_BGR2HSV)
     blue = float((cv2.inRange(hsv, (85, 110, 110), (115, 255, 255)) > 0).mean())
-    return blue > 0.14, blue      # (your pictures: off 0.04, on 0.29)
+    # (off reads 0.02 to 0.04; on reads 0.14 to 0.29 depending on the PC. The line used to be at 0.14: on muradlego's
+    #  PC "on" is exactly 0.14, so it was taken for off, T was pressed again and that switched it off for the raid)
+    return blue > AUTO_BLUE, blue
 
 
 def set_auto_attack(sct, rect, want, who):
@@ -3766,8 +4007,8 @@ def queue_rejoin(reason, planned):
 
 def queue_raid(hwnd, rect, step):
     brain = SHARED.get("brain")
-    tier = int((SHARED.get("cfg") or {}).get("auto_tier", 1) or 1)
-    if not enter_raid(hwnd, rect, "curse", tier):
+    raid, tier, _name = raid_choice()
+    if not enter_raid(hwnd, rect, raid, tier):
         return False
     until = step.get("until", "geto")
     n = float(step.get("n", 1) or 1)
@@ -4752,17 +4993,36 @@ def read_hud(img):
     return hud, lines
 
 
+def button_bits(mask, w, h):
+    """The pieces of a green button in a colour mask: blobs that are wide and flat (the button's green is cut into
+    two or three pieces by its white text). A tick of the stage track is small and round, a card's green cross is
+    tall: neither counts. Returns [(x, y, width, height)] in the mask's own pixels."""
+    n, _lab, st, _cen = cv2.connectedComponentsWithStats(mask.astype(np.uint8))
+    return [(int(x), int(y), int(bw), int(bh)) for x, y, bw, bh, _a in (st[k] for k in range(1, n))
+            if bw >= 0.022 * w and 0.006 * h <= bh <= 0.032 * h]
+
+
 def find_green(img):
-    """The green "Next Stage" button, by its colour: centre (x, y) or None."""
+    """The green "Next Stage" button, by its colour: centre (x, y) or None. Only wide, flat green counts
+    (button_bits): v24 found the old way (the middle of ALL green in the area) took in the green ticks of the stage
+    track and a card's green cross, and its clicks landed above the button."""
     h, w = img.shape[:2]
     x0, y0, x1, y1 = int(0.36 * w), int(0.24 * h), int(0.64 * w), int(0.37 * h)
     sub = img[y0:y1, x0:x1].astype(int)
     b, g, r = sub[..., 0], sub[..., 1], sub[..., 2]
     mask = (g > 200) & (r < 120) & (b < 120) & (g - r > 100)
-    if mask.sum() < 300:
+    if mask.sum() < 300 * (w * h) / (1920 * 1080):
         return None
-    ys, xs = np.nonzero(mask)
-    return int(x0 + (xs.min() + xs.max()) / 2), int(y0 + (ys.min() + ys.max()) / 2)
+    bits = button_bits(mask, w, h)
+    if not bits:
+        return None
+    cy = max(bits, key=lambda q: q[2] * q[3])
+    row = [q for q in bits if abs((q[1] + q[3] / 2) - (cy[1] + cy[3] / 2)) <= 0.015 * h]   # (same row as the biggest)
+    left, right = min(q[0] for q in row), max(q[0] + q[2] for q in row)
+    top, bottom = min(q[1] for q in row), max(q[1] + q[3] for q in row)
+    if right - left < 0.05 * w:
+        return None
+    return int(x0 + (left + right) / 2), int(y0 + (top + bottom) / 2)
 
 
 def find_yellow(img):
@@ -5126,8 +5386,8 @@ REC_KEYS = ("w", "a", "s", "d", "q", "e", "t", "space", "shift")
 REC = {"armed": None, "on": False, "t0": 0.0, "count": 0, "last": ""}    # armed: (path, stage or "boss", part index)
 PTEST = {"on": False}
 PATH_CODE = "XRPATH2:"
-BUILTIN_PATHS = {"new": ("Default (New)", "curse_new"), "fixed": ("Default (Stage 3 fixed)", "curse_fixed"),
-                 "1": ("Default (Stable)", "curse_path1")}
+BUILTIN_PATHS = {"new": ("Default (Fast)", "curse_new"), "fixed": ("Default (Stage 3 fixed)", "curse_fixed"),
+                 "1": ("Default (Stable) Improved", "curse_path1")}     # (v24: were Default (New) and Default (Stable))
 
 
 EXE_ICON_VERSION = "2"        # (ChampionsBot.exe with the XinRosa X icon, v22)
@@ -5282,15 +5542,24 @@ def clean_path(p):
             "stuck": {"after": round(after, 1), "then": then, "then2": then2}}
 
 
-def builtin_path(key):
-    """A built-in Curse City path in the same shape (a copy: changing it changes nothing)."""
-    sec = ((SHARED.get("cfg") or {}).get("speedrun") or logic.DEFAULT_CONFIG["speedrun"])[BUILTIN_PATHS[key][1]]
-    return clean_path({"stages": json.loads(json.dumps(sec.get("timeline") or {})),
-                       "boss": json.loads(json.dumps(sec.get("boss_timeline") or []))})
+FIRE_PATH = "new"      # Fire Clan has one path, and it belongs to Default (Fast): the only one shown for that raid
 
 
-def path_get(key):
-    """The path for a "path" setting: "new", "1" or "my:<name>" (None if there is no such path)."""
+def builtin_path(key, raid="curse"):
+    """A built-in path in the same shape (a copy: changing it changes nothing). Curse City's, or with raid "fire"
+    Default (Fast)'s Fire Clan side."""
+    sp = (SHARED.get("cfg") or {}).get("speedrun") or logic.DEFAULT_CONFIG["speedrun"]
+    sec = sp.get("fire") or logic.DEFAULT_CONFIG["speedrun"]["fire"] if raid == "fire" else sp[BUILTIN_PATHS[key][1]]
+    return dict(clean_path({"stages": json.loads(json.dumps(sec.get("timeline") or {})),
+                            "boss": json.loads(json.dumps(sec.get("boss_timeline") or []))}),
+                raid="fire" if raid == "fire" else "curse")
+
+
+def path_get(key, raid="curse"):
+    """The path for a "path" setting: "new", "1" or "my:<name>" (None if there is no such path). With raid "fire":
+    Fire Clan's path, which only Default (Fast) has (None for any other key)."""
+    if raid == "fire":
+        return builtin_path(FIRE_PATH, "fire") if key == FIRE_PATH else None
     if key in BUILTIN_PATHS:
         return builtin_path(key)
     p = my_paths().get(key[3:]) if isinstance(key, str) and key.startswith("my:") else None
@@ -6999,7 +7268,29 @@ class Runner:
             kind = action[0]
             if kind == "click":
                 x, y = action[1]
-                click_at(rect["left"] + x, rect["top"] + y)
+                if action[2] == "Next Stage now":       # (straight after a card: clicked the moment it shows)
+                    if NEXT_QUICK["fails"] >= 2:
+                        continue            # (its button wasn't seen twice in a row on this PC: the usual way only)
+                    took, n, how = next_spam(rect["left"] + x, rect["top"] + y, rect)
+                    log(f"Next Stage: " + (f"clicked {n}x, {took:.1f}s after the card: next stage loading"
+                                           if how == "gone" else
+                                           f"its button didn't show within {took:.1f}s (the usual way takes over)"
+                                           + ("; not trying this again until the macro is restarted"
+                                              if NEXT_QUICK["fails"] >= 2 else "")))
+                elif action[2] == "Confirm Retry now":    # (straight after the yellow Retry: the question's green one)
+                    took, n, how = next_spam(rect["left"] + x, rect["top"] + y, rect, most=2.5,
+                                             there_fn=confirm_there, tally=False)
+                    if how == "gone":
+                        log(f"Retry Raid? question: its green Retry clicked {n}x, {took:.1f}s after Retry")
+                elif action[2] in QUICK_CLICKS:
+                    click_quick(rect["left"] + x, rect["top"] + y)
+                else:
+                    click_at(rect["left"] + x, rect["top"] + y, times=CARD_CLICKS if action[2] == "card" else 1)
+            elif kind == "fastpick":
+                job = action[1]
+                took, n, how = fast_pick(rect, (rect["left"] + job["card"][0], rect["top"] + job["card"][1]),
+                                         (rect["left"] + job["next"][0], rect["top"] + job["next"][1]))
+                job.update(took=took, clicks=n, how=how)     # (the brain reads how it ended at its next look)
             elif kind == "walk":
                 for key, seconds in action[1]:
                     hold_key(key, seconds)
@@ -7045,6 +7336,105 @@ def save_shot(img, obs, lines, hud_lines):
 LAST_FULL_READ = [0.0]
 
 
+def wins_boxes(img, rect):
+    """The row of small boxes right of "Wins left N/15" on the results window (one per win; orange = still there):
+    how many are orange, 0 to 15. None when there is nothing to look at."""
+    x0, y0, x1, y1 = (int(v) for v in rect)
+    H, W = img.shape[:2]
+    h = max(8, y1 - y0)
+    # (from the START of the words: the reading often takes the boxes into the same line as the words, and then
+    #  nothing is left to the right of it: that is how the first try counted 0 on the real screen)
+    bx0, bx1, by0, by1 = min(W, max(0, x0)), min(W, x1 + 15 * h), max(0, y0 - h // 4), min(H, y1 + h // 4)
+    if bx1 - bx0 < 2 * h or by1 <= by0:
+        return None
+    hsv = cv2.cvtColor(img[by0:by1, bx0:bx1], cv2.COLOR_BGR2HSV)
+    mask = cv2.inRange(hsv, (7, 90, 120), (27, 255, 255)) > 0
+    cols = mask.sum(axis=0) >= max(3, 0.18 * h)
+    runs, start = [], None
+    for x, on in enumerate(list(cols) + [False]):
+        if on and start is None:
+            start = x
+        elif not on and start is not None:
+            runs.append((start, x - start))
+            start = None
+    runs = [r for r in runs if r[1] >= max(3, 0.15 * h)]
+    if not runs:
+        return 0
+    # the boxes come in a row with small gaps; anything after a wide gap (2 text heights) is not part of it
+    kept = [runs[0]]
+    for r in runs[1:]:
+        if r[0] - (kept[-1][0] + kept[-1][1]) > 2 * h:
+            break
+        kept.append(r)
+    unit = float(np.median([r[1] for r in kept]))          # one box's width (most runs are one box)
+    unit = min(unit, 0.9 * h)
+    n = sum(max(1, int(round(r[1] / (unit * 1.25)))) if r[1] > 1.6 * unit else 1 for r in kept)
+    return min(15, n)
+
+
+def wins_look(img, lines):
+    """A closer look at "Wins left N/15" (top right of the results window), for Brain.count_wins: the row read
+    again from a 3x enlargement (its thin 1 gets lost at normal size: 14 was read as 4), and the lit boxes next
+    to it counted by their colour. None when the words aren't on the screen."""
+    _text, rect = logic.wins_row(lines)
+    if rect is None:
+        return None
+    x0, y0, x1, y1 = (int(v) for v in rect)
+    H, W = img.shape[:2]
+    h = max(8, y1 - y0)
+    close = []
+    try:
+        crop = img[max(0, y0 - h // 2):min(H, y1 + h // 2), max(0, x0 - h // 2):min(W, x1 + 4 * h)]
+        close = read_lines(cv2.resize(crop, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC))
+    except Exception:
+        close = []
+    try:
+        boxes = wins_boxes(img, rect)
+    except Exception:
+        boxes = None
+    return {"lines": close, "boxes": boxes}
+
+
+def full_speed():
+    """Ask Windows to run the macro at full speed. Since v22 the window is Edge's, so the macro itself is a program
+    without a window: Windows counts that as background work and, on PCs with performance and efficiency cores,
+    puts it on the slow cores and lets its timers run coarse (reading the screen took three times as long, and
+    everything waited on it). This opts out of both ("power throttling"). Returns what was switched off: 5 = both,
+    1 = the slow running only (older Windows), 0 = Windows said no, None = not possible here."""
+    try:
+        class Throttling(ctypes.Structure):
+            _fields_ = [("Version", ctypes.c_uint32), ("ControlMask", ctypes.c_uint32), ("StateMask", ctypes.c_uint32)]
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel32.SetProcessInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        kernel32.SetProcessInformation.restype = wintypes.BOOL
+        me = kernel32.GetCurrentProcess()
+        for mask in (0x1 | 0x4, 0x1):       # (EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION, then EXECUTION_SPEED alone)
+            state = Throttling(1, mask, 0)  # (in the mask and switched OFF in the state: never throttle)
+            if kernel32.SetProcessInformation(me, 4, ctypes.byref(state), ctypes.sizeof(state)):   # 4 = ProcessPowerThrottling
+                return mask
+        return 0
+    except Exception:
+        return None
+
+
+# how long the looks at the screen take (for the log, once per raid: is the PC or the macro the slow part?)
+SPEED = {"n": 0, "look": 0.0, "read": 0.0, "max": 0.0, "front": 0, "t0": None, "texts": 0, "cpu": 0.0}
+
+
+def speed_note():
+    """"Speed: ..." for the log, and the count starts again. None before the first look."""
+    n = SPEED["n"]
+    if not n:
+        return None
+    every = (time.perf_counter() - SPEED["t0"]) / n if SPEED["t0"] else 0.0
+    text = (f"Speed: {n} looks at the screen this raid, {SPEED['look'] / n:.2f}s each (reading the text "
+            f"{SPEED['read'] / n:.2f}s, slowest look {SPEED['max']:.2f}s), one look every {every:.2f}s; "
+            f"{SPEED['texts'] / n:.0f} pieces of text a look, {SPEED['cpu'] / n:.2f}s of processor time a look"
+            + (f"; Roblox had to be brought to the front {SPEED['front']}x" if SPEED["front"] else ""))
+    SPEED.update(n=0, look=0.0, read=0.0, max=0.0, front=0, t0=None, texts=0, cpu=0.0)
+    return text
+
+
 def look(sct, runner, brain, cfg, shot=False):
     """One look at the window: reading only, no clicks. Returns the Observation (or None)."""
     hwnd = runner.window()
@@ -7053,11 +7443,16 @@ def look(sct, runner, brain, cfg, shot=False):
     rect = client_rect(hwnd)
     if rect is None:
         return None, None, None, None
-    if not is_uncovered(hwnd, rect) and not focus(hwnd):
-        return None, None, None, None
+    t_look = time.perf_counter()
+    if not is_uncovered(hwnd, rect):
+        SPEED["front"] += 1
+        if not focus(hwnd):
+            return None, None, None, None
     time.sleep(0.02)
     img = grab(sct, rect)
-    if getattr(brain, "fast_gate", None) and mono() - LAST_FULL_READ[0] < 1.5:
+    t_read, cpu0 = time.perf_counter(), time.process_time()
+    full = not (getattr(brain, "fast_gate", None) and mono() - LAST_FULL_READ[0] < 1.5)
+    if not full:
         lines = []   # (Speedrun, waiting for the area counter: only the top bar, read quickly; the whole screen
                      #  is still read every 1.5s so a results / defeat screen is never missed)
     else:
@@ -7067,7 +7462,17 @@ def look(sct, runner, brain, cfg, shot=False):
     h, w = img.shape[:2]
     obs = logic.Observation(lines, hud, (w, h), mono(),
                             green=lambda: find_green(img), yellow=lambda: find_yellow(img),
-                            red=lambda: red_share(img))
+                            red=lambda: red_share(img), wins=lambda: wins_look(img, lines))
+    if full:                 # (the quick top-bar-only looks aren't counted: they'd make the average look better)
+        t_end = time.perf_counter()
+        if SPEED["t0"] is None:
+            SPEED["t0"] = t_look
+        SPEED["n"] += 1
+        SPEED["look"] += t_end - t_look
+        SPEED["read"] += t_end - t_read
+        SPEED["max"] = max(SPEED["max"], t_end - t_look)
+        SPEED["texts"] += len(lines) + len(hud_lines or [])
+        SPEED["cpu"] += time.process_time() - cpu0
     return obs, rect, img, (lines, hud_lines)
 
 
@@ -7130,6 +7535,10 @@ def main():
         return
 
     say(*help_lines())
+    fast = full_speed()
+    log(f"Speed: this PC has {os.cpu_count()} processor threads; "
+        + ("Windows was asked to run the macro at full speed (not as background work)." if fast else
+           "Windows wouldn't take the request for full speed: it may run the macro as background work."))
     log("Loading OCR (the first start takes a moment)...")
     ocr_engine()
     log("Macro is OFF. Start a raid, then press F7 (or type on).")
@@ -7150,6 +7559,7 @@ def main():
         STOP.clear()
         if on:
             webhook_on()
+            brain.raid_seen = None
             brain.reset_run()
             brain.run_started = None
             brain.last_results_at = None  # (time spent OFF isn't part of raids per hour)
@@ -7383,10 +7793,10 @@ def main():
         street = STREET["prev"] is not None or cfg.get("farm_mode") == "camps3" or (was_raid and then == "farm")
         if was_raid and then != "farm":
             # back into a raid by itself (like F4): Curse City on your tier, T, then the raid bot carries on
-            tier = int(cfg.get("auto_tier", 1) or 1)
-            rejoin_webhook(cfg, "Rejoined", f"Back in. Going into Curse City Tier {tier}.", 0x7EE081, new)
-            log(f"Rejoined: going into Curse City Tier {tier} (like F4)")
-            ok = enter_raid(new, rect, "curse", tier) if rect else False
+            raid, tier, raid_name = raid_choice(cfg)
+            rejoin_webhook(cfg, "Rejoined", f"Back in. Going into {raid_name} Tier {tier}.", 0x7EE081, new)
+            log(f"Rejoined: going into {raid_name} Tier {tier} (like F4)")
+            ok = enter_raid(new, rect, raid, tier) if rect else False
             brain.reset_run()
             brain.run_started = None
             brain.known_at = None
@@ -8255,6 +8665,9 @@ def main():
                 if DEBUG[0]:
                     log("   " + describe(obs) + f"; {len(obs.lines)} lines; action: {actions[0][2] if actions else 'none'}")
                 if brain.runs > before:   # (the Reset button can set it back to 0)
+                    speed = speed_note()
+                    if speed:
+                        log(speed)
                     stats["raids"] = stats.get("raids", 0) + 1
                     result = brain.last_result
                     if result == "win":

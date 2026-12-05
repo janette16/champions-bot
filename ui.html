@@ -613,6 +613,15 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
 @media (max-width:820px){#tip{margin:0 16px 10px}}
 /* a long status never pushes Pause / Stop out of the window: it is cut with "…" instead */
 #status{min-width:0}#statustext{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* Rejoin through: the Account Manager's two boxes only show while Roblox Account Manager is picked */
+.card:has(input[name="rejoin_via"]:checked:not([value="ram"])) .ram-only{display:none}
+/* Auto raid: only the picked raid's tier row shows; with Fire Clan, "Both chests" is greyed out (it never applies there) */
+.page:has(input[name="auto_raid"][value="fire"]:checked) .raid-curse,.page:not(:has(input[name="auto_raid"][value="fire"]:checked)) .raid-fire{display:none}
+.page:has(input[name="auto_raid"][value="fire"]:checked) label.opt:has(input[name="chests"][value="both"]){opacity:.38;pointer-events:none;border-color:var(--line);background:rgba(255,255,255,.022);box-shadow:none;color:var(--soft)}
+.page:has(input[name="auto_raid"][value="fire"]:checked) label.opt:has(input[name="chests"][value="both"])>input{border-color:var(--dim);background:rgba(0,0,0,.4);box-shadow:inset 0 1px 3px rgba(0,0,0,.5)}
+/* (Fire Clan: Small chest shows as the one in use whatever is saved for Curse City; a click here changes nothing) */
+.page:has(input[name="auto_raid"][value="fire"]:checked) label.opt:has(input[name="chests"][value="small"]){pointer-events:none;color:var(--text);border-color:rgba(var(--acc-rgb),.6);background:linear-gradient(100deg,rgba(var(--acc-rgb),.2),rgba(var(--acc2-rgb),.07));box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 0 14px rgba(var(--acc-rgb),.1)}
+.page:has(input[name="auto_raid"][value="fire"]:checked) label.opt:has(input[name="chests"][value="small"])>input{border-color:var(--acc);background:var(--acc);box-shadow:inset 0 0 0 4px var(--deep),0 0 10px rgba(var(--acc-rgb),.5)}
 </style>
 </head>
 <body>
@@ -736,16 +745,21 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
     <div class="grid2">
       <div class="card">
         <h2>Auto raid <small data-key="autoraid">F4</small></h2>
-        <div class="row" data-search="auto raid tier curse city f4"><label for="auto_tier">Curse City tier</label><input class="in num" id="auto_tier" data-g="tier" data-k="auto_tier" inputmode="numeric"></div>
+        <label class="opt" data-search="auto raid curse city"><input type="radio" name="auto_raid" value="curse" data-g="tier" data-k="auto_raid"><span>Curse City</span></label>
+        <label class="opt" data-search="auto raid fire clan"><input type="radio" name="auto_raid" value="fire" data-g="tier" data-k="auto_raid"><span>Fire Clan<small>Plays Default (Fast), the one path it has. No chest is opened after the boss (Small chest only).</small></span></label>
+        <div class="row raid-curse" data-search="auto raid tier curse city f4"><label for="auto_tier">Curse City tier</label><input class="in num" id="auto_tier" data-g="tier" data-k="auto_tier" inputmode="numeric"></div>
+        <div class="row raid-fire" data-search="auto raid tier fire clan f4"><label for="fire_tier">Fire Clan tier</label><input class="in num" id="fire_tier" data-g="tier" data-k="fire_tier" inputmode="numeric"></div>
+        <div class="row" data-search="fast cards pick random card fast runs next stage spam click"><label for="fast_cards">Fast Cards Pick - Random card, for fast runs<br><small class="unit">Once a stage's path is played, it clicks very fast on the right card's place and on Next Stage's place, until the next stage loads. Your card list and the heal wait aren't used with it.</small></label><span class="sw"><input type="checkbox" id="fast_cards" data-g="tier" data-k="fast_cards"><span></span></span></div>
         <div class="note" data-note="tier"></div>
-        <p class="help">From anywhere: Blue Planet, Champion City, the Raids sign, the gate, Curse City on your tier, Start, auto attack on. Then the raid macro plays. The queue's raid steps use this tier too.</p>
+        <p class="help">From anywhere: Blue Planet, Champion City, the Raids sign, the gate, the raid picked here on your tier, Start, auto attack on. Then the raid macro plays. The queue's raid steps go into this raid too, and it is also the raid <span data-key="raid">F7</span> plays when you start a raid yourself.</p>
       </div>
       <div class="card">
-        <h2>Curse City path <small>the one the macro plays</small></h2>
-        <div class="row" data-search="path curse city default new old my own paths"><label for="pathsel">Path</label><select class="in" id="pathsel" style="flex:1 1 180px;min-width:0"></select></div>
-        <div class="pbar"><button class="btn small" id="p-new" title="Makes your own copy of the path shown, to record or edit">New (copy)</button><button class="btn small" id="p-rename">Rename</button><button class="btn small" id="p-delete">Delete</button><button class="btn small" id="p-import">Import</button><button class="btn small" id="p-share">Share path</button></div>
+        <h2><span class="raid-curse">Curse City path</span><span class="raid-fire">Fire Clan path</span> <small>the one the macro plays</small></h2>
+        <div class="row" data-search="path curse city fire clan default fast stable improved stage 3 fixed my own paths"><label for="pathsel">Path</label><select class="in" id="pathsel" style="flex:1 1 180px;min-width:0"></select></div>
+        <div class="pbar raid-curse"><button class="btn small" id="p-new" title="Makes your own copy of the path shown, to record or edit">New (copy)</button><button class="btn small" id="p-rename">Rename</button><button class="btn small" id="p-delete">Delete</button><button class="btn small" id="p-import">Import</button><button class="btn small" id="p-share">Share path</button></div>
         <div class="note" data-note="path"></div>
-        <p class="help">It applies from the next raid. Marines is the same for every path. The two Default paths can't be changed: make a copy and it is yours to record, edit and share.</p>
+        <p class="help raid-curse">It applies from the next raid. Marines is the same for every path. The Default paths can't be changed: make a copy and it is yours to record, edit and share.</p>
+        <p class="help raid-fire">Fire Clan has one path, Default (Fast): its own walk and boss for this raid (shown below, read only). The path you picked for Curse City is kept for Curse City.</p>
       </div>
       <div class="card">
         <h2>Heal wait <small>before the boss</small></h2>
@@ -757,6 +771,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
         <h2>Chests <small>after the boss</small></h2>
         <label class="opt" data-search="chests both big small keys"><input type="radio" name="chests" value="both" data-g="chests" data-k="chests"><span>Both chests</span></label>
         <label class="opt" data-search="chests small only"><input type="radio" name="chests" value="small" data-g="chests" data-k="chests"><span>Small chest only</span></label>
+        <p class="help raid-fire">Fire Clan is picked: it is always Small chest only there. "Both chests" is for Curse City.</p>
         <div class="note" data-note="chests"></div>
       </div>
     </div>
@@ -891,8 +906,8 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
         <label class="opt" data-search="rejoin browser"><input type="radio" name="rejoin_via" value="browser" data-g="rejoin" data-k="rejoin_via"><span>Your browser<small>Be signed in on roblox.com. The first time, tick "Always allow" when it asks to open Roblox.</small></span></label>
         <label class="opt" data-search="rejoin roblox app"><input type="radio" name="rejoin_via" value="app" data-g="rejoin" data-k="rejoin_via"><span>The Roblox app<small>Only if the app itself is signed in.</small></span></label>
         <label class="opt" data-search="rejoin roblox account manager ram web server"><input type="radio" name="rejoin_via" value="ram" data-g="rejoin" data-k="rejoin_via"><span>Roblox Account Manager<small>Its Web Server and "Allow LaunchAccount Method" must be on. Needs the long link.</small></span></label>
-        <div class="row" data-search="account manager account name"><label for="rejoin_ram_account">Account Manager account</label><input class="in" id="rejoin_ram_account" data-g="rejoin" data-k="rejoin_ram_account" autocomplete="off" spellcheck="false"></div>
-        <div class="row" data-search="account manager webserver password"><label for="rejoin_ram_password">Webserver password</label><input class="in secret" id="rejoin_ram_password" data-g="rejoin" data-k="rejoin_ram_password" data-secret="rejoin_ram_password_set" autocomplete="off" spellcheck="false"><button class="link" data-remove="rejoin_ram_password">Remove</button></div>
+        <div class="row ram-only" data-search="account manager account name"><label for="rejoin_ram_account">Account Manager account</label><input class="in" id="rejoin_ram_account" data-g="rejoin" data-k="rejoin_ram_account" autocomplete="off" spellcheck="false"></div>
+        <div class="row ram-only" data-search="account manager webserver password"><label for="rejoin_ram_password">Webserver password</label><input class="in secret" id="rejoin_ram_password" data-g="rejoin" data-k="rejoin_ram_password" data-secret="rejoin_ram_password_set" autocomplete="off" spellcheck="false"><button class="link" data-remove="rejoin_ram_password">Remove</button></div>
       </div>
     </div>
     <div class="card">
@@ -1356,15 +1371,15 @@ const pMine = () => !!(P && P.mine);
 const pKeys = () => !P ? [] : pStage === "boss" ? P.path.boss : ((P.path.stages[pStage] || [])[pPart] || { keys: [] }).keys;
 const pPartObj = () => pStage === "boss" ? null : (P.path.stages[pStage] || [])[pPart];
 const pEnd = keys => keys.reduce((m, k) => Math.max(m, k[0] + k[2]), 0);
-async function loadPath(key) {
-  const r = await post({ a: "path_get", key });
+async function loadPath(key, raid) {          // raid "fire": Default (Fast)'s Fire Clan side (read only)
+  const r = await post({ a: "path_get", key, raid: raid === "fire" ? "fire" : "curse" });
   if (!r.ok) return note("path", r.error, "bad");
   P = r; pUndo = []; pSel = -1; pHead = 0;
   if (pStage !== "boss" && pPart >= (P.path.stages[pStage] || []).length) pPart = 0;
   drawPath();
 }
 function pChange(fn, quiet) {            // every edit goes through here: undo step, redraw, save by itself
-  if (!pMine()) return note("ped", "The Default paths can't be changed: press New (copy) first", "bad");
+  if (!pMine()) return note("ped", P && P.raid === "fire" ? "Fire Clan's path can't be changed" : "The Default paths can't be changed: press New (copy) first", "bad");
   pUndo.push(JSON.stringify(P.path)); if (pUndo.length > 60) pUndo.shift();
   fn(); drawPath(quiet);
   clearTimeout(pSaveT); pSaveT = setTimeout(pSave, 500);
@@ -1537,12 +1552,15 @@ $("#ped-rec").onclick = async () => {
 let recAt = 0, recBefore = "", wasTest = false;
 $("#ped-reccancel").onclick = () => post({ a: "rec_cancel" });
 function paintPaths(s) {
-  const sig = JSON.stringify(s.paths) + s.cfg.path, sel = $("#pathsel");
+  // Fire Clan picked (Auto raid card): only Default (Fast) is listed, showing its Fire Clan side. The Curse City
+  // pick (s.cfg.path) isn't touched: it is back the moment Curse City is picked again.
+  const raid = s.cfg.auto_raid === "fire" ? "fire" : "curse", want = raid === "fire" ? "new" : s.cfg.path;
+  const sig = JSON.stringify(s.paths) + s.cfg.path + "|" + raid, sel = $("#pathsel");
   if (sig !== pathsSig) {
     pathsSig = sig; sel.textContent = "";
-    for (const p of s.paths) { const o = el("option", "", p.name); o.value = p.key; sel.append(o); }
-    sel.value = s.cfg.path;
-    if (!P || P.key !== s.cfg.path) loadPath(s.cfg.path);
+    for (const p of s.paths) { if (raid === "fire" && p.key !== "new") continue; const o = el("option", "", p.name); o.value = p.key; sel.append(o); }
+    sel.value = want;
+    if (!P || P.key !== want || (P.raid || "curse") !== raid) loadPath(want, raid);
   }
   const b = $("#ped-banner"), r = s.rec, rk = s.keys.record;
   if (r.armed) {
@@ -1556,7 +1574,7 @@ function paintPaths(s) {
       const saved = (r.last || "").startsWith("saved"), before = recBefore; recBefore = "";
       note("ped", r.last ? "Recording " + r.last + (saved ? ". Undo brings the old part back." : "") : "", saved ? "ok" : "");
       setText("ped-rec", "Record"); $("#ped-reccancel").hidden = true;
-      if (P) loadPath(P.key).then(() => { if (saved && before && pMine()) { pUndo.push(before); $("#ped-undo").disabled = false; } });
+      if (P) loadPath(P.key, P.raid).then(() => { if (saved && before && pMine()) { pUndo.push(before); $("#ped-undo").disabled = false; } });
     }
     b.hidden = !s.ptest; if (s.ptest) { b.className = "banner"; setText(b, "Testing in Roblox… click Stop test here, or press a stop key (F7) in Roblox."); }
   }

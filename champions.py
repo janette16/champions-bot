@@ -3270,6 +3270,16 @@ def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot")
         if ret or go:
             break
         log(f"{who}: {town}'s Travel button didn't show up, clicking {town} again")
+    if ret and key not in ("champion", "blue"):
+        # v26 (XinRosa: F5 pressed in Curse City played the Geto walk from the wrong start; and his 8-hour log:
+        # "already in Ant Invasion: Return", then "can't see the Boss marker", 47 times out of 47): the menu's Return
+        # puts you at the spawn but leaves the camera as it was, and every walk / marker click after a trip needs
+        # the fresh landing's camera. So: to Champion City first, then here again, which is a real trip.
+        log(f"{who}: already in {town}: through Champion City, so it lands fresh (Return keeps the old camera)")
+        close_travel_menu(sct, rect)
+        if not town_travel_once(sct, rect, "Champion City", "champion", who=who):
+            return False
+        return town_travel_once(sct, rect, town, key, who=who)
     if ret:
         click_quick(*ret)
         log(f"{who}: already in {town}: Return (back to its spawn)")
@@ -3813,7 +3823,7 @@ GETO_WALK = [[0.0, "w", 3.975], [0.281, "q", 0.129], [0.797, "q", 0.146], [1.26,
 
 
 GETO_INFO = {"due": None, "kills": 0}   # when Geto is back (mono()), from his "Respawns in m:ss"
-GETO_RESPAWN = 240                      # seconds from his death until he is back (4:00 since the game's Dec 2026 update; 5:00 before)
+GETO_RESPAWN = 300                      # seconds from his death until he is back (5:00: XinRosa's server, Dec 5 2026; his own timer always wins)
 
 
 def geto_soon():
@@ -3993,11 +4003,21 @@ def geto_run(hwnd, rect, who="Geto", in_champion=False):
         t0, told = mono(), 0.0
         wait_max = float((SHARED.get("cfg") or {}).get("geto_wait", 60) or 0)
         just_died = None          # (he died a moment ago, e.g. killed on the way in: still claim his chest)
+        woke = False
         while True:
             session_gems_look(sct, rect)
             bar = geto_bar(sct, rect)
             if bar and bar[0] > 0:
                 break
+            if not woke and mono() - t0 > 6 and respawn_left(sct, rect) is None and not rewards_continue(sct, rect):
+                # v26 (XinRosa's 8-hour log: 26 of 81 trips ended "no health bar after 5.5 min", every one of them a
+                # trip that got there AFTER he was back): he stands there alive but idle, your champions don't touch
+                # him with auto attack off, so his health bar never shows and neither does his timer. Auto attack on
+                # now: they start the fight. (If he isn't there at all it does no harm.)
+                woke = True
+                log(f"{who}: no health bar and no timer after 6s: auto attack on, in case he is standing there")
+                focus(hwnd)
+                set_auto_attack(sct, rect, True, who)
             if rewards_continue(sct, rect):
                 just_died = 0
                 break
@@ -4299,6 +4319,14 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
             set_auto_attack(sct, rect, False, "Queue: gem farm")    # (off: that farm clicks the camps itself)
 
     def trip(landed):
+        # v26: this step follows a gem step that ended a moment ago (Geto in between was skipped): it still stands
+        # at the boss, so no trip (it used to travel "to" Ant Invasion from Ant Invasion: about 50 s, every time)
+        if spot == "ant_boss" and mono() - GEM_STOOD["t"] < 20:
+            log("Queue: gem farm: still standing at the boss in Ant Invasion: no trip, farming on")
+            with mss.MSS() as sct:
+                set_auto_attack(sct, rect, True, "Queue: gem farm")
+            ROOF["until"] = None
+            return True
         # (in the queue always straight to Ant Invasion: after a raid's Return you are in Champion City anyway,
         # and from Curse City (Geto) it is one Travel as well)
         return gem_trip(hwnd, rect, in_champion=True, who="Queue: gem farm", spot=spot,
@@ -4339,6 +4367,7 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
                 return False
             bot_mode(want_farm=True)
             farm = SHARED.get("farm") or {}
+            t_farm += mono() - geto_at             # (v26: the trip to Geto doesn't count as farming minutes)
             continue
         if mono() - told > 300:
             told = mono()
@@ -4353,7 +4382,12 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
     except Exception as exc:
         log(f"!! Webhook (gem farm): {type(exc).__name__}: {exc}")
     bot_mode(want_farm=False)
+    if spot == "ant_boss" and not roof:
+        GEM_STOOD["t"] = mono()
     return True
+
+
+GEM_STOOD = {"t": -1e9}      # when a queue gem step last ended standing at the Ant Invasion boss
 
 
 def queue_run(auto=False):

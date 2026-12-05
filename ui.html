@@ -213,6 +213,8 @@ main{position:relative;flex:1;min-width:0;display:flex;flex-direction:column}
 .pchip.on{background:rgba(var(--acc-rgb),.12);border-color:rgba(var(--acc-rgb),.45);color:var(--acc-text);font-weight:600}
 .pchip i{font-style:normal;color:var(--good-mid);font-size:12px}
 .pbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.btn.armed{border-color:var(--warn,#f5b041);color:var(--warn,#f5b041)}
+#q-presets{margin-bottom:18px}
 .pbar .spacer{flex:1}
 .banner .spacer{flex:1}
 .banner{display:flex;align-items:center;gap:10px;margin:8px 0;padding:10px 14px;border-radius:10px;background:rgba(var(--acc-rgb),.1);border:1px solid rgba(var(--acc-rgb),.4);color:var(--acc-text);font-size:13px}
@@ -713,6 +715,16 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
   <section class="page" id="p-queue" hidden>
     <h1>Queue</h1>
     <p class="lead"><span data-key="queue">F5</span> runs these steps from top to bottom, then starts again at step 1. It loops until you stop it.</p>
+    <div class="card" id="q-presets" data-search="presets preset ready made queue gem farm only geto and gem farm 1 raid and geto raids and gem farm beginner">
+      <div class="head"><h2>Presets <small>one click sets the steps up for you</small></h2></div>
+      <div class="pbar">
+        <button class="btn small" data-qpreset="gem">Gem farm only</button>
+        <button class="btn small" data-qpreset="geto_gem">Geto and Gem farm</button>
+        <button class="btn small" data-qpreset="raid_geto">1 Raid and Geto</button>
+        <button class="btn small" data-qpreset="raids_gem">Raids and Gem farm</button>
+      </div>
+      <p class="help" id="q-preset-about">Pick one and its steps appear below; you can still change them by hand. Nothing starts until you press <span data-key="queue">F5</span>.</p>
+    </div>
     <div class="grid2">
       <div class="card">
         <div class="head"><h2>Steps</h2><span class="note" id="n-queue"></span></div>
@@ -735,6 +747,8 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
       <h2>Options</h2>
       <div class="row" data-search="geto dead wait back within seconds"><label for="geto_wait">Geto is dead: wait for him if he's back within</label><input class="in num" id="geto_wait" data-g="queue_opts" data-k="geto_wait" inputmode="numeric"><span class="unit">seconds</span></div>
       <div class="row" data-search="private server rejoin after raid public"><label for="queue_private">After a raid, rejoin my private server before Geto / gem farm<br><small class="unit">Uses the link and the way set in Rejoin. After a raid you land in a public server.</small></label><span class="sw"><input type="checkbox" id="queue_private" data-g="queue_opts" data-k="queue_private"><span></span></span></div>
+      <div class="row" data-search="gem farm geto queue step go to him when he is back alive"><label for="gem_geto">In a Gem farm step, go to Geto every time he is back<br><small class="unit">Only in the queue (F5), for example with Gem farm as its only step: the farm leaves for Geto each time he is alive (about every 5 minutes), claims his rewards and goes back to the farm. The End key's gem farm never goes to Geto.</small></label><span class="sw"><input type="checkbox" id="gem_geto" data-g="gem_geto" data-k="gem_geto"><span></span></span></div>
+      <div class="note" data-note="gem_geto"></div>
       <div class="note" data-note="queue_opts"></div>
     </div>
   </section>
@@ -822,8 +836,6 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
         <div class="row" data-search="auto gem farm which farm ant invasion boss"><label for="gem_spot">Farm</label><select class="in" id="gem_spot" data-g="gem_spot" data-k="gem_spot" aria-label="What the auto gem farm does"><option value="ant_boss">Ant Invasion - Boss camps</option></select></div>
         <div class="note" data-note="gem_spot"></div>
         <div class="row" data-search="gem farm key end change trip"><span class="lab">Key</span><span class="k mono chip" data-key="gem">End</span><button class="btn small" data-capture="gem">Change</button></div>
-        <div class="row" data-search="gem farm geto priority spawned back go to him queue"><label for="gem_geto">During the gem farm, go to Geto when he is back<br><small class="unit">In the queue's gem steps: Geto first, then the gem farm again (he is back every 4 minutes).</small></label><span class="sw"><input type="checkbox" id="gem_geto" data-g="gem_geto" data-k="gem_geto"><span></span></span></div>
-        <div class="note" data-note="gem_geto"></div>
         <p class="help">The farm picked here is what <span data-key="gem">End</span> and the queue's Gem farm steps do.<br>Ant Invasion - Boss camps: Travel &gt; Ant Invasion, a click on the Boss marker (it warps you in front of the boss), W + A for 1 second, auto attack on, and it stands there: your champions fight what comes in range. Nothing to set up. It jumps once every 9 minutes of standing, so Roblox doesn't see you as away.</p>
       </div>
       <div class="card">
@@ -1317,6 +1329,35 @@ document.addEventListener("click", e => {
   if (Object.values(s).some(v => typeof v === "number" && isNaN(v))) return note("queue", "type a number first", "bad");
   const before = qsteps.slice(); qsteps.push(s);
   qsave("Added: " + stepName(s)).then(() => { if ($("#n-queue").classList.contains("bad")) { qsteps = before; drawQueue(); } });
+});
+
+/* ---- queue presets (v26): ready-made step lists. Two of them also set the Geto switch (Options below) ---- */
+const QPRESETS = {
+  gem: { name: "Gem farm only", steps: [{ type: "gem", minutes: 0 }], geto: false,
+         about: "Gem farm only: the farm picked on the Gem Farm page, non-stop. It never leaves for Geto (the Geto switch in Options is off now)." },
+  geto_gem: { name: "Geto and Gem farm", steps: [{ type: "geto" }, { type: "gem", minutes: 5 }], geto: true,
+              about: "Geto and Gem farm: Geto first, then the gem farm, and back to Geto every time he is alive again, about every 5 minutes (the Geto switch in Options is on now)." },
+  raid_geto: { name: "1 Raid and Geto", steps: [{ type: "raid", until: "raids", n: 1 }, { type: "geto" }],
+               about: "1 Raid and Geto: one raid, then Geto, again and again. When the hour's 15 wins are used up it farms gems until xx:00 and still goes to Geto." },
+  raids_gem: { name: "Raids and Gem farm", steps: [{ type: "raid", until: "wins" }, { type: "gem", until: "hour" }],
+               about: "Raids and Gem farm: raids until the hour's 15 wins are used, then the gem farm until xx:00, again and again (the same loop as F4)." },
+};
+let qArmed = null, qArmTimer = 0;
+function qDisarm() { clearTimeout(qArmTimer); if (qArmed) { const b = $('[data-qpreset="' + qArmed + '"]'); b.textContent = QPRESETS[qArmed].name; b.classList.remove("armed"); } qArmed = null; }
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-qpreset]"); if (!b) return;
+  const key = b.dataset.qpreset, p = QPRESETS[key];
+  const same = JSON.stringify(qsteps) === JSON.stringify(p.steps);
+  if (qsteps.length && !same && qArmed !== key) {          // (steps of your own are there: asked once before they go)
+    qDisarm(); qArmed = key; b.textContent = "Replace your steps? Click again"; b.classList.add("armed");
+    qArmTimer = setTimeout(qDisarm, 5000); return;
+  }
+  qDisarm();
+  const before = qsteps.slice(); qsteps = p.steps.map(x => Object.assign({}, x));
+  await qsave("Preset: " + p.name);
+  if ($("#n-queue").classList.contains("bad")) { qsteps = before; drawQueue(); return; }
+  if (p.geto !== undefined) { const g = $("#gem_geto"); if (g.checked !== p.geto) { g.checked = p.geto; g.dispatchEvent(new Event("change", { bubbles: true })); } }
+  setText("q-preset-about", p.about + " Press " + ($('[data-key="queue"]') ? $('[data-key="queue"]').textContent : "F5") + " to start.");
 });
 
 /* ---- cards page ---- */

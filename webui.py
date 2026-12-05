@@ -73,6 +73,13 @@ NOTES = {22: [
     "Dashboard: the tier shows from the start of an Auto raid (it used to show only after the first raid).",
     "Gems: the count starts at 0 whenever you start something (F4, F5, F6, F7) and is back at 0 when you stop, and per hour is worked out from that run only. A misread digit can no longer add tens of thousands (a higher total only counts once the next reading agrees). The total is read every 6 to 10 seconds instead of every 20 to 30.",
     "Both chests: E is tapped from VICTORY on, so the chest opens the moment it appears.",
+], 26: [
+    "New: Presets on the Queue page. One click sets the steps up for you: Gem farm only, Geto and Gem farm, 1 Raid and Geto, Raids and Gem farm. If you already have steps it asks before replacing them, and you can still change the steps by hand afterwards.",
+    "Geto fix: when the macro got to Geto after he was already back, it stood next to him for 5.5 minutes and left without fighting (auto attack was off, so nobody started the fight). It now turns auto attack on after 6 seconds, so your champions attack him. In a long run this was about one Geto trip in three.",
+    "Queue, Geto then Gem farm: the trip to Geto in the middle of a Gem farm step no longer uses up that step's minutes, and a Gem farm step that follows another one stays at the boss instead of travelling to Ant Invasion again.",
+    "Already in the town it should travel to (F5 pressed in Curse City, for example): it now goes through Champion City so it lands fresh, instead of the menu's Return, which kept the old camera and made the Geto walk and the Boss marker go wrong.",
+    "Geto is back every 5 minutes (the macro assumed 4 when it couldn't read his timer).",
+    "The switch \"In a Gem farm step, go to Geto every time he is back\" moved from the Gem Farm page to the Queue page: it only ever worked in the queue, never for the End key.",
 ]}
 CHECKS = {"at": 0.0, "list": []}
 HIST = {"w": 0, "l": 0, "raids": "", "gems": [], "gt": 0.0}     # for the dashboard's small charts

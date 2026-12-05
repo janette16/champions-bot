@@ -856,6 +856,19 @@ class Brain:
         if (has_phrase(lines, "victory", 0.85) or chest) and self.victory_at is None and self.stage == "boss":
             self.victory_at = now - (self.cfg.get("chest_wait", 6) if chest else 0)  # chest is there: no waiting
             self.note("Chest is there: the boss is down" if chest else "VICTORY: the boss is down, the chest comes next")
+        elif (chest and self.victory_at is not None and self.stage == "boss" and self.chests() != "small"
+              and self.claims == 0 and not self.burst_done
+              and now - self.victory_at < self.cfg.get("chest_wait", 6)):
+            # v25 (XinRosa: "the E prompt was there and it just stood there"): VICTORY was seen first and the chest's
+            # "E Open" is up before the 6 s wait is over: no more waiting, E now
+            self.victory_at = now - self.cfg.get("chest_wait", 6)
+            self.note("The chest's E prompt is up: opening it now (not waiting the rest of the 6s)")
+        elif (chest and self.victory_at is not None and self.claims == 0 and not self.burst_done
+              and now - self.victory_at < self.cfg.get("chest_wait", 6)):
+            # v25: VICTORY was seen first and the 6 s for the chest were running, but its "E Open" prompt is up
+            # already: no more waiting (XinRosa: "the chest was in front of me with the E prompt and the Es came late")
+            self.victory_at = now - self.cfg.get("chest_wait", 6)
+            self.note("The chest's E prompt is up already: opening now")
         title = obs.hud.get("title")
         area = obs.hud.get("area")
         if not title and self.stage is None and has_phrase(lines, "starting in", 0.8):
@@ -967,8 +980,10 @@ class Brain:
         now = obs.now
         if getattr(self, "left_at", None) is not None:
             return []          # (done: the queue clicks Return and goes on)
-        if self.retry_at is not None and now - self.retry_at < 2.0:
-            return []
+        if self.retry_at is not None and now - self.retry_at < 4.0:
+            return []       # (v25: was 2 s. The question's green Retry is clicked within a second of the yellow one
+            #                  now, and the results window is still up for a moment after that: in XinRosa's run the
+            #                  yellow Retry was clicked a second time into the loading, for nothing)
         if self.cont_seen is not None and now - self.cont_seen < 1.0 and self.cont_spot and self._cool("continue", now, 1.2):
             self.note("Items screen still up: clicking to continue before Retry")
             return [("click", self.cont_spot, "Click to continue")]
@@ -1842,6 +1857,14 @@ class Brain:
             self._warn_once("boss-timeout", "Boss: no VICTORY seen: trying the chest anyway")
             start = now - self.cfg.get("chest_wait", 6)
         chest_wait = marines.get("chest_wait", 5) if marines else self.cfg.get("chest_wait", 6)
+        if (start is not None and now - start < chest_wait and self.chests() != "small" and self.no_keys is None
+                and self.claims == 0 and not marines and self.raid_total == 3
+                and self.section("curse").get("boss_timeline")):
+            # v25 (XinRosa: "spam more E's at the chest"): the boss path ends where the chests appear, and an E
+            # with no chest there does nothing: E at every look from VICTORY on, so the chest is opened the moment
+            # it is there (it used to wait 6 s, or for its prompt to be read)
+            self._warn_once("early-e", "Chests: tapping E from VICTORY on, so the chest opens the moment it is there")
+            return [("press", "e", "open the chest")] * 4
         if (start is not None and now - start < chest_wait and self.chests() == "small" and self.no_keys is None
                 and not marines):
             # no chest to open (Small chest, or Fire Clan): the Results button comes up on the left about 2.5 s

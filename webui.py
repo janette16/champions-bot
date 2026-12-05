@@ -67,6 +67,12 @@ NOTES = {22: [
     "Auto raid: the tier list is scrolled to the bottom first and then upwards (faster for high tiers). A trip that didn't happen (the game froze after Travel) is tried again, up to 3 times.",
     "After a card pick, Next Stage is clicked the moment it shows.",
     "Rejoin page: the two Account Manager boxes only show while Roblox Account Manager is picked.",
+], 25: [
+    "Much faster on the way into a raid and to the gem spots. The macro now remembers where the Travel menu's buttons and Select Raid are on your PC: after the first trip it clicks them straight away instead of reading the screen first, and only reads again if a click didn't do its job.",
+    "Auto raid: quicker turn to the Raids sign, the warp is noticed the moment it happens, E is pressed several times right after the dash to the gate, and the tier list is scrolled faster.",
+    "Dashboard: the tier shows from the start of an Auto raid (it used to show only after the first raid).",
+    "Gems: the count starts at 0 whenever you start something (F4, F5, F6, F7) and is back at 0 when you stop, and per hour is worked out from that run only. A misread digit can no longer add tens of thousands (a higher total only counts once the next reading agrees). The total is read every 6 to 10 seconds instead of every 20 to 30.",
+    "Both chests: E is tapped from VICTORY on, so the chest opens the moment it appears.",
 ]}
 CHECKS = {"at": 0.0, "list": []}
 HIST = {"w": 0, "l": 0, "raids": "", "gems": [], "gt": 0.0}     # for the dashboard's small charts
@@ -432,6 +438,8 @@ def snapshot(since):
         area = (C.SHARED.get("hud") or {}).get("area") if on else None
         out["area"] = list(area[:2]) if area else None
         out["tier"] = getattr(brain, "last_tier", None) if on and total == 3 else None
+        if on and total == 3 and not out["tier"] and C.ENTERED["raid"] == out["raid"]:
+            out["tier"] = C.ENTERED["tier"]      # (Auto raid went in: known before the first results screen)
         out["playing"] = playing(brain, cfg, stage) if on and total == 3 else None
     out["hist"] = history(brain)
     rate, gained = C.gems_display()

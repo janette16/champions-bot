@@ -1044,13 +1044,14 @@ def camera_nudge(which):
         STOP.clear()
 
 
-def scroll(notches):
-    """Mouse wheel over the window under the mouse: negative = towards you (Roblox: zoom out)."""
+def scroll(notches, gap=0.03):
+    """Mouse wheel over the window under the mouse: negative = towards you (Roblox: zoom out). gap: the rest
+    after each notch."""
     step = -120 if notches < 0 else 120
     for _ in range(abs(int(notches))):
         check_stop()
         _send(INPUT(INPUT_MOUSE, _INPUTUNION(mi=MOUSEINPUT(0, 0, ctypes.c_ulong(step).value, 0x0800, 0, 0))))
-        time.sleep(0.03)
+        time.sleep(gap)
 
 
 def _mouse_to(x, y):
@@ -1120,6 +1121,27 @@ def click_quick(x, y):
     _mouse_to(saved.x, saved.y)
 
 
+def click_snap(x, y):
+    """The quickest click (about 0.25 s): only for a remembered place whose result is checked right after (the
+    Travel menu's three, Select Raid): if it doesn't take, the reading way does the step again."""
+    check_stop()
+    saved = wintypes.POINT()
+    user32.GetCursorPos(ctypes.byref(saved))
+    _mouse_to(x - 12, y + 8)
+    time.sleep(0.03)
+    _mouse_to(x, y)
+    time.sleep(0.09)
+    _mouse(2, 0, MOUSEEVENTF_MOVE)
+    time.sleep(0.02)
+    _mouse(-2, 0, MOUSEEVENTF_MOVE)
+    time.sleep(0.03)
+    _mouse(0, 0, MOUSEEVENTF_LEFTDOWN)
+    time.sleep(0.05)
+    _mouse(0, 0, MOUSEEVENTF_LEFTUP)
+    time.sleep(0.04)
+    _mouse_to(saved.x, saved.y)
+
+
 def confirm_there(img, fx, fy):
     """True when the green Retry of the "Retry Raid?" question is at its place (fx, fy = shares of the window):
     green in more than 4.5% of the window's width, in a band around that spot. (Its green is cut into two
@@ -1154,7 +1176,7 @@ def loading_now(sct, rect):
     return True
 
 
-def fast_pick(rect, card, nxt, most=4.0):
+def fast_pick(rect, card, nxt, most=10.0):
     """Fast Cards Pick (Raids page): three quick clicks on the card's place, three on Next Stage's place, and
     again, about fifteen clicks a second (XinRosa, Dec 5 10:16), for `most` seconds or until the next stage loads.
     The screen is checked for the loading screen (loading_now) after every click: dark twice in a row = loading,
@@ -1190,7 +1212,13 @@ def fast_pick(rect, card, nxt, most=4.0):
                             break
                     if how != "timeout":
                         break
-    finally:
+    except BaseException:
+        _mouse_to(saved.x, saved.y)
+        raise
+    # (v25: the mouse goes back to where it was only when the stage is over. Between two stretches of clicking the
+    #  macro takes one look at the screen, under a second: the mouse waits on Next Stage's place meanwhile, so it
+    #  no longer jumps to your cursor's old place and back. A stretch is 10 s now, was 4.)
+    if how == "loading":
         _mouse_to(saved.x, saved.y)
     return time.perf_counter() - t0, clicks, how
 
@@ -2582,25 +2610,33 @@ def read_gems(sct, rect):
         return None
 
 
-# --- Gems this session: ONE count for raids, Geto and the gem farm. Every reading of the gem total in the bottom
-# bar goes through session_gems(); what it went up by is added, and the time between two readings counts.
-SGEMS = {"last": None, "last_t": 0.0, "prev": None, "seen": 0, "gained": 0, "secs": 0.0, "odd": None, "odd_n": 0,
-         "looked": 0.0}
+# --- Gems this run: ONE count for raids, Geto and the gem farm. Every reading of the gem total in the bottom bar
+# goes through session_gems(). v25 (XinRosa: "+39,407 and 443,524 per hour, impossible"): it counts from the moment
+# something is started (F4, F5, F6, F7, a button) and is back at 0 once everything is stopped; and a higher total
+# only counts once the NEXT reading agrees with it, so one misread digit (312,289 read as 342,289) never shows.
+SGEMS = {"last": None, "last_t": 0.0, "pend": None, "gained": 0, "secs": 0.0, "odd": None, "odd_n": 0,
+         "looked": 0.0, "idle": False}
 SGEMS_STEP = 50000      # (more than this between two readings isn't farming: a misread, or gems bought / traded)
-SGEMS_GAP = 600.0       # (no reading for this long: the macro was off. That time and its gems don't count)
+SGEMS_GAP = 600.0       # (no reading for this long: that time and its gems don't count)
 SGEMS_LOCK = threading.Lock()       # (the raid loop and the queue's Geto both hand in readings)
 
 
 def session_gems_reset():
     with SGEMS_LOCK:
-        SGEMS.update(last=None, last_t=0.0, prev=None, seen=0, gained=0, secs=0.0, odd=None, odd_n=0, looked=0.0)
+        SGEMS.update(last=None, last_t=0.0, pend=None, gained=0, secs=0.0, odd=None, odd_n=0, looked=0.0, idle=False)
+
+
+def session_gems_idle():
+    """Nothing is running any more (the main loop says so): the count shows 0 from now on, and the next reading,
+    after something is started again, begins a new count."""
+    SGEMS["idle"] = True
 
 
 def session_gems(v, now=None):
-    """A reading of the gem total (None = couldn't read it). Gems going up are added to this session's count.
-    A lower total, or a jump of more than SGEMS_STEP, is ignored until three readings in a row agree on it: then
-    the count goes on from the new total (gems were spent: what was gained stays), or, when only ONE reading had
-    put the total higher than that, that reading was a misread and what it added is taken back."""
+    """A reading of the gem total (None = couldn't read it). What it went up by is added to this run's count, once
+    the next reading agrees (it is the same or higher, by no more than SGEMS_STEP). A lower total, or a jump of more
+    than SGEMS_STEP, is ignored until three readings in a row agree on it: then the count goes on from that total
+    (gems were spent or bought: what was gained stays as it is)."""
     if v is None:
         return
     with SGEMS_LOCK:
@@ -2609,34 +2645,33 @@ def session_gems(v, now=None):
 
 def _session_gems(v, now):
     g = SGEMS
+    if g["idle"]:                    # (everything had been stopped: a new count)
+        g.update(last=None, last_t=0.0, pend=None, gained=0, secs=0.0, odd=None, odd_n=0, idle=False)
     if g["last"] is None or now - g["last_t"] > SGEMS_GAP:
-        g.update(last=v, last_t=now, prev=None, seen=1, odd=None, odd_n=0)
+        g.update(last=v, last_t=now, pend=None, odd=None, odd_n=0)
         return
+    g["secs"] += now - g["last_t"]
+    g["last_t"] = now
     d = v - g["last"]
     if 0 <= d <= SGEMS_STEP:
-        g["secs"] += now - g["last_t"]
-        if d:
-            g["gained"] += d
-            g.update(prev=g["last"], seen=1)
-        else:
-            g["seen"] += 1
-        g.update(last=v, last_t=now, odd=None, odd_n=0)
+        p = g["pend"]
+        if p is not None and p <= v:             # (the higher total read before is confirmed: it counts now)
+            g["gained"] += p - g["last"]
+            g["last"] = p
+        g["pend"] = v if v > g["last"] else None  # (this reading waits for the next one)
+        g.update(odd=None, odd_n=0)
         return
     g["odd_n"] = g["odd_n"] + 1 if g["odd"] is not None and 0 <= v - g["odd"] <= SGEMS_STEP else 1
     g["odd"] = v
-    if g["odd_n"] < 3:
-        return
-    if d < 0 and g["seen"] == 1 and g["prev"] is not None and v >= g["prev"]:
-        g["gained"] -= g["last"] - v            # (one misread had put it too high)
-    g["secs"] += now - g["last_t"]
-    g.update(last=v, last_t=now, prev=None, seen=1, odd=None, odd_n=0)
+    if g["odd_n"] >= 3:
+        g.update(last=v, pend=None, odd=None, odd_n=0)
 
 
 def session_gems_look(sct, rect):
     """Reads the gem total for the session count, at most every 30s (for the parts that don't read it by
-    themselves: waiting for Geto and fighting him)."""
+    themselves: waiting for Geto and fighting him). (v25: every 12 s; was 30.)"""
     now = mono()
-    if now - SGEMS["looked"] < 30:
+    if now - SGEMS["looked"] < 12:
         return
     SGEMS["looked"] = now
     try:
@@ -2675,9 +2710,9 @@ def gems_rate(since_secs):
 
 
 def gems_tick(sct, rect):
-    """While a gem farm runs: read the gem total every 30s and log gems/hour every 5 minutes."""
+    """While a gem farm runs: read the gem total every 10s (v25; was 30) and log gems/hour every 5 minutes."""
     now = mono()
-    if now - GEMS["checked"] < 30:
+    if now - GEMS["checked"] < 10:
         return
     GEMS["checked"] = now
     v = read_gems(sct, rect)
@@ -2720,7 +2755,7 @@ def raid_gems_reset():
 def raid_gems_tick(lines, brain):
     """While raiding: the gem total is in the bottom bar the bot already reads; note it every 20s or so."""
     now = mono()
-    if not lines or now - RGEMS["checked"] < 20:
+    if not lines or now - RGEMS["checked"] < 6:      # (v25: every 6 s; was 20. It costs nothing: the text is read anyway)
         return
     v = gems_from_lines(lines)
     if v is None:
@@ -2740,6 +2775,8 @@ def gems_display():
     before the first reading, "-" per hour in the first two minutes."""
     if SGEMS["last"] is None:
         return "-", ""
+    if SGEMS["idle"]:                 # (everything is stopped: back at 0 until something is started)
+        return "-", "+0"
     gained, secs = max(0, SGEMS["gained"]), SGEMS["secs"]
     rate = f"{gained * 3600 / secs:,.0f}" if secs >= 120 else "-"
     return rate, f"+{gained:,}"
@@ -2841,13 +2878,88 @@ def big_sign(sct, rect):
     return None
 
 
-def goto_click(sct, rect, name, words, region=None, tries=6):
+SPOTS_FILE = ROOT / "spots.json"
+SPOTS = {"loaded": False, "map": {}}
+GOTO_LAST = {"pt": None}        # (where goto_click last clicked a text it had read; None: it clicked a guess)
+
+
+def _spot_key(name, rect):
+    return f"{name}@{rect['width']}x{rect['height']}"
+
+
+def spot_get(name, rect):
+    """Remembered places (v25): where a button was the last time it was found by reading, for this window size.
+    The next time it is clicked straight there, without reading; the reading way takes over (and the place is
+    forgotten) whenever the click doesn't do what it should. Kept in spots.json next to the macro. Returns the
+    screen point, or None."""
+    if not SPOTS["loaded"]:
+        SPOTS["loaded"] = True
+        try:
+            data = json.loads(SPOTS_FILE.read_text(encoding="utf-8"))
+            SPOTS["map"] = data if isinstance(data, dict) else {}
+        except Exception:
+            SPOTS["map"] = {}
+    v = SPOTS["map"].get(_spot_key(name, rect))
+    try:
+        fx, fy = float(v[0]), float(v[1])
+    except Exception:
+        return None
+    if not (0 <= fx <= 1 and 0 <= fy <= 1):
+        return None
+    return rect["left"] + int(fx * rect["width"]), rect["top"] + int(fy * rect["height"])
+
+
+def spot_set(name, rect, pt):
+    if not pt:
+        return
+    spot_get(name, rect)                # (loads the file once)
+    v = [round((pt[0] - rect["left"]) / rect["width"], 4), round((pt[1] - rect["top"]) / rect["height"], 4)]
+    if SPOTS["map"].get(_spot_key(name, rect)) == v:
+        return
+    SPOTS["map"][_spot_key(name, rect)] = v
+    try:
+        SPOTS_FILE.write_text(json.dumps(SPOTS["map"], indent=1), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def memo_get(name, rect):
+    """A remembered number for this window size (kept with the places in spots.json), or None."""
+    spot_get(name, rect)
+    return SPOTS["map"].get(_spot_key(name, rect))
+
+
+def memo_set(name, rect, value):
+    spot_get(name, rect)
+    if SPOTS["map"].get(_spot_key(name, rect)) == value:
+        return
+    SPOTS["map"][_spot_key(name, rect)] = value
+    try:
+        SPOTS_FILE.write_text(json.dumps(SPOTS["map"], indent=1), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def spot_forget(rect, *names):
+    spot_get(names[0], rect)
+    gone = [SPOTS["map"].pop(_spot_key(n, rect), None) for n in names]
+    if any(gone):
+        try:
+            SPOTS_FILE.write_text(json.dumps(SPOTS["map"], indent=1), encoding="utf-8")
+        except OSError:
+            pass
+
+
+def goto_click(sct, rect, name, words, region=None, tries=6, quick=False):
+    """quick: the click takes half the time (click_quick; the Travel menu, v25)."""
+    GOTO_LAST["pt"] = None
     for _ in range(tries):
         spot = goto_find(sct, rect, words, region)
         if spot:
-            click_at(*spot)
+            (click_quick if quick else click_at)(*spot)
+            GOTO_LAST["pt"] = spot
             return True
-        pause(0.5)
+        pause(0.25 if quick else 0.5)
     if name not in GOTO_SPOTS:
         log(f"(couldn't read the '{words[0]}' text)")
         return False
@@ -3106,30 +3218,35 @@ def town_travel(sct, rect, town, key, open_menu=True, who="Go to gem spot"):
 
 def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot"):
     """Travel > town > its button, then wait for the loading screen to come and go. In the town you're
-    already in, the button says "Return" (back to that town's spawn, no loading screen)."""
+    already in, the button says "Return" (back to that town's spawn, no loading screen).
+    v25 (XinRosa: "trips much faster"): the same steps and the same checks, with the quick click and shorter rests
+    between them (a trip's clicking took about 9 s in his video, the game's own loading 4 s)."""
+    places = {}
+
     def open_travel():
         chat_close(sct, rect, who)      # (an open chat window covers the Travel button)
         # (the Travel button: click the middle of its square (the globe), not the word under it)
         hit = logic.has_phrase(lines_in(sct, rect, (0, 0.1, 0.2, 0.8)), "travel", 0.8)
         if hit:
             a, b, c, d = hit[1]
-            click_at((a + c) // 2, int(b - 1.6 * (d - b)))
+            places["button"] = ((a + c) // 2, int(b - 1.6 * (d - b)))
+            click_quick(*places["button"])
         else:
-            goto_click(sct, rect, "travel", ["travel"], region=(0, 0.1, 0.2, 0.8))
-        pause(1.5)
+            goto_click(sct, rect, "travel", ["travel"], region=(0, 0.1, 0.2, 0.8), quick=True)
+        pause(0.7)                      # (the menu's list slides in: 0.5 s in his video; was 1.5)
 
     if open_menu:
+        if travel_fast(sct, rect, town, key, who):
+            return True
         open_travel()
     reopened = 0
-    mid = {"left": rect["left"] + rect["width"] // 4, "top": rect["top"] + rect["height"] // 4,
-           "width": rect["width"] // 2, "height": rect["height"] // 2}
     region = (0.3, 0.55, 0.9, 0.95)
     ret, go = None, None
     for attempt in range(5):
         # (click the town: in the list on the left or its name on the map, either opens its panel;
         # sometimes a click doesn't take, so up to 3 times)
         # (the town's card in the list on the left: always clickable; the names on the map are only labels)
-        if not goto_click(sct, rect, key, [town.lower()], region=(0, 0.15, 0.3, 1.0)):
+        if not goto_click(sct, rect, key, [town.lower()], region=(0, 0.15, 0.3, 1.0), quick=True):
             if open_menu and reopened < 2:
                 # (right after landing somewhere the game can ignore the first click on Travel, so the menu
                 # isn't up and the town can't be read: wait a moment and open it again, twice at most)
@@ -3142,29 +3259,47 @@ def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot")
                 continue
             close_travel_menu(sct, rect)
             return False
-        pause(1.0)
-        for _ in range(4):
+        places["town"] = GOTO_LAST["pt"]
+        pause(0.35)                     # (the town's panel flies in; was 1.0. It is looked for up to 8 times)
+        for _ in range(8):
             ret = goto_find(sct, rect, ["return"], region)
             go = None if ret else goto_find(sct, rect, ["travel", "teleport"], region)
             if ret or go:
                 break
-            pause(0.4)
+            pause(0.2)
         if ret or go:
             break
         log(f"{who}: {town}'s Travel button didn't show up, clicking {town} again")
     if ret:
-        click_at(*ret)
+        click_quick(*ret)
         log(f"{who}: already in {town}: Return (back to its spawn)")
         pause(2.5)
         return True
     if go:
-        click_at(*go)
+        click_quick(*go)
     else:
         log(f"!! {who}: {town}'s Travel button never showed up")
         close_travel_menu(sct, rect)
         return False
-    # the loading screen: plain dark blue with the game's logo (both towns start with it; measured
-    # brightness ~32). Seen, then gone = arrived. Not seen within 8s: go on anyway. No more than 20s.
+    if not travel_wait(sct, rect, town, who):
+        # (no loading screen = the trip didn't happen: the menu may still be open. Don't walk off.)
+        log(f"!! {who}: no loading screen after clicking Travel: didn't get to {town}")
+        close_travel_menu(sct, rect)
+        return False
+    # (it worked: these three places are clicked straight away from now on, see travel_fast)
+    spot_set("travel-button", rect, places.get("button"))
+    spot_set("travel-town-" + key, rect, places.get("town"))
+    spot_set("travel-go-" + key, rect, go)
+    return True
+
+
+def travel_wait(sct, rect, town, who, first=8.0):
+    """After the click on a town's Travel button: the loading screen (plain dark blue with the game's logo; measured
+    brightness ~32) seen, then gone, then the landing (the camera flies in with the game's buttons hidden: landed =
+    the Travel button is back on the left). True when landed. False when no loading screen came within `first`
+    seconds: the trip didn't happen."""
+    mid = {"left": rect["left"] + rect["width"] // 4, "top": rect["top"] + rect["height"] // 4,
+           "width": rect["width"] // 2, "height": rect["height"] // 2}
     t0, seen = mono(), False
     while mono() - t0 < 20:
         gray = cv2.cvtColor(grab(sct, mid), cv2.COLOR_BGR2GRAY)
@@ -3173,27 +3308,44 @@ def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot")
             seen = True
         elif seen:
             break                       # (loading screen gone)
-        elif mono() - t0 > 8:
-            break                       # (no loading screen seen)
-        pause(0.2)
-    if not seen:
-        # (no loading screen = the trip didn't happen: the menu may still be open. Don't walk off.)
-        log(f"!! {who}: no loading screen after clicking Travel: didn't get to {town}")
-        close_travel_menu(sct, rect)
-        return False
-    # the landing: the camera flies in with the game's buttons hidden. Landed = the Travel button is
-    # back on the left; then a moment more so the character can move. (No more than 12s.)
+        elif mono() - t0 > first:
+            return False                # (no loading screen seen)
+        pause(0.1)
     t1 = mono()
     while mono() - t1 < 12:
         # (the Travel button on the left, and not the Travel menu: its title also says "Travel")
         if (goto_find(sct, rect, ["travel"], (0, 0.1, 0.2, 0.8))
                 and not travel_menu_open(sct, rect)):
             break
-        pause(0.3)
-    pause(1.5)
-    log(f"{who}: in {town}" + ("" if seen else " (didn't see a loading screen)")
-        + f", landed after {mono() - t0:.1f}s")
+        pause(0.15)
+    pause(0.6)                          # (was 1.5; a first click the game ignores is caught: the menu is opened again)
+    log(f"{who}: in {town}, landed after {mono() - t0:.1f}s")
     return True
+
+
+def travel_fast(sct, rect, town, key, who):
+    """A trip by the remembered places (v25, XinRosa: "trips much faster"): the Travel button, the town in the
+    list, its Travel button, clicked one after the other without reading, when all three were found by reading on
+    an earlier trip in this window size. True: landed. None: nothing remembered yet. False: the loading screen
+    didn't come (the game was slow, the menu looks different, already in that town): the places are forgotten, the
+    menu is closed, and the reading way does this trip and learns them again."""
+    names = ("travel-button", "travel-town-" + key, "travel-go-" + key)
+    pts = [spot_get(n, rect) for n in names]
+    if not all(pts):
+        return None
+    chat_close(sct, rect, who)
+    click_snap(*pts[0])
+    pause(0.55)                         # (the menu's list slides in: 0.5 s in XinRosa's video)
+    click_snap(*pts[1])
+    pause(0.45)                         # (the town's panel flies in)
+    click_snap(*pts[2])
+    if travel_wait(sct, rect, town, who, first=2.5):
+        return True
+    log(f"{who}: the quick way to {town} didn't start a trip: reading the Travel menu instead")
+    spot_forget(rect, *names[1:])
+    close_travel_menu(sct, rect)
+    return False
+
 
 def travel_menu_open(sct, rect):
     return goto_find(sct, rect, ["coming soon", "home base"], (0, 0.15, 0.3, 1.0)) is not None
@@ -3313,6 +3465,10 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
     True when in."""
     who = "Auto raid"
     raid_name = logic.RAID_NAMES.get(raid, "Marines")
+    marks = [("", mono())]          # (v25: how long each step of the way in took, for one "Timing:" line in the log)
+
+    def mark(label):
+        marks.append((label, mono()))
     with mss.MSS() as sct:
         def dropped():
             """Roblox's Disconnected box is up: stop here (auto rejoin takes over if it's on)."""
@@ -3351,6 +3507,7 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
                 return False
         if not focus(hwnd):
             return False
+        mark("trips")
         # turn left until the Raids sign shows (your recording: 4 short taps). Each view: the normal read; if
         # that finds nothing, an enlarged read (small windows / low graphics: the label and "Click to warp" are
         # tiny). A "Raids" label whose "Click to warp" still can't be read: clicked anyway (twice), and a warp is
@@ -3377,8 +3534,15 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
                 log(f"{who}: no warp yet (change {change:.0f})")
             return False
 
-        spot = find_raids_sign(sct, rect) or find_raids_sign(sct, rect, strong=True)
+        # v25: three taps to the left before the first look (after the trip the sign always needs 2 or 3, and it
+        # stays in view for many more: it can't be turned past)
         taps = 0
+        for _ in range(3):              # (3: in XinRosa's runs it was found after 2 or 3, never fewer)
+            arrow_tap("left", 0.05)
+            taps += 1
+            pause(0.12)
+        pause(0.1)
+        spot = find_raids_sign(sct, rect) or find_raids_sign(sct, rect, strong=True)
         while spot is None and taps < 60:
             if try_guess():
                 warped = True
@@ -3387,8 +3551,10 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
                 return False
             arrow_tap("left" if taps < 40 else "right", 0.05)
             taps += 1
-            pause(0.35)
-            spot = find_raids_sign(sct, rect) or find_raids_sign(sct, rect, strong=True)
+            pause(0.18)                 # (v25: was 0.35)
+            # (v25: the enlarged reading, for small windows, takes twice as long: only every third view. The sign
+            #  stays in view for many taps, so it is still found there.)
+            spot = find_raids_sign(sct, rect) or (find_raids_sign(sct, rect, strong=True) if taps % 3 == 0 else None)
         if spot is None and not warped:
             log(f"!! {who}: couldn't find the Raids sign (Click to warp)")
             return False
@@ -3396,11 +3562,17 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
             log(f"{who}: Raids sign found ({taps} taps), warping")
             for attempt in range(4):
                 before = scene_now(sct, rect)
-                click_at(*spot)
-                pause(0.15)
-                click_at(*spot)                 # (twice: a click on a slow PC can get lost)
-                pause(2.6)
-                if scene_change(sct, rect, before) > 50:
+                click_quick(*spot)
+                pause(0.1)
+                click_quick(*spot)              # (twice: a click on a slow PC can get lost)
+                t_w, jumped = mono(), False
+                while mono() - t_w < 2.6:       # (v25: on the moment the picture changes; it used to wait 2.6 s)
+                    pause(0.25)
+                    if scene_change(sct, rect, before) > 50:
+                        jumped = True
+                        break
+                if jumped:
+                    pause(max(0.3, 1.7 - (mono() - t_w)))   # (the warp takes about 1.5 s before you can move)
                     break                       # (the whole picture changed: warped)
                 again = find_raids_sign(sct, rect) or find_raids_sign(sct, rect, strong=True)
                 if not again:
@@ -3411,24 +3583,32 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
                 log(f"!! {who}: clicking the Raids sign doesn't warp")
                 return False
         # two dashes (Q, Q) to the gate, then E once "Raids / Play" shows (a small W+D step if not)
+        mark("sign and warp")
         focus(hwnd)
         play_timed(RAID_GATE_WALK)
-        pause(0.6)
-        for step in range(4):
-            if raids_prompt(sct, rect):
-                break
-            log(f"{who}: no 'Raids / Play' yet: one small step closer")
-            play_timed(RAID_GATE_STEP)
-            pause(0.4)
-        play_timed([[0.0, "e", 0.11]])
         name = {"curse": "curse city", "marines": "marines", "fire": "fire clan"}[raid]
-        card = None
-        for attempt in range(4):
-            for _ in range(6):
+        # v25 (XinRosa: "E spam after the dash; pressing E again with the menu open doesn't close it"): E five
+        # times straight after the dashes, then one look for the raid's card. Only if it isn't there: the old way
+        # (is "Raids / Play" up? a small step closer if not, then E).
+        pause(0.12)
+        play_timed([[round(0.12 * i, 2), "e", 0.07] for i in range(5)])
+        pause(0.15)
+        card = goto_find(sct, rect, [name], (0.15, 0.15, 0.85, 0.90))
+        if not card:
+            for step in range(4):
+                if raids_prompt(sct, rect):
+                    break
+                log(f"{who}: no 'Raids / Play' yet: one small step closer")
+                play_timed(RAID_GATE_STEP)
+                pause(0.4)
+            play_timed([[round(0.14 * i, 2), "e", 0.07] for i in range(3)])
+        for attempt in range(6 if not card else 0):
+            # (v25: 3 quick looks, then E again: it used to look for 6 s before the second E)
+            for _ in range(3):
                 card = goto_find(sct, rect, [name], (0.15, 0.15, 0.85, 0.90))
                 if card:
                     break
-                pause(0.5)
+                pause(0.2)
             if card:
                 break
             # the menu is open, but on ANOTHER raid's tier page (Wins left, Select Raid, no raid cards)? Its back
@@ -3444,7 +3624,7 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
                     pause(1.2)
                     continue
             log(f"{who}: the raid menu didn't open, pressing E again")
-            play_timed([[0.0, "e", 0.11]])
+            play_timed([[round(0.14 * i, 2), "e", 0.07] for i in range(3)])
         if not card:
             if dropped():
                 return False
@@ -3452,61 +3632,106 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
             log(f"!! {who}: " + (f"{raid_name} isn't in the raid menu right now (a raid that comes and goes?)"
                                  if other else "the raid menu never opened (not at the gate?)"))
             return False
-        click_at(*card)
-        pause(1.2)
+        mark("dash, E, raid menu read")
+        click_quick(*card)
+        pause(0.3)
         # the tier: scroll the list all the way DOWN (mouse on it), then up step by step until your tier shows,
         # then click it. (v24, XinRosa: it used to go all the way up and then down; most people raid a high tier,
         # which is near the bottom.)
         lx, ly = rect["left"] + int(0.65 * rect["width"]), rect["top"] + int(0.50 * rect["height"])
         _mouse_to(lx, ly)
-        pause(0.15)
+        pause(0.1)
         _mouse(1, 0, MOUSEEVENTF_MOVE)
         _mouse(-1, 0, MOUSEEVENTF_MOVE)
-        pause(0.1)
-        rows = tier_lines(sct, rect)
-        if tier not in rows:
+        pause(0.05)
+        def to_bottom():
             for _ in range(4):
-                scroll(-10)              # (down: to the highest tier)
-                pause(0.15)
-            pause(0.5)
-        chosen = None
-        for step in range(30):
+                scroll(-10, 0.008)       # (down: to the highest tier. v25: the 40 notches in 0.3 s, was 1.8 s)
+            pause(0.3)
+
+        # v25: how many steps up from the bottom this tier needed last time is remembered: the list is scrolled
+        # there in one go and read once (it used to be read after every step: 5 s in XinRosa's run). The row is
+        # still found by reading, so a list that has changed (a new tier unlocked) can't make it pick a wrong one.
+        memo = f"tier-steps-{raid}-{tier}"
+        known = memo_get(memo, rect)
+        from_bottom, ups, chosen = False, 0, None
+        if isinstance(known, int) and 0 <= known <= 30:
+            to_bottom()
+            for _ in range(known):
+                scroll(2, 0.01)
+                pause(0.05)
+            pause(0.25)
+            from_bottom, ups = True, known
             rows = tier_lines(sct, rect)
+            if tier not in rows:         # (not where it was: from the bottom again, step by step)
+                to_bottom()
+                ups = 0
+        else:
+            rows = tier_lines(sct, rect)
+            if tier not in rows:
+                to_bottom()
+                from_bottom = True
+                rows = None
+        for step in range(30):
+            rows = rows if rows is not None and step == 0 else tier_lines(sct, rect)
             if tier in rows:
                 if rows[tier][1]:
                     log(f"!! {who}: Tier {tier} is locked (clear the tier before it first)")
                     return False
                 chosen = rows[tier][0]
                 break
+            if step % 5 == 4 and dropped():
+                return False
             if step % 5 == 0:
-                if dropped():
-                    return False
                 log(f"{who}: tiers in view: {sorted(rows) or 'none read'}, scrolling to Tier {tier}")
             _mouse_to(lx, ly)
             pause(0.05)
             scroll(2)                    # (up: lower tiers)
-            pause(0.4)
+            ups += 1
+            pause(0.2)
+        if chosen is not None and from_bottom:
+            memo_set(memo, rect, ups)
         if chosen is None:
             log(f"!! {who}: couldn't find Tier {tier} in the list")
             return False
-        click_at(*chosen)
-        pause(0.8)
-        if not goto_click(sct, rect, "select raid", ["select raid"]):
-            log(f"!! {who}: no Select Raid button")
-            return False
-        pause(1.5)
-        start = None
-        for _ in range(8):
-            for text, (a, b, c, d) in lines_in(sct, rect, (0.5, 0.3, 1.0, 0.95)):
-                if logic.normalize(text) == "start":
-                    start = ((a + c) // 2, (b + d) // 2)
+        mark("tier list")
+        click_quick(*chosen)
+        pause(0.25)
+
+        def find_start(tries):
+            for _ in range(tries):
+                for text, (a, b, c, d) in lines_in(sct, rect, (0.5, 0.3, 1.0, 0.95)):
+                    if logic.normalize(text) == "start":
+                        return (a + c) // 2, (b + d) // 2
+                pause(0.25)
+            return None
+
+        # Select Raid: at its remembered place when there is one (v25); that it worked shows in the Start button
+        # coming up. If it doesn't: found by reading, as before.
+        start, sel = None, spot_get("select-raid", rect)
+        if sel:
+            click_snap(*sel)
+            pause(0.3)
+            start = find_start(5)
+            if not start:
+                spot_forget(rect, "select-raid")
+        if not start:
+            if not goto_click(sct, rect, "select raid", ["select raid"], quick=True):
+                log(f"!! {who}: no Select Raid button")
+                return False
+            sel = GOTO_LAST["pt"]
+            pause(0.6)
+            start = find_start(10)
             if start:
-                break
-            pause(0.5)
+                spot_set("select-raid", rect, sel)
         if not start:
             log(f"!! {who}: no Start button in the party panel")
             return False
-        click_at(*start)
+        click_quick(*start)
+        mark("tier, Select Raid, Start")
+        log(f"{who}: timing: " + ", ".join(f"{label} {t - marks[i][1]:.1f}s" for i, (label, t) in enumerate(marks[1:]))
+            + f" (in all {marks[-1][1] - marks[0][1]:.1f}s)")
+        ENTERED.update(raid=raid_name, tier=tier)       # (for the window: the tier, before a results screen says it)
         log(f"{who}: {raid_name} Tier {tier}: started, loading")
         # wait for the raid (countdown / Raid - Stage), then T for auto attack (once: it stays on after Retry)
         t0, looked = mono(), mono()
@@ -3536,6 +3761,7 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
 
 
 AUTORAID = {"on": False}
+ENTERED = {"raid": None, "tier": None}      # the raid Auto raid went into last (cleared when the macro is turned off)
 
 
 def auto_raid_test():
@@ -7578,6 +7804,7 @@ def main():
                         "Click the raid window and press F7 instead, so it knows which one.")
         else:
             webhook_off()
+            ENTERED.update(raid=None, tier=None)
             log("Macro is OFF.")
         set_title()
 
@@ -8618,6 +8845,8 @@ def main():
                         farm_cycle()
                     continue
                 if not ENABLED:
+                    if not SGEMS["idle"] and not running_now():
+                        session_gems_idle()          # (everything is stopped: the gem count is over)
                     time.sleep(0.05)
                     continue
                 if mono() < next_tick:

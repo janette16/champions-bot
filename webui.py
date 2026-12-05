@@ -37,11 +37,21 @@ NOTES = {22: [
     "Gem farm here (F6): Sway or Camp points, your own 2 to 6 camps anywhere on the screen, in named sets. Saved 3 camps / rooftop spots became a set by themselves.",
     "Every key can be changed on the Hotkeys page.",
     "Send log: one button makes a file with only the log, private things taken out.",
-    "Auto gem farm: pick the farm. New: Cursed Street 30 minutes farm (rooftop, looks from above). If the street can't find its camps, the macro farms the rooftop for 30 minutes and tries the street again.",
     "Camp points find the camps by their health bars, the yellow outline and the ATTACK / RETREAT word, for any number of camps.",
     "Free recorder (Hotkeys page): record your own movement anywhere and save it as a file.",
     "Recordings keep camera moves too: press a Test key (look from above, pan left / right / down) while you record and it is played back with the keys.",
     "Small chest is the first choice now; with Both chests, running out of raid keys switches to Small chest by itself.",
+], 23: [
+    "The game's raid limit: 15 wins an hour (\"Wins left\" on the results window). At 0 the macro clicks Return and farms gems until xx:00, then raids again by itself (Raid macro F7 and Auto raid F4); in the queue it goes on to the next step.",
+    "New Auto gem farm: Ant Invasion - Boss camps (Travel > Ant Invasion, the Boss marker, W + A for 1 second, auto attack on, and it stands there). Curse City - Street 3 Camps and Cursed Street 30 minutes farm are gone.",
+    "Default (New) path: stages 1, 2 and 3 all have the same 3 parts now (the dashes into area 3 are gone: auto attack reaches it from where you stand). Boss unchanged.",
+    "Queue: \"Raid at xx:00\" (raids until the hour's 15 wins are used, skipped until the next full hour once they are), \"Gem farm until xx:00\", and gem minutes 0 = non-stop. \"Raid until Geto is back\" and \"Raid N minutes\" are gone from the list.",
+    "Queue: a step that can't run right now is skipped, and when nothing can, the gem farm fills the time. A queue of only Raid, only Geto or only Gem works.",
+    "An open chat window is closed first (it covers the Travel button). Geto in the queue goes straight to Curse City.",
+    "Gem Farm page: \"During the gem farm, go to Geto when he is back\" (for the queue's gem steps). Geto is back after 4 minutes now.",
+    "Gems this session: one count for raids, Geto and the gem farm together, read from your gem total, with gems per hour (the GEMS tile, the top card, the webhook and Discord status).",
+    "Discord panel: your own bot posts buttons in your channel: Start, Pause / Resume, Stop, Status, Screenshot, Send log (the last 30 minutes), Restart Roblox, and a list to pick what Start runs (Queue, Auto raid, Auto gem farm). Only you can press them. Set it up under Discord & Webhook > Discord commands.",
+    "Starting from Discord is possible now (the panel's Start, or !start).",
 ]}
 CHECKS = {"at": 0.0, "list": []}
 HIST = {"w": 0, "l": 0, "raids": "", "gems": [], "gt": 0.0}     # for the dashboard's small charts
@@ -111,7 +121,11 @@ def status():
             stage_text += f", area {area[0]}/{area[1]}"
     if C.QUEUE["on"]:
         step = C.QUEUE.get("step") or "starting"
-        return "queue", "Queue · " + step.split(" (")[0] + (f" · {stage_text}" if stage_text else "")
+        short = step.split(" (")[0]          # (for the bar at the top: the long names cut to their start)
+        short = ("Raid at xx:00" if short.startswith("Raid at xx:00") else
+                 "Gem farm: filling the wait" if short.startswith("Gem farm: until the queue") else short)
+        return "queue", (("Auto raid · " if C.QUEUE.get("auto") else "Queue · ") + short
+                         + (f" · {stage_text}" if stage_text else ""))
     if C.GETO["on"]:
         return "run", "Geto"
     if C.AUTORAID["on"]:
@@ -136,7 +150,8 @@ def clean_cfg(cfg):
         "chests": cfg.get("chests", "small"),
         "farm_mode": (C.STREET.get("prev") or cfg.get("farm_mode", "sway")),   # (the one picked, not End's street mode)
         "street_reset_kills": int(cfg.get("street_reset_kills", 0) or 0),
-        "gem_spot": cfg.get("gem_spot") if cfg.get("gem_spot") in GEM_SPOTS else "curse_street",
+        "gem_spot": C.gem_spot(),
+        "gem_geto": bool(cfg.get("gem_geto")),
         "rejoin_on": bool(cfg.get("rejoin_on")),
         "rejoin_wait": int(float(cfg.get("rejoin_wait", 120) or 120)),
         "rejoin_link_set": bool(str(cfg.get("rejoin_link", "")).strip()),
@@ -177,7 +192,7 @@ def path_key(cfg):
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = ("queue", "queue_private", "geto_wait", "auto_tier", "path", "heal_wait", "chests", "farm_mode", "gem_spot",
+PROFILE_KEYS = ("queue", "queue_private", "geto_wait", "auto_tier", "path", "heal_wait", "chests", "farm_mode", "gem_spot", "gem_geto",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -294,8 +309,10 @@ def first_look():
     if not user.get("setup_done") and not (set(user) - {"walk_scale", "auto_update", "update_url", "seen_version"}):
         STATE["wizard"] = True                 # (it stays up until finished, also once a setting is saved in it)
         return {"kind": "wizard", "v": v}
-    if int(user.get("seen_version", 0) or 0) < v and v in NOTES:
-        return {"kind": "new", "v": v, "notes": NOTES[v]}
+    seen = int(user.get("seen_version", 0) or 0)
+    if seen < v and v in NOTES:        # (everything new since the version last seen, the newest first)
+        return {"kind": "new", "v": v, "notes": [n for ver in sorted(NOTES, reverse=True) if seen < ver <= v
+                                                 for n in NOTES[ver]]}
     return None
 
 
@@ -308,9 +325,8 @@ def history(brain):
         else:
             HIST["raids"] = (HIST["raids"] + "w" * (w - HIST["w"]) + "l" * (l - HIST["l"]))[-24:]
         HIST["w"], HIST["l"] = w, l
-    g = C.GEMS if C.FARMING and C.GEMS["start"] is not None else C.RGEMS
-    if g.get("start") is not None and g.get("last") is not None:
-        gained = g["last"] - g["start"]
+    if C.SGEMS.get("last") is not None:            # (this session's gems: raids, Geto and the gem farm together)
+        gained = max(0, C.SGEMS["gained"])
         if HIST["gems"] and gained < HIST["gems"][-1]:
             HIST["gems"] = []                                     # (a new count started)
         if not HIST["gems"] or time.time() - HIST["gt"] >= 60:
@@ -353,7 +369,10 @@ def snapshot(since):
         "busy": bool(C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"] or C.AUTORAID["on"] or C.GOTO["on"]),
         "status": kind, "status_text": text,
         "queue": {"on": bool(C.QUEUE["on"]), "i": C.QUEUE.get("i"),
-                  "steps": [dict(s, name=C.step_name(s)) for s in C.queue_list(cfg)]},
+                  "steps": [dict(s, name=C.step_name(s)) for s in C.queue_list(cfg)],
+                  # (Auto raid runs its own two steps on the queue's loop: "steps" stays your queue)
+                  "auto": bool(C.QUEUE["on"] and C.QUEUE.get("auto")),
+                  "run": [dict(s, name=C.step_name(s)) for s in (C.QUEUE.get("steps") or [])]},
         "runs": 0, "all_raids": stats.get("raids", 0), "runtime": int(time.time() - STATE["run_since"]) if on else None,
         "last": None, "stage": None, "session": wl_numbers({}), "all": wl_numbers(stats),
         "clock": {"raid": None, "avg": None}, "area": None, "tier": None, "raid": None, "playing": None,
@@ -396,12 +415,12 @@ def snapshot(since):
         out["playing"] = playing(brain, cfg, stage) if on and total == 3 else None
     out["hist"] = history(brain)
     rate, gained = C.gems_display()
-    g = C.GEMS if C.FARMING and C.GEMS["start"] is not None else C.RGEMS
-    out["gems"] = {"rate": rate, "gained": gained, "total": g.get("last")}
+    out["gems"] = {"rate": rate, "gained": gained, "total": C.SGEMS.get("last")}
     due = C.GETO_INFO.get("due")
     out["geto"] = {"kills": C.GETO_INFO.get("kills", 0), "back_in": max(0, int(due - C.mono())) if due else None}
     farm = C.SHARED.get("farm") or {}
-    out["farm"] = {"camps": farm.get("done", 0), "resets": farm.get("resets", 0)} if C.FARMING else None
+    out["farm"] = {"camps": farm.get("done", 0), "resets": farm.get("resets", 0),
+                   "afk": C.afk_mode()} if C.FARMING else None      # (afk: the Ant Invasion farm, no camps to count)
     return out
 
 
@@ -432,7 +451,8 @@ def num(value, lo, hi, what, kind=int):
 def stop_all():
     """The Stop button: whatever runs (like its own key would)."""
     if C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"]:
-        say("Stop pressed: stopping the " + ("queue" if C.QUEUE["on"] else "rejoin" if C.REJOINING["on"]
+        say("Stop pressed: stopping the " + ("auto raid" if C.QUEUE["on"] and C.QUEUE.get("auto") else
+                                            "queue" if C.QUEUE["on"] else "rejoin" if C.REJOINING["on"]
                                             else "Geto trip") + ". The macro is off.")
         C.QUEUE["stop"] = C.QUEUE["on"]
         C.STOP.set()
@@ -524,11 +544,14 @@ def save_group(name, v):
     elif name == "gem_spot":
         if v.get("gem_spot") not in GEM_SPOTS:
             raise ValueError("unknown farm")
-        if v["gem_spot"] != (cfg.get("gem_spot") or "curse_street"):
+        if v["gem_spot"] != C.gem_spot() or cfg.get("gem_spot") != v["gem_spot"]:
             if C.running_now():
                 raise ValueError("stop the macro before changing the farm")
             cfg_set({"gem_spot": v["gem_spot"]})
             say("Auto gem farm (End and the queue) now does: " + GEM_SPOTS[v["gem_spot"]])
+    elif name == "gem_geto":
+        cfg_set({"gem_geto": bool(v.get("gem_geto"))})
+        say("During the queue's gem farm, Geto " + ("goes first when he is back" if v.get("gem_geto") else "is left alone"))
     elif name == "street_reset":
         n = num(v.get("street_reset_kills") or 0, 0, 10 ** 6, "kills")
         if n and n < 4:
@@ -632,10 +655,11 @@ def queue_save(steps):
         if t == "geto":
             clean.append({"type": "geto"})
         elif t == "gem":
-            if s.get("spot") == "roof":           # (the Cursed Street 30 minutes farm, as a step: 1 to 30 minutes)
-                clean.append({"type": "gem", "spot": "roof", "minutes": num(s.get("minutes", 30), 1, 30,
-                                                                             "Cursed Street farm minutes (30 at most)")})
-            elif s.get("minutes"):
+            if s.get("until") == "hour":        # (until the next xx:00: the hour's raid wins are back then)
+                clean.append({"type": "gem", "until": "hour"})
+            elif "minutes" in s and s.get("spot") != "roof":      # (0 = non-stop)
+                clean.append({"type": "gem", "minutes": num(s["minutes"], 0, 1440, "gem minutes")})
+            elif s.get("minutes"):                # (a saved Cursed Street step: an ordinary gem step now)
                 clean.append({"type": "gem", "minutes": num(s["minutes"], 1, 1440, "gem minutes")})
             else:
                 clean.append({"type": "gem", "kills": num(s.get("kills", 800), 4, 100000, "gem kills")})
@@ -646,7 +670,7 @@ def queue_save(steps):
                 st["n"] = num(s.get("n", 1), 1, 999, "raids")
             elif until == "minutes":
                 st["n"] = num(s.get("n", 10), 1, 1440, "minutes")
-            elif until != "geto":
+            elif until not in ("geto", "wins"):   # ("wins": until the hour's 15 raid wins are used)
                 raise ValueError("unknown raid step")
             clean.append(st)
         else:
@@ -731,6 +755,7 @@ def reset_session():
     STATE["run_since"] = time.time() if C.ENABLED else None
     C.session_reset()
     C.raid_gems_reset()
+    C.session_gems_reset()
     if stats is not None:
         for k in WL_KEYS:
             stats.pop(k, None)
@@ -888,6 +913,12 @@ def do(req):
     elif a == "setup_cancel":
         C.CAMP_SETUP.update(i=None, set=None, points=[], street=False)
         say("Camp setup cancelled.")
+    elif a == "discord_panel":           # the Discord & Webhook page's button: post the panel of buttons again
+        if not C.discord_set():
+            raise ValueError("fill in the bot token, the channel ID and your user ID, and switch it on first")
+        if C.PANEL["state"] != "on":
+            raise ValueError("the buttons aren't connected yet: try again in a moment")
+        C.PANEL["ask"] = True
     elif a == "webhook_test":
         threading.Thread(target=C.webhook_test, daemon=True).start()
     else:

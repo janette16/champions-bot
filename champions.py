@@ -14,6 +14,7 @@ import argparse
 import collections
 import ctypes
 import difflib
+import hashlib
 import json
 import msvcrt
 import base64
@@ -21,6 +22,8 @@ import os
 import queue
 import random
 import re
+import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -628,7 +631,8 @@ def watch_f7():
             new = [name for name in hit if not was.get(name, False)]
             if new and not (STOP.is_set() and QUEUE["stop"] == QUEUE["on"]):
                 log(f"{keep(hotkey_name(new[0]))} pressed: stopping the "
-                    + ("queue" if QUEUE["on"] else "rejoin" if REJOINING["on"]
+                    + ("auto raid" if QUEUE["on"] and QUEUE.get("auto") else "queue" if QUEUE["on"]
+                       else "rejoin" if REJOINING["on"]
                        else "path test" if PTEST["on"] else "Geto trip") + ". The macro is off.")
                 QUEUE["stop"] = QUEUE["on"]
                 STOP.set()
@@ -2207,8 +2211,17 @@ def camp_name(i):
     return f"camp {[0, 1, 3].index(i) + 1}" if street and i in (0, 1, 3) else f"{CAMP_NAMES[i]} camp"
 
 
+AFK_JUMP = 540.0     # seconds of standing before the Ant Invasion farm jumps: 9 minutes (see afk_cycle)
+
+
+def afk_mode():
+    """True for the Ant Invasion farm: stand at the boss with auto attack on (set by End / the queue, not by F6)."""
+    return (SHARED.get("cfg") or {}).get("farm_mode", "sway") == "afk"
+
+
 def farm_name():
-    return "Camp points" if points_mode() else "Camp farm" if three_camps() else "Rooftop farm"
+    return ("Ant Invasion farm" if afk_mode() else "Camp points" if points_mode() else "Camp farm" if three_camps()
+            else "Rooftop farm")
 DEFAULT_CAMPS = [[0.151, 0.362], [0.656, 0.085], [0.740, 0.325], [0.893, 0.818]]  # (from your recording)
 OLD_FARMS = {"camps3": ("My 3 camps", [0, 1, 3]), "camps4": ("Rooftop 4 camps", [0, 1, 2, 3])}
 
@@ -2373,6 +2386,77 @@ def read_gems(sct, rect):
         return None
 
 
+# --- Gems this session: ONE count for raids, Geto and the gem farm. Every reading of the gem total in the bottom
+# bar goes through session_gems(); what it went up by is added, and the time between two readings counts.
+SGEMS = {"last": None, "last_t": 0.0, "prev": None, "seen": 0, "gained": 0, "secs": 0.0, "odd": None, "odd_n": 0,
+         "looked": 0.0}
+SGEMS_STEP = 50000      # (more than this between two readings isn't farming: a misread, or gems bought / traded)
+SGEMS_GAP = 600.0       # (no reading for this long: the macro was off. That time and its gems don't count)
+SGEMS_LOCK = threading.Lock()       # (the raid loop and the queue's Geto both hand in readings)
+
+
+def session_gems_reset():
+    with SGEMS_LOCK:
+        SGEMS.update(last=None, last_t=0.0, prev=None, seen=0, gained=0, secs=0.0, odd=None, odd_n=0, looked=0.0)
+
+
+def session_gems(v, now=None):
+    """A reading of the gem total (None = couldn't read it). Gems going up are added to this session's count.
+    A lower total, or a jump of more than SGEMS_STEP, is ignored until three readings in a row agree on it: then
+    the count goes on from the new total (gems were spent: what was gained stays), or, when only ONE reading had
+    put the total higher than that, that reading was a misread and what it added is taken back."""
+    if v is None:
+        return
+    with SGEMS_LOCK:
+        _session_gems(v, mono() if now is None else now)
+
+
+def _session_gems(v, now):
+    g = SGEMS
+    if g["last"] is None or now - g["last_t"] > SGEMS_GAP:
+        g.update(last=v, last_t=now, prev=None, seen=1, odd=None, odd_n=0)
+        return
+    d = v - g["last"]
+    if 0 <= d <= SGEMS_STEP:
+        g["secs"] += now - g["last_t"]
+        if d:
+            g["gained"] += d
+            g.update(prev=g["last"], seen=1)
+        else:
+            g["seen"] += 1
+        g.update(last=v, last_t=now, odd=None, odd_n=0)
+        return
+    g["odd_n"] = g["odd_n"] + 1 if g["odd"] is not None and 0 <= v - g["odd"] <= SGEMS_STEP else 1
+    g["odd"] = v
+    if g["odd_n"] < 3:
+        return
+    if d < 0 and g["seen"] == 1 and g["prev"] is not None and v >= g["prev"]:
+        g["gained"] -= g["last"] - v            # (one misread had put it too high)
+    g["secs"] += now - g["last_t"]
+    g.update(last=v, last_t=now, prev=None, seen=1, odd=None, odd_n=0)
+
+
+def session_gems_look(sct, rect):
+    """Reads the gem total for the session count, at most every 30s (for the parts that don't read it by
+    themselves: waiting for Geto and fighting him)."""
+    now = mono()
+    if now - SGEMS["looked"] < 30:
+        return
+    SGEMS["looked"] = now
+    try:
+        session_gems(read_gems(sct, rect))
+    except Exception:
+        pass
+
+
+def gems_row():
+    """For the webhook messages: "💎 **+5,252** Gems this session (**623** per hour)", or None before the first reading."""
+    rate, gained = gems_display()
+    if not gained:
+        return None
+    return f"💎 **{gained}** Gems this session" + (f" (**{rate}** per hour)" if rate != "-" else "")
+
+
 GEMS = {"start": None, "start_t": 0.0, "last": None, "last_t": 0.0, "checked": 0.0, "told": 0.0, "hist": [],
         "fails": 0}
 
@@ -2401,6 +2485,7 @@ def gems_tick(sct, rect):
         return
     GEMS["checked"] = now
     v = read_gems(sct, rect)
+    session_gems(v, now)
     if v is None or (GEMS["last"] is not None and not (GEMS["last"] <= v <= GEMS["last"] + 20000)):
         GEMS["fails"] += 1     # (misread, or gems were spent: ignore it; three in a row: start counting again)
         if GEMS["fails"] >= 3 and v is not None:
@@ -2444,6 +2529,7 @@ def raid_gems_tick(lines, brain):
     v = gems_from_lines(lines)
     if v is None:
         return
+    session_gems(v, now)
     RGEMS["checked"] = now
     if RGEMS["start"] is None or v < RGEMS["last"] or v > RGEMS["last"] + 50000:
         # (first reading, gems were spent, or a misread: count from here)
@@ -2454,12 +2540,11 @@ def raid_gems_tick(lines, brain):
 
 
 def gems_display():
-    """For the window: ("14,880", "+1,240 this session") or ("-", "") while there's nothing to show."""
-    g = GEMS if FARMING and GEMS["start"] is not None else RGEMS
-    if g["start"] is None or g["last"] is None:
+    """For the window, Discord and the webhook: (per hour, gained this session) = ("623", "+5,252"); ("-", "")
+    before the first reading, "-" per hour in the first two minutes."""
+    if SGEMS["last"] is None:
         return "-", ""
-    gained = g["last"] - g["start"]
-    secs = g["secs"] if g is RGEMS else g["last_t"] - g["start_t"]
+    gained, secs = max(0, SGEMS["gained"]), SGEMS["secs"]
     rate = f"{gained * 3600 / secs:,.0f}" if secs >= 120 else "-"
     return rate, f"+{gained:,}"
 
@@ -2592,6 +2677,8 @@ def street_mode(on, kind="street"):
         if kind == "roof":
             roof_set_saved()
             cfg["farm_mode"], cfg["camp_set"] = "points", GEM_PATH2_SET
+        elif kind == "ant":
+            cfg["farm_mode"] = "afk"         # (the Ant Invasion farm: stand at the boss, auto attack on)
         else:
             cfg["farm_mode"] = "camps3"
     elif STREET["prev"] is not None:
@@ -2605,15 +2692,16 @@ def street_mode(on, kind="street"):
         ROOF["until"] = None
 
 
-GEM_SPOT_NAMES = {"curse_street": "Curse City - Street 3 Camps",
-                  "curse_roof30": "Cursed Street 30 minutes farm"}
+# (v23: "Curse City - Street 3 Camps" is gone from the list; a setting that still says it means the first one here)
+# (also gone: "Cursed Street 30 minutes farm". A setting or a queue step that still names one of them gets Ant Invasion.)
+GEM_SPOT_NAMES = {"ant_boss": "Ant Invasion - Boss camps"}
 ROOF = {"until": None, "min": 30}   # (the rooftop farm's minutes end here: then the trip again)
 ROOF_MINUTES = 30
 
 
 def gem_spot():
     spot = (SHARED.get("cfg") or {}).get("gem_spot")
-    return spot if spot in GEM_SPOT_NAMES else "curse_street"
+    return spot if spot in GEM_SPOT_NAMES else "ant_boss"
 
 
 def roof_set_saved():
@@ -2651,12 +2739,79 @@ def roof_trip(hwnd, rect, in_champion=False, who="Go to gem spot"):
     return True
 
 
+def boss_marker(sct, rect):
+    """Ant Invasion's "Boss" marker (a red helmet with the word Boss under it, in the upper middle of the screen:
+    "Click to warp"): where to click it (the helmet), or None when it isn't in view."""
+    for text, r in lines_in(sct, rect, (0.2, 0.03, 0.8, 0.6)):
+        if logic.normalize(text) == "boss":
+            a, b, c, d = r
+            return (a + c) // 2, int(b - 1.6 * (d - b))
+    return None
+
+
+ANT_STEP = [[0.0, "w", 1.0], [0.0, "a", 1.0]]      # (after the Boss marker's warp: W and A held together for 1 second)
+
+
+def ant_trip(hwnd, rect, who="Go to gem spot", direct=False):
+    """The Ant Invasion farm's trip: Travel > Champion City (skipped when direct: the queue), Travel > Ant
+    Invasion, click the Boss marker (it warps you in front of the boss, with camps all around), W + A held for
+    1 second, auto attack on.
+    That is the whole farm: you stand there and your champions fight whatever comes in range. True when it got
+    there. Stop keys stop it (Stopped)."""
+    PILL_BASE["pink"] = None
+    with mss.MSS() as sct:
+        if not direct and not town_travel(sct, rect, "Champion City", "champion", who=who):
+            return False
+        if not town_travel(sct, rect, "Ant Invasion", "ant", who=who):
+            return False
+        if not focus(hwnd):
+            log(f"!! {who}: couldn't bring Roblox to the front")
+            return False
+        spot = None
+        for _ in range(10):                   # (the marker shows a moment after landing)
+            spot = boss_marker(sct, rect)
+            if spot:
+                break
+            pause(1.0)
+        if not spot:
+            log(f"!! {who}: can't see the Boss marker in Ant Invasion (upper middle of the screen)")
+            return False
+        for attempt in range(3):
+            log(f"{who}: clicking the Boss marker (it warps to the boss)" + (f", try {attempt + 1}" if attempt else ""))
+            click_at(*spot)
+            pause(3.0)
+            again = boss_marker(sct, rect)
+            if not again or abs(again[0] - spot[0]) + abs(again[1] - spot[1]) > 0.04 * rect["width"]:
+                break                         # (gone, or somewhere else on the screen: we moved)
+            spot = again
+        else:
+            log(f"!! {who}: the Boss marker is still in the same place after 3 clicks: the warp didn't happen")
+            return False
+        log(f"{who}: W + A for 1 second")
+        focus(hwnd)
+        play_timed(ANT_STEP)
+        pause(0.3)
+        set_auto_attack(sct, rect, True, who)
+    street_mode(True, "ant")
+    log(f"{who}: at the boss in Ant Invasion with auto attack on: farming from here")
+    return True
+
+
 def gem_trip(hwnd, rect, in_champion=False, who="Go to gem spot", spot=None, roof_min=None):
     """To the farm picked under Auto gem farm. The street: the whole trip up to twice; if it doesn't work out (camps
     not found, Sakura-Dori sign not found), the Cursed Street 30 minutes farm instead (after 30 minutes the street
     is tried again). True when it is at a farm. spot / roof_min: a queue step's own farm and minutes (30 at most)."""
     spot = spot or gem_spot()
     roof_min = max(1.0, min(float(roof_min or ROOF_MINUTES), ROOF_MINUTES))
+    if spot == "ant_boss":
+        for attempt in (1, 2):
+            if ant_trip(hwnd, rect, who, direct=in_champion and attempt == 1):
+                ROOF["until"] = None
+                return True
+            if attempt == 1:
+                log(f"{who}: that didn't work out: the Ant Invasion trip again (2/2)")
+        log(f"!! {who}: couldn't get to the Ant Invasion farm (send me the log / a video)")
+        return False
     if spot == "curse_street":
         street_mode(True)
         if goto_retry(hwnd, rect, tries=2, in_champion=in_champion):
@@ -2689,12 +2844,14 @@ def goto_gem_spot():
         rect = client_rect(hwnd)
         if rect is None:
             return
-        log(f"Go to gem spot ({GEM_SPOT_NAMES[gem_spot()]}): Travel > Champion City > Curse City, then the walk. "
-            f"{keep(gem_key_name())} again stops it.")
+        log(f"Go to gem spot ({GEM_SPOT_NAMES[gem_spot()]}): "
+            + ("Travel > Champion City > Ant Invasion, then the Boss marker. " if gem_spot() == "ant_boss"
+               else "Travel > Champion City > Curse City, then the walk. ")
+            + f"{keep(gem_key_name())} again stops it.")
         ok = gem_trip(hwnd, rect)
         mode = (SHARED.get("cfg") or {}).get("farm_mode", "sway")
-        if ok and mode in ("camps3", "points") and not (ENABLED or FARMING):
-            log("Go to gem spot: starting the camp farm (like F6)")
+        if ok and mode in ("camps3", "points", "afk") and not (ENABLED or FARMING):
+            log("Go to gem spot: starting the farm (like F6)")
             FARM_PRESSED.set()
         elif ok:
             log("Go to gem spot: there (something else is running, so the farm didn't start)")
@@ -2709,10 +2866,40 @@ def goto_gem_spot():
             street_mode(False)          # (no farm started: back to the mode picked for F6)
 
 
+CHAT_ICON = (135, 31)      # the chat bubble in Roblox's top bar, from the window's top left corner (100% scaling)
+CHAT_WORDS = ("send quick words", "use quick words to coordinate gameplay", "to chat click here or press",
+              "chat isn't available in your region")
+
+
+def chat_open(sct, rect):
+    """Roblox's chat window is open (top left: it covers the Travel button and the top of the Travel list): its
+    own lines are there, or the game's "... summoned ..." messages."""
+    lines = lines_in(sct, rect, (0, 0.03, 0.45, 0.42))
+    if any(logic.has_phrase(lines, words, 0.8) for words in CHAT_WORDS):
+        return True
+    return sum(1 for text, _r in lines if " summoned " in f" {text.lower()} ") >= 2
+
+
+def chat_close(sct, rect, who="Go to gem spot"):
+    """If the chat window is open: click the chat bubble at the top (that closes it), up to twice. True when the
+    chat is closed (or was never open)."""
+    if not chat_open(sct, rect):
+        return True
+    for attempt in range(2):
+        log(f"{who}: the chat is open (it covers the Travel button): closing it with the chat bubble at the top")
+        click_at(rect["left"] + CHAT_ICON[0], rect["top"] + CHAT_ICON[1])
+        pause(0.8)
+        if not chat_open(sct, rect):
+            return True
+    log(f"!! {who}: the chat is still open: close it yourself (the chat bubble at the top left)")
+    return False
+
+
 def town_travel(sct, rect, town, key, open_menu=True, who="Go to gem spot"):
     """Travel > town > its button, then wait for the loading screen to come and go. In the town you're
     already in, the button says "Return" (back to that town's spawn, no loading screen)."""
     def open_travel():
+        chat_close(sct, rect, who)      # (an open chat window covers the Travel button)
         # (the Travel button: click the middle of its square (the globe), not the word under it)
         hit = logic.has_phrase(lines_in(sct, rect, (0, 0.1, 0.2, 0.8)), "travel", 0.8)
         if hit:
@@ -3164,6 +3351,22 @@ GETO_WALK = [[0.0, "w", 3.975], [0.281, "q", 0.129], [0.797, "q", 0.146], [1.26,
 
 
 GETO_INFO = {"due": None, "kills": 0}   # when Geto is back (mono()), from his "Respawns in m:ss"
+GETO_RESPAWN = 240                      # seconds from his death until he is back (4:00 since the game's Dec 2026 update; 5:00 before)
+
+
+def geto_soon():
+    """Worth going to Geto now: he is back, or will be within your wait (Queue page) once the trip is done. Not
+    known yet: True."""
+    due = GETO_INFO["due"]
+    wait = float((SHARED.get("cfg") or {}).get("geto_wait", 60) or 0)
+    return due is None or mono() >= due - 45 - wait
+
+
+def geto_due():
+    """Geto is back, or will be by the time the trip to him is done (about 45 s), going by his "Respawns in" timer.
+    Not known yet (never been to him): True, so the first trip finds out."""
+    due = GETO_INFO["due"]
+    return due is None or mono() >= due - 45
 
 
 def geto_webhook(hwnd, text):
@@ -3181,8 +3384,8 @@ def geto_webhook(hwnd, text):
     rows = [f"Geto farm finished" + (f", back to **{nxt}**." if nxt else "."), "",
             f"👹 Geto done: **{GETO_INFO['kills']}**",
             f"🕐 Session: **{when}**",
-            f"✅ **{wins}** W · ❌ **{losses}** L · 🏁 **{int(wins) + int(losses)}** raids",
-            f"-# {text}"]
+            f"✅ **{wins}** W · ❌ **{losses}** L · 🏁 **{int(wins) + int(losses)}** raids"] + \
+           ([gems_row()] if gems_row() else []) + [f"-# {text}"]
     embed = {"title": "✅ Geto defeated", "color": 0x7EE081, "description": "\n".join(rows),
              "footer": {"text": "Champions Raid Macro - by XinRosa"},
              "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
@@ -3324,6 +3527,7 @@ def geto_run(hwnd, rect, who="Geto", in_champion=False):
         wait_max = float((SHARED.get("cfg") or {}).get("geto_wait", 60) or 0)
         just_died = None          # (he died a moment ago, e.g. killed on the way in: still claim his chest)
         while True:
+            session_gems_look(sct, rect)
             bar = geto_bar(sct, rect)
             if bar and bar[0] > 0:
                 break
@@ -3333,8 +3537,8 @@ def geto_run(hwnd, rect, who="Geto", in_champion=False):
             left = respawn_left(sct, rect)
             if left is not None:
                 GETO_INFO["due"] = mono() + left
-                if left >= 140:                     # (died in the last ~2.5 min: his chest / rewards are still ours)
-                    just_died = 300 - left
+                if left >= GETO_RESPAWN - 160:      # (died in the last ~2.5 min: his chest / rewards are still ours)
+                    just_died = GETO_RESPAWN - left
                     log(f"{who}: he just died (back in {left // 60}:{left % 60:02d}): claiming his chest")
                     break
                 if left > wait_max:
@@ -3382,10 +3586,11 @@ def geto_run(hwnd, rect, who="Geto", in_champion=False):
                     told1 = mono()
                     b2 = geto_bar(sct, rect)
                     log(f"{who}: still fighting" + (f" ({b2[0]:,}/{b2[1]:,})" if b2 else ""))
+                session_gems_look(sct, rect)
                 pause(0.7)
         if just_died is None:
             log(f"{who}: dead after {mono() - t1:.0f}s: E, then waiting for the rewards")
-            GETO_INFO["due"] = mono() + 300      # (5 min; the "Respawns in" timer below is more exact)
+            GETO_INFO["due"] = mono() + GETO_RESPAWN      # (the "Respawns in" timer below is more exact)
             timer_read = False
         else:
             timer_read = just_died > 0
@@ -3463,7 +3668,11 @@ def geto_test():
 # --- the queue (F5): Geto, raids and the gem farm in the order you set in Tune, round and round ---------------
 
 QUEUE = {"on": False, "stop": False}
-DEFAULT_QUEUE = [{"type": "geto"}, {"type": "raid", "until": "geto"}]
+# (v23: the first queue is Geto, the hour's raids, then the gem farm until the raids are back)
+DEFAULT_QUEUE = [{"type": "geto"}, {"type": "raid", "until": "wins"}, {"type": "gem", "until": "hour"}]
+# Auto raid (F4): the hour's 15 raids, then the gem farm until xx:00, and again. The queue's loop runs these two
+# steps (QUEUE["auto"] is on meanwhile; your own queue on the Queue page stays as it is).
+AUTO_RAID_LOOP = [{"type": "raid", "until": "wins"}, {"type": "gem", "until": "hour"}]
 
 
 def queue_list(cfg):
@@ -3475,20 +3684,25 @@ def step_name(step):
     t = step.get("type")
     if t == "geto":
         return "Geto"
-    if t == "gem" and step.get("spot") == "roof":
-        return f"Cursed Street farm: {int(step.get('minutes') or 30)} min"
-    if t == "gem" and gem_spot() == "curse_roof30":
-        return "Gem Farm - 30 Minutes"
     if t == "gem":
-        if step.get("minutes"):
-            return f"Gem farm: {int(step.get('minutes') or 10)} min"
-        return f"Gem farm: {int(step.get('kills', 800) or 800)} kills"
+        if step.get("until") == "hour":
+            return "Gem farm: until xx:00 (the raid wins are back)"
+        if step.get("until") == "free":
+            return "Gem farm: until the queue has something to do"
+        if "minutes" in step:
+            return f"Gem farm: {int(step['minutes'])} min" if float(step["minutes"] or 0) > 0 else "Gem farm: non-stop"
+        return f"Gem farm: {GEM_KILLS_MINUTES} min"     # (an old "N kills" step: there are no camps to count any more)
     until = step.get("until", "geto")
+    if until == "wins":
+        return f"Raid at xx:00: until the hour's {logic.RAID_WINS} wins are used"
     if until == "raids":
         return f"Raid: {int(step.get('n', 1) or 1)} raid(s)"
     if until == "minutes":
         return f"Raid: {int(step.get('n', 10) or 10)} min (finishes the raid it's in)"
     return "Raid: until Geto is back (finishes the raid it's in)"
+
+
+GEM_KILLS_MINUTES = 15     # what a saved "Gem farm: N kills" step runs for now (kills were counted at the street's camps)
 
 
 def qwait(seconds):
@@ -3560,6 +3774,8 @@ def queue_raid(hwnd, rect, step):
     runs0, t0 = brain.runs, mono()
 
     def leave():
+        if until == "wins":
+            return False                # (it ends by itself when the results window says no wins are left)
         if until == "raids":
             return brain.runs - runs0 >= n
         if until == "minutes":
@@ -3583,57 +3799,149 @@ def queue_raid(hwnd, rect, step):
         brain.leave_fn = None
 
 
-def queue_gem(hwnd, rect, step, in_champion=False):
+def step_idle(step):
+    """Why this step of the queue can't do anything right now (a line for the log), or None when it can."""
+    brain = SHARED.get("brain")
+    if step.get("type") == "raid" and brain is not None and brain.raids_out():
+        return ("the hour's raid wins are used up (raids are back at "
+                + time.strftime("%H:%M", time.localtime(brain.raids_back)) + ")")
+    if step.get("type") == "geto" and not geto_soon():
+        left = max(0, int(GETO_INFO["due"] - mono()))
+        return f"Geto is dead (back in {left // 60}:{left % 60:02d})"
+    return None
+
+
+def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
+    """A gem step of the queue. minutes 0 = non-stop; "until": "hour" = until the next xx:00; until_fn (the queue's
+    own filler when nothing else can run): until it says so."""
     cfg = SHARED.get("cfg") or {}
-    roof_step = step.get("spot") == "roof"   # (a "Cursed Street farm: N min" step: that farm, N minutes, 30 at most)
-    roof = roof_step or gem_spot() == "curse_roof30"   # (the Cursed Street 30 minutes farm: 30 minutes, whatever the step says)
-    minutes = float(step.get("minutes") or 0) if not roof else 0.0   # (minutes: farm that long, from the start)
-    kills = int(step.get("kills", 800) or 800) if not (minutes or roof) else 10 ** 9
-    with mss.MSS() as sct:
-        set_auto_attack(sct, rect, False, "Queue: gem farm")    # (off: the gem farm clicks the camps itself)
-    if not gem_trip(hwnd, rect, in_champion=in_champion, who="Queue: gem farm",
-                    spot="curse_roof30" if roof_step else None,
-                    roof_min=min(30.0, float(step.get("minutes") or 30)) if roof_step else None):
+    roof_step = False                        # (the "Cursed Street farm: N min" step is gone: a saved one farms the
+    spot = gem_spot()                        # picked farm for its minutes)
+    roof = False
+    to_hour = step.get("until") == "hour" and not roof    # (until the next xx:00: the raid wins are back then)
+    if roof or to_hour or until_fn is not None:
+        minutes = 0.0
+    elif "minutes" in step:
+        minutes = max(0.0, float(step.get("minutes") or 0))      # (0: non-stop)
+    else:
+        minutes = float(GEM_KILLS_MINUTES)                       # (an old "N kills" step)
+    roof_min = min(30.0, float(step.get("minutes") or 30)) if roof_step else float(ROOF_MINUTES)
+    hour_end = logic.next_hour() if to_hour else None
+    if roof:
+        with mss.MSS() as sct:
+            set_auto_attack(sct, rect, False, "Queue: gem farm")    # (off: that farm clicks the camps itself)
+
+    def trip(landed):
+        # (in the queue always straight to Ant Invasion: after a raid's Return you are in Champion City anyway,
+        # and from Curse City (Geto) it is one Travel as well)
+        return gem_trip(hwnd, rect, in_champion=True, who="Queue: gem farm", spot=spot,
+                        roof_min=roof_min if roof_step else None)
+    if not trip(in_champion):
         street_mode(False)
         return False
     bot_mode(want_farm=True)
     farm = SHARED.get("farm") or {}
     told = t_farm = mono()
-    while farm.get("done", 0) * 4 < kills:      # (finished camps, not camps clicked)
+    geto_at = 0.0
+    while True:
         if minutes and mono() - t_farm >= minutes * 60:
             break
-        if ROOF["until"] and mono() >= ROOF["until"]:
-            log(f"Queue: {ROOF['min']:g} minutes on the rooftop done")
+        if hour_end and time.time() >= hour_end:
+            log("Queue: gem farm: it is " + time.strftime("%H:%M") + ", the raid wins are back")
+            break
+        if until_fn is not None and until_fn():
+            log("Queue: gem farm: the queue has something to do again")
+            break
+        if roof and (mono() - t_farm >= roof_min * 60 or (ROOF["until"] and mono() >= ROOF["until"])):
+            log(f"Queue: {roof_min:g} minutes on the rooftop done")
             break
         if not FARMING and not REJOINING["on"] and not REJOIN.get("pending"):
             log("!! Queue: the gem farm went off: stopping the queue")
             return None
+        if cfg.get("gem_geto") and FARMING and not REJOINING["on"] and geto_due() and mono() - geto_at > 120:
+            # "During the gem farm, go to Geto when he is back": he takes over, then the farm again
+            geto_at = mono()
+            log("Queue: gem farm: Geto is back: to him first, then the gem farm again")
+            bot_mode(want_farm=False)
+            GETO_INFO["next"] = "Gem Farm"
+            geto_run(hwnd, rect, who="Queue: Geto (during the gem farm)", in_champion=True)   # (straight to Curse City)
+            if geto_due():                         # (his timer wasn't read: not straight back to him)
+                GETO_INFO["due"] = mono() + GETO_RESPAWN
+            if not trip(False):
+                street_mode(False)
+                return False
+            bot_mode(want_farm=True)
+            farm = SHARED.get("farm") or {}
+            continue
         if mono() - told > 300:
             told = mono()
-            log(f"Queue: gem farm {farm.get('done', 0) * 4} kills" + (f", {int((mono() - t_farm) // 60)}/"
-                                                                   f"{minutes:.0f} min" if minutes else f"/{kills}"))
+            log(f"Queue: gem farm {int((mono() - t_farm) // 60)} min"
+                + (f" of {minutes:.0f}" if minutes else f", until {time.strftime('%H:%M', time.localtime(hour_end))}"
+                   if hour_end else " (non-stop)" if until_fn is None else ""))
         qwait(2.0)
-    log(f"Queue: gem step done ({farm.get('done', 0) * 4} kills)")
+    mins = int((mono() - t_farm) // 60)
+    log(f"Queue: gem step done ({mins} min)")
     try:
-        farm_webhook(cfg, hwnd, farm, f"Queue · gem farm step done · {farm.get('done', 0) * 4} kills")
+        farm_webhook(cfg, hwnd, farm, f"Queue \u00b7 gem farm step done \u00b7 {mins} min")
     except Exception as exc:
         log(f"!! Webhook (gem farm): {type(exc).__name__}: {exc}")
     bot_mode(want_farm=False)
     return True
 
 
-def queue_run():
-    QUEUE.update(on=True, stop=False)
-    STOP.clear()
+def queue_run(auto=False):
+    """The queue's loop. auto: Auto raid (F4) instead of your queue: AUTO_RAID_LOOP's two steps."""
     cfg = SHARED.get("cfg") or {}
-    steps = queue_list(cfg)
-    log("Queue is ON (F5 stops it): " + " > ".join(step_name(x) for x in steps) + " > (again)")
+    steps = [dict(x) for x in AUTO_RAID_LOOP] if auto else queue_list(cfg)
+    QUEUE.update(on=True, stop=False, auto=bool(auto), steps=steps if auto else None)
+    STOP.clear()
+    if auto:
+        log("Auto raid is ON (F4 stops it): " + " > ".join(step_name(x) for x in steps) + " > (again). It runs "
+            "like a queue of these two steps: its lines in the log start with \"Queue:\".")
+    else:
+        log("Queue is ON (F5 stops it): " + " > ".join(step_name(x) for x in steps) + " > (again)")
     fails, i, prev = 0, 0, None
     rescued = -1e9                   # (when the queue last rejoined for a fresh start)
+    skipped = 0                      # (steps skipped in a row because they can't do anything right now)
     try:
         while True:
             step = steps[i % len(steps)]
             QUEUE["i"], QUEUE["step"] = i % len(steps), step_name(step)     # (for the window: which step it's on)
+            idle = step_idle(step)
+            if idle:
+                # a step that can't do anything right now is skipped: a raid step while the hour's 15 wins are
+                # used up, Geto while he is dead for longer than your wait. (Never because of the clock alone:
+                # the queue just goes on in its order.)
+                skipped += 1
+                if skipped >= len(steps):
+                    # nothing in the queue can run right now (only raid steps and the wins are used; only Geto and
+                    # he is dead): the gem farm fills the time until something can
+                    log(f"Queue: nothing to do right now ({idle}): gem farm until then")
+                    hwnd = find_roblox_window()
+                    rect = client_rect(hwnd) if hwnd else None
+                    ok = False
+                    if hwnd is not None and rect is not None and focus(hwnd):
+                        with mss.MSS() as sct:
+                            leave_results(sct, rect)
+                        ok = queue_gem(hwnd, rect, {"type": "gem", "until": "free"},
+                                       until_fn=lambda: any(not step_idle(x) for x in steps))
+                    if ok is None:
+                        return
+                    skipped = 0
+                    if ok:
+                        fails, prev = 0, "gem"
+                    else:
+                        fails += 1
+                        if fails >= 3:
+                            log("!! Queue: couldn't get to the gem farm 3 times in a row: stopping the queue (send "
+                                "me the log)")
+                            return
+                        qwait(10)
+                    continue
+                log(f"Queue: step {i % len(steps) + 1}/{len(steps)}: {step_name(step)}: skipped, {idle}")
+                i += 1
+                continue
+            skipped = 0
             hwnd = find_roblox_window()
             rect = client_rect(hwnd) if hwnd else None
             if hwnd is None or rect is None or not focus(hwnd):
@@ -3658,7 +3966,9 @@ def queue_run():
                         after = steps[(i + 1) % len(steps)]
                         GETO_INFO["next"] = {"raid": "Raids", "gem": "Gem Farm", "geto": "Geto"}.get(
                             after.get("type"), "the queue")
-                        ok = geto_run(hwnd, rect, who="Queue: Geto", in_champion=ok == "landed")
+                        # (in the queue always straight to Curse City: from a raid's Return, from the gem farm in
+                        # Ant Invasion, from anywhere)
+                        ok = geto_run(hwnd, rect, who="Queue: Geto", in_champion=True)
                         if ok == "later":
                             ok = True
                     elif kind == "gem":
@@ -3702,7 +4012,7 @@ def queue_run():
         brain = SHARED.get("brain")
         if brain is not None:
             brain.leave_fn = None
-        QUEUE.update(on=False, stop=False, i=None, step=None)
+        QUEUE.update(on=False, stop=False, i=None, step=None, auto=False, steps=None)
         try:
             if ENABLED:
                 F7_PRESSED.set()
@@ -3732,10 +4042,11 @@ def start_geto_test():
 
 
 def start_auto_raid_test():
-    if AUTORAID["on"] or GOTO["on"] or ENABLED or FARMING:
-        log("!! Auto raid: stop the raid macro / gem farm / gem trip first")
+    """F4 / Auto raid: the hour's raids, then the gem farm until xx:00, and again (AUTO_RAID_LOOP)."""
+    if AUTORAID["on"] or GOTO["on"] or ENABLED or FARMING or GETO["on"] or QUEUE["on"]:
+        log("!! Auto raid: stop the raid macro / gem farm / gem trip / queue first")
         return
-    threading.Thread(target=auto_raid_test, daemon=True, name="autoraid").start()
+    threading.Thread(target=queue_run, kwargs={"auto": True}, daemon=True, name="autoraid").start()
 
 def goto_run(hwnd, rect, in_champion=False):
     """Champion City (or Return there), Curse City, the walk, zoom out. True if the Sakura-Dori sign is in view at
@@ -3886,13 +4197,19 @@ def farm_webhook(cfg, hwnd, farm, title):
     now = mono()
     r_secs = max(1.0, now - farm.get("round_t", now))
     t_secs = max(1.0, now - farm.get("start_t", now))
-    rows = [f"🏕 **{farm.get('round_camps', 0)}** camps · ⚔ **{farm.get('round_camps', 0) * 4}** kills this round "
+    afk = afk_mode()
+    rows = [f"🐜 Standing at the boss in **Ant Invasion** ({int(t_secs // 60)}m {int(t_secs % 60):02d}s)"] if afk else [
+            f"🏕 **{farm.get('round_camps', 0)}** camps · ⚔ **{farm.get('round_camps', 0) * 4}** kills this round "
             f"({int(r_secs // 60)}m {int(r_secs % 60):02d}s)"]
     base = farm.get("round_gems") if farm.get("round_gems") is not None else GEMS["start"]
     if GEMS["last"] is not None and base is not None:
         got = GEMS["last"] - base
         rows.append(f"💎 **+{got:,}** gems this round · **{got * 3600 / r_secs:,.0f}**/h")
-    if GEMS["last"] is not None and GEMS["start"] is not None:
+    if gems_row():
+        rows.append(gems_row())
+    if afk and GEMS["last"] is not None:
+        rows.append(f"-# total {GEMS['last']:,}")
+    elif GEMS["last"] is not None and GEMS["start"] is not None:
         allg = GEMS["last"] - GEMS["start"]
         rows.append(f"-# All: {farm.get('done', 0)} camps · {farm.get('done', 0) * 4} kills · +{allg:,} gems · "
                     f"{allg * 3600 / t_secs:,.0f}/h · {int(t_secs // 3600)}h {int(t_secs % 3600 // 60):02d}m · "
@@ -5436,17 +5753,20 @@ def discord_set():
     return (token, chan, owner) if ok else None
 
 
-def discord_call(token, method, path, payload=None, image=None, timeout=15):
-    """One call to Discord's API as your bot. Returns the decoded answer (or None for an empty one)."""
+def discord_call(token, method, path, payload=None, image=None, timeout=15, file=None):
+    """One call to Discord's API as your bot. Returns the decoded answer (or None for an empty one). image: a jpg
+    to attach; file: any file to attach, as (name, type, bytes)."""
+    if image is not None and file is None:
+        file = ("roblox.jpg", "image/jpeg", image)
     headers = {"Authorization": "Bot " + token,
                "User-Agent": "DiscordBot (https://github.com/janette16/champions-bot, 22)"}
     data = None
-    if image is not None:
+    if file is not None:
         boundary = uuid.uuid4().hex
         data = (f'--{boundary}\r\nContent-Disposition: form-data; name="payload_json"\r\n'
                 f'Content-Type: application/json\r\n\r\n{json.dumps(payload or {})}\r\n'
-                f'--{boundary}\r\nContent-Disposition: form-data; name="files[0]"; filename="roblox.jpg"\r\n'
-                f'Content-Type: image/jpeg\r\n\r\n').encode() + image + f"\r\n--{boundary}--\r\n".encode()
+                f'--{boundary}\r\nContent-Disposition: form-data; name="files[0]"; filename="{file[0]}"\r\n'
+                f'Content-Type: {file[1]}\r\n\r\n').encode() + file[2] + f"\r\n--{boundary}--\r\n".encode()
         headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
     elif payload is not None:
         data = json.dumps(payload).encode("utf-8")
@@ -5460,16 +5780,20 @@ def discord_call(token, method, path, payload=None, image=None, timeout=15):
 def discord_status_text():
     brain, cfg = SHARED.get("brain"), SHARED.get("cfg") or {}
     doing = ("Paused" if PAUSE["on"] else "Rejoining" if REJOINING["on"] else
-             "Queue: " + str(QUEUE.get("step") or "starting") if QUEUE["on"] else "Geto" if GETO["on"] else
+             ("Auto raid: " if QUEUE.get("auto") else "Queue: ") + str(QUEUE.get("step") or "starting")
+             if QUEUE["on"] else "Geto" if GETO["on"] else
              "Going into a raid" if AUTORAID["on"] else "Going to the gem spot" if GOTO["on"] else
              "Raid macro" if ENABLED else "Gem farm" if FARMING else "Idle")
     lines = ["**" + doing + "**"]
     if brain is not None:
         w, l = brain.session.get("wins", 0), brain.session.get("losses", 0)
         lines.append(f"Raids this session: {brain.runs} ({w} won, {l} lost)")
+        left = brain.wins_now()
+        if left is not None:
+            lines.append(f"Wins left this hour: {'' if left[1] else 'about '}{left[0]}/{logic.RAID_WINS}")
     rate, gained = gems_display()
     if gained:
-        lines.append(f"Gems: {gained}" + (f" ({rate} per hour)" if rate != "-" else ""))
+        lines.append(f"{gained} Gems this session" + (f" ({rate} per hour)" if rate != "-" else ""))
     if GETO_INFO.get("kills"):
         lines.append(f"Geto kills: {GETO_INFO['kills']}")
     return "\n".join(lines)
@@ -5493,21 +5817,24 @@ def discord_command(text):
         pause_set(False)
         return "Resumed.", None
     if cmd in ("!stop", "stop"):
-        if not running_now():
+        if not remote_stop():
             return "Nothing is running.", None
-        log("Discord: !stop: stopping. The macro is off.")
-        QUEUE["stop"] = QUEUE["on"]
-        STOP.set()
-        if ENABLED and not QUEUE["on"]:
-            F7_PRESSED.set()
-        elif FARMING and not QUEUE["on"]:
-            FARM_PRESSED.set()
-        return "Stopped. The macro is off. (It can only be started again at the PC.)", None
+        return "Stopped. The macro is off. (`!start`, or Start on the panel, starts it again.)", None
+    if cmd in ("!start", "start"):
+        try:
+            return "Started: " + remote_start(panel_mode()) + ".", None
+        except ValueError as exc:
+            return f"Not started: {exc}.", None
+    if cmd in ("!panel", "panel"):
+        if PANEL["state"] != "on":
+            return "The buttons aren't connected yet. Try again in a moment.", None
+        PANEL["ask"] = True
+        return "Posting the panel.", None
     if cmd in ("!screenshot", "!shot", "screenshot"):
         shot = webhook_shot(find_roblox_window())
         return ("Roblox right now:" if shot else "Can't see the Roblox window (closed or minimized)."), shot
     if cmd in ("!help", "help", "!commands"):
-        return "`!status`  `!pause`  `!resume`  `!stop`  `!screenshot`", None
+        return "`!status`  `!pause`  `!resume`  `!stop`  `!start`  `!screenshot`  `!panel`", None
     return None, None
 
 
@@ -5569,6 +5896,562 @@ def discord_loop():
             if DISCORD["fail"] >= 3:
                 DISCORD.update(state="warn", text=f"can't reach Discord ({type(exc).__name__})")
             time.sleep(min(60.0, 5.0 * DISCORD["fail"]))
+
+
+# --- Discord panel: buttons in your channel (Start, Pause / Resume, Stop, Status, Screenshot, Send log, Restart
+# Roblox, and what Start runs). A button press reaches the macro over a live connection to Discord (its "gateway":
+# one outgoing connection, no open port, no extra package); the typed commands above keep working without it.
+# Only the owner's presses do anything. The token goes to Discord only: never into the log.
+
+DISCORD_GATEWAY = "wss://gateway.discord.gg/?v=10&encoding=json"
+PANEL_MODES = (("queue", "Queue", "Your loop of steps; the gem farm fills the time when no step can run"),
+               ("autoraid", "Auto raid", "The hour's 15 raids, then the gem farm until xx:00, and again"),
+               ("gemtrip", "Auto gem farm", "The farm picked on the Gem Farm page, non-stop"))
+PANEL = {"state": "off", "id": None, "chan": None, "last": "", "sig": None, "edited": 0.0, "ask": False,
+         "restart": False, "tried": 0.0}
+LOG_MINUTES = 30     # "Send log" on the panel: this much of the log (the window's Send log makes the long one)
+
+
+class WSClosed(Exception):
+    """The other side closed the websocket (code: its close code, 1006 = the connection just dropped)."""
+    def __init__(self, code, why=""):
+        super().__init__(f"closed ({code})")
+        self.code = code
+
+
+class WebSocket:
+    """A small websocket client (RFC 6455), enough for Discord's gateway: text messages both ways, ping / pong,
+    split messages, close. wss:// (TLS, the certificate is checked) or ws://."""
+
+    def __init__(self, url, timeout=20):
+        u = urllib.parse.urlsplit(url)
+        secure = u.scheme == "wss"
+        host, port = u.hostname, u.port or (443 if secure else 80)
+        raw = socket.create_connection((host, port), timeout=timeout)
+        try:
+            self.sock = ssl.create_default_context().wrap_socket(raw, server_hostname=host) if secure else raw
+            self.buf, self.parts, self.lock = bytearray(), [], threading.Lock()
+            key = base64.b64encode(os.urandom(16)).decode()
+            path = (u.path or "/") + ("?" + u.query if u.query else "")
+            where = host if port in (80, 443) else f"{host}:{port}"
+            self.sock.sendall((f"GET {path} HTTP/1.1\r\nHost: {where}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                               f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
+                               "User-Agent: XinRosaMacro\r\n\r\n").encode("ascii"))
+            head = b""
+            while b"\r\n\r\n" not in head:
+                chunk = self.sock.recv(4096)
+                if not chunk or len(head) > 65536:
+                    raise OSError("no websocket answer")
+                head += chunk
+            head, rest = head.split(b"\r\n\r\n", 1)
+            lines = head.decode("latin-1").split("\r\n")
+            if len(lines[0].split()) < 2 or lines[0].split()[1] != "101":
+                raise OSError("the websocket was refused")
+            got = {l.split(":", 1)[0].strip().lower(): l.split(":", 1)[1].strip() for l in lines[1:] if ":" in l}
+            want = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
+            if got.get("sec-websocket-accept") != want.decode():
+                raise OSError("the websocket answer doesn't match")
+            self.buf += rest
+            self.sock.settimeout(1.0)
+        except BaseException:
+            raw.close()
+            raise
+
+    def send(self, data, opcode=1):
+        data = data.encode("utf-8") if isinstance(data, str) else bytes(data)
+        n, mask = len(data), os.urandom(4)
+        head = bytes([0x80 | opcode]) + (bytes([0x80 | n]) if n < 126 else
+                                         bytes([0x80 | 126]) + n.to_bytes(2, "big") if n < 65536 else
+                                         bytes([0x80 | 127]) + n.to_bytes(8, "big"))
+        body = bytes(b ^ mask[i & 3] for i, b in enumerate(data))    # (what a client sends is always masked)
+        with self.lock:
+            self.sock.sendall(head + mask + body)
+
+    def _frame(self):
+        """One whole frame out of what has arrived: (last piece?, opcode, data); None while it isn't all there."""
+        b = self.buf
+        if len(b) < 2:
+            return None
+        n, i = b[1] & 0x7F, 2
+        if n == 126:
+            if len(b) < 4:
+                return None
+            n, i = int.from_bytes(b[2:4], "big"), 4
+        elif n == 127:
+            if len(b) < 10:
+                return None
+            n, i = int.from_bytes(b[2:10], "big"), 10
+        if n > 32_000_000:
+            raise OSError("a websocket message is too big")
+        mask = None
+        if b[1] & 0x80:
+            if len(b) < i + 4:
+                return None
+            mask, i = bytes(b[i:i + 4]), i + 4
+        if len(b) < i + n:
+            return None
+        data = bytes(b[i:i + n])
+        if mask:
+            data = bytes(x ^ mask[j & 3] for j, x in enumerate(data))
+        fin, op = bool(b[0] & 0x80), b[0] & 0x0F
+        del b[:i + n]
+        return fin, op, data
+
+    def recv(self, timeout):
+        """The next text message, or None if none came in `timeout` seconds. WSClosed when it is closed."""
+        end = time.monotonic() + timeout
+        while True:
+            frame = self._frame()
+            if frame is None:
+                if time.monotonic() >= end:
+                    return None
+                try:
+                    chunk = self.sock.recv(65536)
+                except (socket.timeout, TimeoutError, ssl.SSLWantReadError):
+                    continue
+                if not chunk:
+                    raise WSClosed(1006)
+                self.buf += chunk
+                continue
+            fin, op, data = frame
+            if op == 8:
+                raise WSClosed(int.from_bytes(data[:2], "big") if len(data) >= 2 else 1005)
+            if op == 9:
+                self.send(data, 10)              # ping: answer it
+                continue
+            if op == 10:
+                continue
+            if op in (1, 2):
+                self.parts = [data]
+            elif op == 0:
+                self.parts.append(data)
+            if fin:
+                whole, self.parts = b"".join(self.parts), []
+                return whole.decode("utf-8", errors="replace")
+
+    def close(self):
+        try:
+            self.send((1000).to_bytes(2, "big"), 8)
+        except Exception:
+            pass
+        try:
+            self.sock.close()
+        except Exception:
+            pass
+
+
+def panel_mode():
+    mode = str((SHARED.get("cfg") or {}).get("discord_mode") or "queue")
+    return mode if mode in [m[0] for m in PANEL_MODES] else "queue"
+
+
+def panel_body(owner):
+    """The panel as Discord wants it: the text on top (what the macro is doing), then the rows of buttons."""
+    mode = panel_mode()
+    name = next(m[1] for m in PANEL_MODES if m[0] == mode)
+    text = ["**XinRosa Macro \u00b7 control panel**", discord_status_text(), f"Start runs: **{name}**"]
+    if PANEL["last"]:
+        text.append("> " + PANEL["last"])
+    text.append(f"*Only <@{owner}> can use this panel.*")
+
+    def button(cid, label, style):
+        return {"type": 2, "style": style, "label": label, "custom_id": "xr:" + cid}
+    # (Auto gem farm: the farm that is picked, by its name)
+    farm_about = f"{GEM_SPOT_NAMES[gem_spot()]}: non-stop, a jump every {AFK_JUMP / 60:g} minutes"[:100]
+    rows = [
+        {"type": 1, "components": [button("start", "\u25b6 Start", 3), button("pause", "\u23f8 Pause / Resume", 1),
+                                   button("stop", "\u23f9 Stop", 4)]},
+        {"type": 1, "components": [button("status", "Status", 2), button("shot", "Screenshot", 2),
+                                   button("log", f"Send log ({LOG_MINUTES} min)", 2),
+                                   button("restart", "Restart Roblox", 4)]},
+        {"type": 1, "components": [{"type": 3, "custom_id": "xr:mode", "placeholder": "Switch mode\u2026",
+                                    "options": [{"label": label, "value": value,
+                                                 "description": farm_about if value == "gemtrip" else about,
+                                                 "default": value == mode} for value, label, about in PANEL_MODES]}]},
+    ]
+    return {"content": "\n".join(text)[:1900], "components": rows, "allowed_mentions": {"parse": []}}
+
+
+def panel_post(token, chan, owner):
+    """A new panel at the bottom of the channel; the one before it is taken away."""
+    old = PANEL["id"] if PANEL["chan"] == chan else None
+    body = panel_body(owner)
+    msg = discord_call(token, "POST", f"/channels/{chan}/messages", body) or {}
+    PANEL.update(id=str(msg.get("id") or "") or None, chan=chan, sig=body["content"], edited=time.time(), ask=False)
+    if PANEL["id"]:
+        changes = {"discord_panel": [chan, PANEL["id"]]}
+        save_user_config(changes)
+        if SHARED.get("cfg") is not None:
+            SHARED["cfg"].update(changes)
+    if old and old != PANEL["id"]:
+        try:
+            discord_call(token, "DELETE", f"/channels/{chan}/messages/{old}")
+        except Exception:
+            pass
+
+
+def panel_ensure(token, chan, owner):
+    """Connected: the panel from last time gets its buttons back (it is brought up to date); none yet: a new one."""
+    saved = (SHARED.get("cfg") or {}).get("discord_panel")
+    if isinstance(saved, list) and len(saved) == 2 and str(saved[0]) == chan and str(saved[1]).isdigit():
+        body = panel_body(owner)
+        try:
+            discord_call(token, "PATCH", f"/channels/{chan}/messages/{saved[1]}", body)
+            PANEL.update(id=str(saved[1]), chan=chan, sig=body["content"], edited=time.time())
+            return
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (403, 404):
+                raise
+    panel_post(token, chan, owner)
+
+
+def panel_tick(token, chan, owner):
+    """Now and then while connected: post the panel if it was asked for, make sure there is one, and bring its
+    text up to date."""
+    now = time.time()
+    if PANEL["ask"]:
+        PANEL["ask"] = False
+        panel_post(token, chan, owner)
+        log("Discord panel: posted in your channel.")
+        return
+    if not PANEL["id"] or PANEL["chan"] != chan:
+        if now - PANEL["tried"] >= 30:
+            PANEL["tried"] = now
+            panel_ensure(token, chan, owner)
+        return
+    if now - PANEL["edited"] < 20:
+        return
+    body = panel_body(owner)
+    # (the gems line changes every half minute while farming: on its own it brings the panel up to date once a minute)
+    calm = lambda text: [l for l in (text or "").split("\n") if "Gems this session" not in l]
+    if body["content"] != PANEL["sig"] and (calm(body["content"]) != calm(PANEL["sig"]) or now - PANEL["edited"] >= 60):
+        PANEL.update(sig=body["content"], edited=now)
+        try:
+            discord_call(token, "PATCH", f"/channels/{chan}/messages/{PANEL['id']}", body)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise
+            PANEL.update(id=None, tried=0.0)      # (the panel was deleted in Discord: a new one, next time round)
+
+
+def remote_start(what):
+    """Start one of the five things from Discord, with the same checks as the window's buttons. Returns what it
+    started; ValueError(the reason) when it can't."""
+    name = next((m[1] for m in PANEL_MODES if m[0] == what), None)
+    if name is None:
+        raise ValueError("unknown start")
+    if not SHARED.get("ready"):
+        raise ValueError("still loading the screen reader")
+    if (REJOINING["on"] or GETO["on"] or QUEUE["on"] or AUTORAID["on"] or GOTO["on"] or PTEST["on"] or REC["armed"]
+            or FREE_REC["on"] or CAMERA_TEST["on"]):
+        raise ValueError("something is running: press Stop first")
+    if ENABLED or FARMING:
+        raise ValueError(("the raid macro" if ENABLED else "the gem farm") + " is on: press Stop first")
+    hwnd = find_roblox_window()
+    if not hwnd:
+        raise ValueError("Roblox isn't open: press Restart Roblox, wait until the game is in, then Start")
+    if what == "queue" and not queue_list(SHARED.get("cfg") or {}):
+        raise ValueError("the queue has no steps yet: add one on the Queue page")
+    try:
+        focus(hwnd)                   # (Roblox to the front, so the keys land there)
+    except BaseException:
+        pass
+    log(f"Discord: Start pressed: {name}")
+    if what == "raid":
+        F7_PRESSED.set()
+    elif what == "queue":
+        start_queue()
+    elif what == "autoraid":
+        start_auto_raid_test()
+    elif what == "gemtrip":
+        threading.Thread(target=goto_gem_spot, daemon=True, name="goto").start()
+    else:
+        FARM_PRESSED.set()
+    return name
+
+
+def remote_stop():
+    """Stop whatever is running (the same as !stop). False if nothing was."""
+    if not running_now():
+        return False
+    log("Discord: stop asked: stopping. The macro is off.")
+    QUEUE["stop"] = QUEUE["on"]
+    STOP.set()
+    if ENABLED and not QUEUE["on"]:
+        F7_PRESSED.set()
+    elif FARMING and not QUEUE["on"]:
+        FARM_PRESSED.set()
+    return True
+
+
+def restart_idle():
+    """Restart Roblox with nothing running: close it and open your server again, the way set on the Rejoin page."""
+    try:
+        cfg = SHARED.get("cfg") or {}
+        old = find_roblox_window()
+        place = window_place(old) if old else None
+        log("Restart Roblox (asked in Discord): closing Roblox and opening your server again")
+        if old:
+            kill_roblox(old)
+            time.sleep(4.0)
+        rejoin_open(cfg)
+        t0 = time.monotonic()
+        while place and time.monotonic() - t0 < 90:      # (the new window goes where the old one was)
+            time.sleep(2.0)
+            new = find_roblox_window()
+            if new:
+                time.sleep(2.0)
+                window_put(find_roblox_window() or new, place)
+                break
+    except (OSError, ValueError) as exc:
+        log(f"!! Restart Roblox: couldn't open Roblox: {exc}")
+    except Exception as exc:
+        log(f"!! Restart Roblox: {type(exc).__name__}")
+    finally:
+        PANEL["restart"] = False
+
+
+def remote_restart():
+    """The panel's Restart Roblox. Raid macro or gem farm running: a rejoin right now, then it carries on like after
+    a disconnect. Nothing running: Roblox is closed and your server opened again. Returns what it said it does;
+    ValueError(the reason) when it can't."""
+    cfg = SHARED.get("cfg") or {}
+    if not str(cfg.get("rejoin_link") or "").strip():
+        raise ValueError("set your server link on the Rejoin page first")
+    if REJOINING["on"] or PANEL["restart"] or REJOIN.get("pending"):
+        raise ValueError("a restart is already going")
+    if PAUSE["on"]:
+        raise ValueError("it is paused: press Pause / Resume first")
+    if QUEUE["on"] or GETO["on"] or AUTORAID["on"] or GOTO["on"] or PTEST["on"] or REC["armed"] or FREE_REC["on"]:
+        raise ValueError("press Stop first, then Restart Roblox, then Start")
+    if ENABLED or FARMING:
+        REJOIN["pending"] = {"watchdog": "Restart Roblox pressed in Discord"}
+        return ("Restarting Roblox now; then the " + ("raid macro" if ENABLED else "gem farm")
+                + " carries on like after a disconnect")
+    PANEL["restart"] = True
+    threading.Thread(target=restart_idle, daemon=True, name="restart").start()
+    return "Restarting Roblox: your server opens again. Press Start when the game is in"
+
+
+def recent_log(minutes=LOG_MINUTES):
+    """The last `minutes` of the log as a text file's bytes, private things taken out (like the window's Send log),
+    and how many lines that is."""
+    try:
+        raw = LOG_FILE.read_bytes()[-1_500_000:]
+    except OSError:
+        return b"", 0
+    since = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - minutes * 60))
+    lines, keeping = [], False
+    for line in scrub(raw.decode("utf-8", errors="replace")).splitlines():
+        stamp = re.match(r"\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\]", line)
+        if stamp:
+            keeping = stamp.group(1) >= since
+        if keeping:
+            lines.append(line)
+    head = (f"XinRosa Macro log, the last {minutes} minutes, made {time.strftime('%Y-%m-%d %H:%M')}. "
+            "Private things are replaced by [words].\n\n")
+    return (head + "\n".join(lines) + "\n").encode("utf-8"), len(lines)
+
+
+def panel_action(what, values):
+    """What one press does. Returns (the line the panel shows, a job to do after answering or None); the job
+    returns (text, file or None) to post under the panel."""
+    if what == "status":
+        return "Status brought up to date", None
+    if what == "pause":
+        if PAUSE["on"]:
+            pause_set(False)
+            return "Resumed", None
+        if not running_now():
+            return "Nothing is running", None
+        pause_set(True)
+        return "Paused (the game keeps going). Pause / Resume carries on from the same spot", None
+    if what == "stop":
+        return ("Stopped. The macro is off" if remote_stop() else "Nothing is running"), None
+    if what == "start":
+        try:
+            return "Started: " + remote_start(panel_mode()), None
+        except ValueError as exc:
+            return f"Not started: {exc}", None
+    if what == "restart":
+        try:
+            return remote_restart(), None
+        except ValueError as exc:
+            return f"Not restarted: {exc}", None
+    if what == "mode":
+        value = str(values[0]) if values else ""
+        name = next((m[1] for m in PANEL_MODES if m[0] == value), None)
+        if name is None:
+            return "Unknown mode", None
+        changes = {"discord_mode": value}
+        save_user_config(changes)
+        if SHARED.get("cfg") is not None:
+            SHARED["cfg"].update(changes)
+        return f"Start now runs: {name}", None
+    if what == "shot":
+        def job():
+            shot = webhook_shot(find_roblox_window())
+            return (("Roblox right now:", ("roblox.jpg", "image/jpeg", shot)) if shot
+                    else ("Can't see the Roblox window (closed or minimized).", None))
+        return "Screenshot: posted below", job
+    if what == "log":
+        def job():
+            data, n = recent_log()
+            if not n:
+                return f"Nothing was logged in the last {LOG_MINUTES} minutes.", None
+            return (f"The last {LOG_MINUTES} minutes of the log ({n} lines, private things taken out):",
+                    (f"XinRosa log last {LOG_MINUTES} min.txt", "text/plain; charset=utf-8", data))
+        return f"Log: the last {LOG_MINUTES} minutes, posted below", job
+    return "Unknown button", None
+
+
+def panel_click(token, chan, owner, d):
+    """One press on the panel (Discord wants an answer within 3 seconds: the answer is the panel, brought up to
+    date). Anyone but the owner gets a private "not yours" and nothing happens."""
+    try:
+        data = d.get("data") or {}
+        cid = str(data.get("custom_id") or "")
+        if d.get("type") != 3 or not cid.startswith("xr:"):
+            return
+        user = str(((d.get("member") or {}).get("user") or d.get("user") or {}).get("id") or "")
+        answer = f"/interactions/{d['id']}/{d['token']}/callback"
+        if user != owner:
+            discord_call(token, "POST", answer, {"type": 4, "data": {"content": "This panel isn't yours.",
+                                                                     "flags": 64}})
+            return
+        note, job = panel_action(cid[3:], data.get("values") or [])
+        PANEL["last"] = f"{note} \u00b7 {time.strftime('%H:%M')}"
+        DISCORD.update(last=time.time(), last_cmd=cid[3:])
+        log(f"Discord panel: {cid[3:]} pressed by you: {note}")
+        body = panel_body(owner)
+        discord_call(token, "POST", answer, {"type": 7, "data": body})
+        here = str(d.get("channel_id") or chan)
+        if here == chan:
+            PANEL.update(id=str((d.get("message") or {}).get("id") or PANEL["id"] or "") or None, chan=chan,
+                         sig=body["content"], edited=time.time())
+        if job:
+            text, file = job()
+            discord_call(token, "POST", f"/channels/{here}/messages",
+                         {"content": text, "allowed_mentions": {"parse": []}}, file=file)
+    except urllib.error.HTTPError as exc:
+        log(f"!! Discord panel: Discord answered {exc.code} to a button press")
+    except Exception as exc:
+        log(f"!! Discord panel: {type(exc).__name__} while answering a button press")
+
+
+def discord_gateway():
+    """Runs for as long as the macro does: holds the live connection the panel's buttons need. Does nothing until
+    Discord commands are set up and switched on; reconnects by itself; a refused token waits for a new one."""
+    session = {"id": None, "seq": None, "url": None}
+    refused, fails, told, told_bad = None, 0, False, False
+    while True:
+        setup = discord_set()
+        if not setup or setup[0] == refused:
+            PANEL["state"] = "off"
+            time.sleep(4.0)
+            continue
+        token, chan, owner = setup
+        ws, wait = None, 3.0
+        try:
+            resume = bool(session["id"] and session["url"])
+            ws = WebSocket(session["url"].rstrip("/") + "/?v=10&encoding=json" if resume else DISCORD_GATEWAY)
+            hello = json.loads(ws.recv(20) or "{}")
+            if hello.get("op") != 10:
+                raise OSError("no hello")
+            beat = max(5.0, float(hello["d"]["heartbeat_interval"]) / 1000.0)
+            if resume:
+                ws.send(json.dumps({"op": 6, "d": {"token": token, "session_id": session["id"],
+                                                   "seq": session["seq"]}}))
+            else:
+                ws.send(json.dumps({"op": 2, "d": {"token": token, "intents": 0, "properties": {
+                    "os": "windows", "browser": "xinrosa-macro", "device": "xinrosa-macro"}}}))
+            next_beat, acked, ticked = time.monotonic() + beat * random.random(), True, 0.0
+            while True:
+                now = time.monotonic()
+                if discord_set() != setup:
+                    session.update(id=None, seq=None, url=None)   # (switched off, or other settings: start over)
+                    wait = 0.5
+                    break
+                if now >= next_beat:
+                    if not acked:
+                        raise OSError("no heartbeat answer")
+                    ws.send(json.dumps({"op": 1, "d": session["seq"]}))
+                    acked, next_beat = False, now + beat
+                if PANEL["state"] == "on" and (PANEL["ask"] or now - ticked > 5.0):
+                    ticked = now
+                    try:
+                        panel_tick(token, chan, owner)
+                        if PANEL["id"] and not told:
+                            told = True
+                            log("Discord panel: ready. The buttons are in your channel (!panel posts them again).")
+                    except urllib.error.HTTPError as exc:
+                        if exc.code in (403, 404):
+                            PANEL["id"] = None            # (the panel was deleted, or the channel is closed to it)
+                            if not told_bad:
+                                told_bad = True
+                                log(f"!! Discord panel: couldn't post the panel (Discord answered {exc.code}). "
+                                    "Check that your bot may send messages in that channel.")
+                    except Exception:
+                        pass
+                text = ws.recv(max(0.05, min(1.0, next_beat - now)))
+                if text is None:
+                    continue
+                msg = json.loads(text)
+                op = msg.get("op")
+                if msg.get("s") is not None:
+                    session["seq"] = msg["s"]
+                if op == 0:
+                    kind, d = msg.get("t"), msg.get("d") or {}
+                    if kind == "READY":
+                        session.update(id=d.get("session_id"), url=d.get("resume_gateway_url"))
+                    if kind in ("READY", "RESUMED"):
+                        fails = 0
+                        PANEL["state"] = "on"         # (the loop above now keeps the panel in the channel)
+                        ticked = 0.0
+                    elif kind == "INTERACTION_CREATE":
+                        threading.Thread(target=panel_click, args=(token, chan, owner, d), daemon=True,
+                                         name="panel").start()
+                elif op == 1:
+                    ws.send(json.dumps({"op": 1, "d": session["seq"]}))
+                elif op == 11:
+                    acked = True
+                elif op == 7:                          # Discord asks for a reconnect: come back and resume
+                    wait = 1.0
+                    break
+                elif op == 9:                          # the session is no good: resume if it says so, else start over
+                    if not msg.get("d"):
+                        session.update(id=None, seq=None, url=None)
+                    wait = 1.0 + 4.0 * random.random()
+                    break
+        except WSClosed as exc:
+            if exc.code == 4004:                       # the token was refused
+                refused = token
+                session.update(id=None, seq=None, url=None)
+                if DISCORD["state"] != "bad":
+                    log("!! Discord panel: Discord refused the bot token. Paste a new one (Developer Portal > your "
+                        "bot > Reset Token).")
+            elif exc.code in (4007, 4009):             # the session can't be resumed: start over
+                session.update(id=None, seq=None, url=None)
+            elif exc.code in (4010, 4011, 4012, 4013, 4014):
+                session.update(id=None, seq=None, url=None)
+                if not told_bad:
+                    told_bad = True
+                    log(f"!! Discord panel: Discord closed the connection (code {exc.code}): the buttons are off, "
+                        "typed commands still work.")
+                wait = 300.0
+            else:
+                fails += 1
+                wait = min(60.0, 3.0 * fails)
+        except Exception:                              # (no internet, a hiccup: quietly again, slower each time)
+            fails += 1
+            if fails > 2:
+                session.update(id=None, seq=None, url=None)
+            wait = min(60.0, 3.0 * fails)
+        finally:
+            PANEL["state"] = "off" if PANEL["state"] == "on" else PANEL["state"]
+            if ws is not None:
+                ws.close()
+        time.sleep(wait)
 
 
 # --- startup checks and the log report ------------------------------------------------------------------------------
@@ -5764,10 +6647,15 @@ def webhook_send(cfg, title, colour, hwnd=None, text=None, force_shot=False):
     wins, losses, pct, rph, avg = wl_text(session)
     rows = [text] if text else []
     rows.append(f"✅ **{wins}** W · ❌ **{losses}** L · **{pct}**")
+    left = brain.wins_now() if brain is not None else None      # ("Wins left 14/15" on the results window)
+    if left is not None:
+        rows.append(f"🎟 {'' if left[1] else 'about '}**{left[0]}/{logic.RAID_WINS}** wins left this hour")
     defeats, late = loss_kinds(session)
     rows.append(f"☠ {defeats} defeated · ⌛ {late} out of time/broke")   # (always shown, 0 included)
     rows.append(f"🗝 **{session.get('keys', 0)}** keys obtained · **{session.get('keys_used', 0)}** used")
     rows.append(f"⚡ **{rph}** raids/h · ⏱ **{avg}** avg")
+    if gems_row():
+        rows.append(gems_row())
     when = []
     secs = int(session_seconds())
     if secs > 0:
@@ -6253,6 +7141,7 @@ def main():
     threading.Thread(target=watch_f7, daemon=True, name="F7").start()
     threading.Thread(target=autoclicker, daemon=True, name="autoclick").start()
     threading.Thread(target=discord_loop, daemon=True, name="discord").start()
+    threading.Thread(target=discord_gateway, daemon=True, name="discord-panel").start()
     threading.Thread(target=typing_thread, daemon=True, name="typing").start()
 
     def switch(on):
@@ -6324,6 +7213,7 @@ def main():
         global FARMING
         FARMING = on
         STOP.clear()
+        was_afk = afk_mode()
         if not on:
             PILL_BASE["pink"] = None     # (the street's "In combat" calibration is only for that view)
             street_mode(False)           # (End / the queue were on the street farm: back to the mode picked for F6)
@@ -6343,6 +7233,12 @@ def main():
             if mode == "points" and len(camp_points()) < 2:
                 FARMING = False
                 log("!! Camp points: no points are set yet. Gem Farm page > Set camp points, then F6.")
+                set_title()
+                return
+            if mode == "afk":
+                farm.update(afk_check=mono(), afk_look=mono(), afk_jump=mono())
+                log("Ant Invasion farm is ON: standing at the boss with auto attack on (your champions fight what "
+                    "comes in range). F6 turns it off.")
                 set_title()
                 return
             if mode in ("camps3", "camps4", "points"):
@@ -6366,7 +7262,9 @@ def main():
                 mins = (GEMS["last_t"] - GEMS["start_t"]) / 60
                 gained = GEMS["last"] - GEMS["start"]
                 log(f"💎 Gems this farm: +{gained:,} in {mins:.0f}m (about {gained * 60 / max(mins, 0.1):,.0f}/h)")
-            if cfg.get("farm_mode", "sway") in ("camps3", "camps4", "points"):
+            if was_afk:
+                log(f"Ant Invasion farm is OFF after {(mono() - farm.get('start_t', mono())) / 60:.0f} minutes.")
+            elif cfg.get("farm_mode", "sway") in ("camps3", "camps4", "points"):
                 log(f"{farm_name()} is OFF after {farm.get('n', 0)} camps.")
             else:
                 log(f"Farm sway is OFF after {farm['rounds']} rounds.")
@@ -6405,7 +7303,7 @@ def main():
         """"Reconnect every X min" (Tune): Roblox uses more memory the longer it runs; a fresh join now and then.
         Gem farm only for now (it goes back to the spot by itself; the raid bot can't start raids by itself yet)."""
         every = float(cfg.get("rejoin_every_min", 0) or 0)
-        if every <= 0 or not rejoin_on() or not FARMING or cfg.get("farm_mode") != "camps3":
+        if every <= 0 or not rejoin_on() or not FARMING or cfg.get("farm_mode") not in ("camps3", "afk"):
             return False
         REJOIN.setdefault("joined_at", mono())
         return mono() - REJOIN["joined_at"] > every * 60
@@ -6481,7 +7379,8 @@ def main():
             log("Rejoined: the queue carries on")
             return
         then = "same" if QUEUE["on"] else cfg.get("rejoin_then", "same")
-        street = cfg.get("farm_mode") == "camps3"
+        # (a farm End / the queue set up goes back to its spot by itself; so does "then the gem farm" after a raid)
+        street = STREET["prev"] is not None or cfg.get("farm_mode") == "camps3" or (was_raid and then == "farm")
         if was_raid and then != "farm":
             # back into a raid by itself (like F4): Curse City on your tier, T, then the raid bot carries on
             tier = int(cfg.get("auto_tier", 1) or 1)
@@ -6509,10 +7408,10 @@ def main():
                 switch(False)
             return
         if not street:
-            log("Rejoined: the gem farm needs '3 Camps (Roof/Street)' at the street spot to go back by itself: "
-                "farm off")
-            rejoin_webhook(cfg, "Rejoined", "Back in. Gem farm off (only the street farm goes back by itself).",
-                           0xFFB020, new)
+            log("Rejoined: a gem farm started with F6 (Gem farm here) can't go back by itself (the Auto gem farm "
+                "and the queue's do): farm off")
+            rejoin_webhook(cfg, "Rejoined", "Back in. Gem farm off (only the Auto gem farm and the queue's gem "
+                           "farm go back by themselves).", 0xFFB020, new)
             (switch if was_raid else farm_switch)(False)
             return
         if was_raid:
@@ -6537,26 +7436,28 @@ def main():
                 if not (ENABLED or FARMING):
                     last_key, last_t, told = None, mono(), False
                     continue
-                key = (bool(ENABLED), brain.runs, farm.get("n", 0), farm.get("resets", 0))
+                afk = FARMING and afk_mode()     # (the Ant Invasion farm has no camps to count: its gems going up)
+                key = (bool(ENABLED), brain.runs, farm.get("n", 0), farm.get("resets", 0),
+                       GEMS.get("last") if afk else None)
                 if key != last_key:
                     last_key, last_t, told = key, mono(), False
                     continue
                 mins = float(cfg.get("stuck_minutes", 10) or 10)
                 if not told and mono() - last_t > mins * 60:
                     told = True
-                    what = "raid finished" if ENABLED else "camp done"
+                    what = "raid finished" if ENABLED else "gems gained" if afk else "camp done"
                     log(f"!! Nothing happened for {mins:.0f} min (no {what}): stuck or disconnected?")
                     rejoin_webhook(cfg, "Macro stuck?", f"No {what} for {mins:.0f} minutes. Check Roblox "
                                    "(disconnected?) and the log.", 0xFF6B6B, find_roblox_window())
                 # the stuck watchdog (Rejoin page): still nothing after its time -> rejoin your server, which also
                 # takes the bot back into a raid / to the gem spot. Needs Auto rejoin on; the queue has its own way.
                 dog = float(cfg.get("watchdog_min", 15) or 0)
-                street = cfg.get("farm_mode") == "camps3" and PILL_BASE.get("pink") is not None
+                street = afk or (cfg.get("farm_mode") == "camps3" and PILL_BASE.get("pink") is not None)
                 if (dog > 0 and mono() - last_t > max(dog, mins) * 60 and rejoin_on() and not QUEUE["on"]
                         and not REJOINING["on"] and not REJOIN.get("pending") and (ENABLED or street)):
                     # (only where a rejoin can bring the bot back by itself: the raid bot, and the street gem farm
                     # started by its key. A farm at your own spot is never touched.)
-                    what = "raid finished" if ENABLED else "camp done"
+                    what = "raid finished" if ENABLED else "gems gained" if afk else "camp done"
                     log(f"!! Watchdog: no {what} for {max(dog, mins):.0f} min: rejoining your server to get unstuck")
                     HEALTH["watchdog"] += 1
                     last_key, last_t, told = None, mono(), False
@@ -6592,6 +7493,62 @@ def main():
         log(f"!! {farm_name()}: the reset trip didn't work 3 times: the camp farm stops here "
             "(turn on Auto rejoin in Tune and it rejoins instead)")
         FARM_PRESSED.set()       # (turns the farm off, like F6)
+
+    def afk_cycle():
+        """The Ant Invasion farm: stand at the boss with auto attack on. It mostly just looks; now and then: the gem
+        count, the game's AFK screen clicked away, auto attack switched back on if it went off, and a jump (see
+        below). You can't die or be sent back there; if the game restarts, the rejoin / stuck alerts take over."""
+        hwnd = runner.window()
+        if hwnd is None:
+            if rejoin_check(None):
+                return
+            if mono() - farm["told"] > 30:
+                farm["told"] = mono()
+                log("!! Can't see the Roblox window (closed or minimized)")
+            time.sleep(1)
+            return
+        check_stop()
+        rect = client_rect(hwnd)
+        if rect is None:
+            time.sleep(1)
+            return
+        if rejoin_check(hwnd, rect=rect):
+            return
+        if planned_reconnect_due():
+            rejoin_now(f"every {float(cfg.get('rejoin_every_min', 0)):g} min", hwnd, planned=True)
+            return
+        now = mono()
+        with mss.MSS() as s5:
+            gems_tick(s5, rect)
+            if now - farm.get("afk_check", 0.0) > 30.0:
+                farm["afk_check"] = now
+                spot_afk = afk_screen_spot(s5, rect)
+                if spot_afk is not None:
+                    log(f"{farm_name()}: the AFK MODE screen came up, clicking it away")
+                    focus(hwnd)
+                    quick_click(*spot_afk)
+                    pause(1.0)
+                    return
+            if now - farm.get("afk_look", 0.0) > 60.0:
+                farm["afk_look"] = now
+                on, _blue = auto_attack_on(s5, rect)
+                if on is False and focus(hwnd):
+                    set_auto_attack(s5, rect, True, farm_name())
+            # the jump, so Roblox doesn't kick you for 20 minutes without a key press: after every 9 minutes of
+            # standing. Raids and Geto trips in between are input enough, and they start this count again.
+            if now - farm.get("afk_jump", now) > AFK_JUMP:
+                farm["afk_jump"] = now
+                if focus(hwnd):
+                    log(f"{farm_name()}: a jump (so Roblox doesn't see you as away)")
+                    tap_key("space")
+        if cfg.get("webhook_mode", "raids") == "minutes":
+            every = max(1.0, float(cfg.get("webhook_minutes", 30) or 30)) * 60
+            if not farm.get("wh_last"):
+                farm["wh_last"] = mono()
+            elif mono() - farm["wh_last"] >= every:
+                farm["wh_last"] = mono()
+                farm_webhook(cfg, hwnd, farm, "Gem farm \u00b7 Ant Invasion")
+        pause(1.0)
 
     def camps_cycle():
         """One camp: click it, then the moment the units dash back to the roof (the camp is dead) go on to the next
@@ -7243,7 +8200,9 @@ def main():
                         rejoin_now(job, find_roblox_window(), raid=True)   # (F4 got disconnected)
                     continue
                 if FARMING:
-                    if cfg.get("farm_mode", "sway") in ("camps3", "camps4", "points"):
+                    if cfg.get("farm_mode") == "afk":
+                        afk_cycle()
+                    elif cfg.get("farm_mode", "sway") in ("camps3", "camps4", "points"):
                         camps_cycle()
                     else:
                         farm_cycle()
@@ -7272,6 +8231,18 @@ def main():
                 actions = brain.tick(obs)
                 for note in brain.take_notes():
                     log(note)
+                if getattr(brain, "out_at", None) is not None:
+                    brain.out_at = None
+                    if not QUEUE["on"]:       # (in the queue the raid step just ends and the next step goes on)
+                        # the raid macro on its own (F7): from here on it is Auto raid's loop: the gem farm until
+                        # xx:00, then into a raid by itself, the hour's raids, the gem farm again...
+                        back = time.strftime("%H:%M", time.localtime(brain.raids_back or logic.next_hour()))
+                        log(f"The hour's {logic.RAID_WINS} raid wins are used up: Return, then the gem farm until "
+                            f"{back}, then raids again by itself (like Auto raid). F7 or F4 stops it.")
+                        leave_results(sct, rect, who="Raid macro")
+                        switch(False)
+                        start_auto_raid_test()
+                        continue
                 if getattr(brain, "chests_switched", False):
                     brain.chests_switched = False
                     save_user_config({"chests": "small"})     # (out of raid keys: Small chest, kept after a restart)

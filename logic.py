@@ -15,6 +15,7 @@ The Brain answers each look with a list of actions:
 import copy
 import random
 import re
+import time
 from difflib import SequenceMatcher
 
 DEFAULT_CONFIG = {
@@ -243,12 +244,19 @@ _CP1_A = [[0.0, "a", 0.694], [1.0, "w", 1.811], [1.38, "q", 0.135], [2.871, "a",
 _CP1_B = [[0.0, "a", 0.246], [0.547, "w", 2.846], [3.576, "d", 0.708], [4.472, "w", 1.243]]
 _CP1_B2 = [[0.0, "d", 0.592], [0.037, "w", 0.735], [0.253, "q", 0.126], [1.346, "a", 0.916], [1.449, "w", 0.792], [1.728, "q", 0.113], [2.694, "d", 0.809], [2.82, "w", 0.74], [2.993, "q", 0.164], [4.514, "w", 0.692], [4.551, "a", 0.644], [4.771, "q", 0.149], [5.757, "d", 0.548], [5.831, "w", 0.553], [5.951, "q", 0.148]]   # (stages 1 and 2: once area 3 opens)
 _CP1_C = [[0.0, "a", 0.33], [0.846, "w", 1.471], [1.387, "q", 0.123], [2.702, "d", 1.706], [4.551, "w", 0.799], [5.475, "a", 0.819], [6.425, "w", 1.048], [6.64, "q", 0.133], [10.01, "w", 0.355]]   # (stage 3, after the jump: "After_jump", once area 2 opens)
+# v23 (Dec 5, the game's auto attack reaches further now): stages 1, 2 and 3 all have the same 3 parts. Part 4 (the
+# dashes into area 3, _CP1_B2) is gone: after part 3 the champions clear area 3 from where they stand, then the card
+# comes. Stage 3 has stage 1 and 2's part 3 (_CP1_B) now instead of its own (_CP1_C). The boss is as it was.
+# (_NEW_TL_V22 is the layout up to v22: Default (Stage 3 fixed) below is built on it and stays exactly as it was.)
+_NEW_TL_V22 = {n: [{"gate": None, "gap": 0, "keys": _NEW_P1}, {"gate": None, "gap": 0.452, "keys": _CP1_A}]
+               + ([{"gate": 2, "gap": 0, "keys": _CP1_B}, {"gate": 3, "gap": 0, "keys": _CP1_B2}] if n != "3"
+                  else [{"gate": 2, "gap": 0, "keys": _CP1_C}])
+               for n in ("1", "2", "3")}
 DEFAULT_CONFIG["speedrun"]["curse_new"] = dict(
     copy.deepcopy(DEFAULT_CONFIG["speedrun"]["curse_path1"]),
-    timeline={n: [{"gate": None, "gap": 0, "keys": _NEW_P1}, {"gate": None, "gap": 0.452, "keys": _CP1_A}]
-              + ([{"gate": 2, "gap": 0, "keys": _CP1_B}, {"gate": 3, "gap": 0, "keys": _CP1_B2}] if n != "3"
-                 else [{"gate": 2, "gap": 0, "keys": _CP1_C}])
-              for n, parts in DEFAULT_CONFIG["speedrun"]["curse_path1"]["timeline"].items()},
+    timeline={n: [{"gate": None, "gap": 0, "keys": _NEW_P1}, {"gate": None, "gap": 0.452, "keys": _CP1_A},
+                  {"gate": 2, "gap": 0, "keys": _CP1_B}]
+              for n in ("1", "2", "3")},
     # boss: XinRosa's "bsssss" recording, from the boss stage's start (it ends at the chests: the bot does the E)
     boss_timeline=[[0.0, "d", 0.834], [0.008, "s", 0.808], [0.123, "q", 0.107], [0.525, "q", 0.181], [0.95, "a", 3.169], [1.077, "s", 2.472], [1.653, "q", 0.339], [2.211, "q", 0.199], [2.95, "q", 0.245], [4.021, "s", 0.195], [4.138, "d", 1.054], [5.124, "w", 4.423]],
 )
@@ -257,6 +265,7 @@ DEFAULT_CONFIG["speedrun"]["curse_new"] = dict(
 # (once area 2 opens). Made a built-in path on Dec 4 (she: "it wins raids").
 _FIX_S3 = [[0.0, "a", 0.235], [1.073, "w", 2.105], [4.055, "d", 0.455], [5.147, "d", 1.409], [6.931, "w", 0.965], [8.111, "a", 0.967], [9.465, "w", 1.831], [12.535, "w", 0.254]]
 DEFAULT_CONFIG["speedrun"]["curse_fixed"] = copy.deepcopy(DEFAULT_CONFIG["speedrun"]["curse_new"])
+DEFAULT_CONFIG["speedrun"]["curse_fixed"]["timeline"] = copy.deepcopy(_NEW_TL_V22)
 DEFAULT_CONFIG["speedrun"]["curse_fixed"]["timeline"]["3"][2]["keys"] = _FIX_S3
 
 
@@ -303,6 +312,45 @@ def has_phrase(lines, phrase, threshold=0.8):
 def center(rect):
     x0, y0, x1, y1 = rect
     return ((x0 + x1) // 2, (y0 + y1) // 2)
+
+
+RAID_WINS = 15      # raid wins the game allows per hour ("Wins left 14/15" on the results window); back at xx:00
+
+
+def wins_left_in(lines):
+    """"Wins left 14/15" on a raid's results window: how many raid wins are left this hour (0 to 15), or None when
+    it isn't there / can't be read. The number can be its own line next to the words; OCR may read a 0 as O."""
+    def number(text):
+        m = re.search(r"([0-9oO]{1,2})\s*[/|]\s*1[5sS]\b", text)
+        if not m:
+            return None
+        n = m.group(1).replace("o", "0").replace("O", "0")
+        return int(n) if n.isdigit() and 0 <= int(n) <= RAID_WINS else None
+    words = None
+    for text, rect in lines:
+        if phrase_score("winsleft", normalize(re.sub(r"[0-9oO]{1,2}\s*[/|]\s*1[5sS]\b.*", "", text))) >= 0.8 \
+                or re.search(r"wins?\s*left", text, re.I):
+            n = number(text)
+            if n is not None:
+                return n
+            words = rect
+    if words is None:
+        return None
+    x0, y0, x1, y1 = words
+    for text, rect in lines:                 # the number as a line of its own: on the same row, right of the words
+        if rect == words or not re.fullmatch(r"\W*[0-9oO]{1,2}\s*[/|]\s*1[5sS]\W*", text):
+            continue
+        cy = (rect[1] + rect[3]) / 2
+        if y0 - (y1 - y0) <= cy <= y1 + (y1 - y0) and rect[0] >= x0:
+            return number(text)
+    return None
+
+
+def next_hour(now=None):
+    """The next full hour (xx:00) as a time.time() value: when the raid wins come back."""
+    now = time.time() if now is None else now
+    t = time.localtime(now)
+    return now - (t.tm_min * 60 + t.tm_sec) - (now % 1) + 3600
 
 
 # ---- the top bar ------------------------------------------------------------------------------------------------
@@ -431,6 +479,13 @@ class Brain:
         self.session = {"wins": 0, "losses": 0, "timeouts": 0, "raid_secs": 0.0, "timed": 0,
                         "cycle_secs": 0.0, "cycles": 0, "keys": 0, "keys_used": 0}   # since the window opened (the WIN / LOSS panel)
         self.keys_used_new = 0     # keys used not yet added to the all-time stats (the window does that)
+        # the hour's raid wins ("Wins left N/15", back at xx:00): what was last read and when, the wins counted this
+        # hour, and until when raids are used up (a time.time() value; None: not used up as far as it knows)
+        self.wins_left = None
+        self.wins_read = None      # (the hour it was read in, the wins counted in that hour at that moment)
+        self.hour_wins = [None, 0]
+        self.raids_back = None
+        self.clock = time.time     # (a stand-in clock can be put here to try the hour rules)
         self.last_raid = None      # the last counted raid: "Curse City" / "Marines" (None: unknown)
         self.last_path = None      # its Curse City path: "Default" / "Path 2" (None: Marines or unknown)
         self.last_tier = None      # its tier, read off the Results window ("Curse City (Tier 10)")
@@ -523,6 +578,7 @@ class Brain:
         self.last_click = {}
         self.retry_at = None
         self.left_at = None        # the queue's raid step is over: it left this results screen to Return (no Retry)
+        self.out_at = None         # this raid used the hour's last win: Return, no Retry (see on_results)
         self.results_seen = None
         self.res_open_at = None    # when it first tried to open the Results window (from the RAID COMPLETED banner)
         self.key_used_seen = False  # this raid's big chest took a key ("Key used" on its Items Obtained popup)
@@ -688,6 +744,45 @@ class Brain:
         except Exception:
             return False
 
+    def raids_out(self):
+        """True while the hour's raid wins are used up (until xx:00)."""
+        if self.raids_back is not None and self.clock() >= self.raids_back:
+            self.raids_back = None
+        return self.raids_back is not None
+
+    def wins_now(self):
+        """The raid wins left this hour, as far as it knows: (number, read from the screen?) or None when nothing
+        was read or counted in this hour yet."""
+        hour = time.strftime("%Y%m%d%H", time.localtime(self.clock()))
+        won = self.hour_wins[1] if self.hour_wins[0] == hour else 0
+        if self.wins_read and self.wins_read[0] == hour:
+            return max(0, self.wins_left - (won - self.wins_read[1])), True
+        if won:
+            return max(0, RAID_WINS - won), False
+        return None
+
+    def count_wins(self, lines, won):
+        """A raid just ended (its results window is up): keep count of the hour's wins. True when none are left:
+        "Wins left 0/15" was read, or, when it can't be read, the count says so (the last number read this hour
+        minus the wins since; nothing read this hour: 15 wins counted)."""
+        now = self.clock()
+        hour = time.strftime("%Y%m%d%H", time.localtime(now))
+        if self.hour_wins[0] != hour:
+            self.hour_wins = [hour, 0]
+        if won:
+            self.hour_wins[1] += 1
+        left = wins_left_in(lines)
+        if left is not None:
+            self.wins_left, self.wins_read = left, (hour, self.hour_wins[1])
+        elif self.wins_read and self.wins_read[0] == hour:
+            left = self.wins_left - (self.hour_wins[1] - self.wins_read[1])
+        else:
+            left = RAID_WINS - self.hour_wins[1]
+        if left > 0:
+            return False
+        self.raids_back = next_hour(now)
+        return True
+
     def on_results(self, obs):
         now = obs.now
         if getattr(self, "left_at", None) is not None:
@@ -702,7 +797,7 @@ class Brain:
         # raid cooldown: the Retry button is grey with a timer ("Retry 0:42", a lock): wait until it's plain Retry
         for text, rect in obs.lines:
             m = re.search(r"retry\W*([0-9]{1,2})\s*[:.;]\s*([0-9]{2})", text, re.I)
-            if m and not self.leaving():
+            if m and not self.leaving() and wins_left_in(obs.lines) != 0:
                 left = int(m.group(1)) * 60 + int(m.group(2))
                 if self._cool("raid-cd", now, 15.0):
                     self.note(f"Raid cooldown: Retry unlocks in {left // 60}:{left % 60:02d}, waiting")
@@ -790,9 +885,14 @@ class Brain:
         self.last_timed = timed
         took = f" ({int(self.last_run_seconds // 60)}m{int(self.last_run_seconds % 60):02d}s)" if self.last_run_seconds else ""
         how = {"win": "won", "lost": "lost (defeat)", "timeout": "lost (out of time)"}.get(result, "done")
-        leave = self.leaving()
-        self.note(f"Raid #{self.runs} {how}{took}: " + ("queue: this raid step is done (Return, no Retry)" if leave
-                                                         else "clicking Retry"))
+        out = self.count_wins(lines, result == "win")
+        leave = self.leaving() or out
+        self.note(f"Raid #{self.runs} {how}{took}: "
+                  + (f"wins left 0/{RAID_WINS}: no more raids until "
+                     f"{time.strftime('%H:%M', time.localtime(self.raids_back))} (Return, no Retry)" if out
+                     else "queue: this raid step is done (Return, no Retry)" if leave
+                     else "clicking Retry" + (f" (wins left {self.wins_left}/{RAID_WINS})"
+                                              if self.wins_read and self.wins_read[0] == self.hour_wins[0] else "")))
         total = self.raid_total if self.raid_total in (3, 4) else (
             3 if has_phrase(lines, "curse city", 0.8) else 4 if has_phrase(lines, "marines", 0.85) else None)
         raid = {3: "Curse City", 4: "Marines"}.get(total)
@@ -813,6 +913,7 @@ class Brain:
         self.reset_run()
         if leave:
             self.left_at = now
+            self.out_at = now if out else None
             return []
         self.retry_at = now
         self.expect, self.expect_since, self.expect_for = 1, now, 90  # loading + the countdown: ignore old bars

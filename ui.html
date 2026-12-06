@@ -258,7 +258,9 @@ details.more[open] summary.btn{margin-bottom:12px}
 .tl-bar::after{content:"";position:absolute;right:-3px;top:0;width:8px;height:100%;cursor:ew-resize}
 .tl-axis{position:relative;height:24px;cursor:pointer}
 .tl-tick{position:absolute;top:0;height:100%;border-left:1px solid rgba(255,255,255,.07);padding:4px 0 0 4px;font:500 10px var(--mono);color:var(--dim)}
-.tl-head{position:absolute;top:0;bottom:0;width:0;border-left:2px solid var(--good);z-index:2;pointer-events:none}
+.tl-head{position:absolute;top:0;bottom:0;width:11px;margin-left:-5px;z-index:3;cursor:ew-resize;touch-action:none}
+.tl-head::before{content:"";position:absolute;left:4px;top:0;bottom:0;border-left:2px solid var(--good)}
+.tl-head::after{content:"";position:absolute;left:0;top:0;width:10px;height:10px;border-radius:2px 2px 6px 6px;background:var(--good)}
 .tl-cp{position:absolute;top:0;bottom:0;width:0;border-left:2px dashed var(--warn);z-index:2;pointer-events:none}
 .tl-cp span{position:absolute;bottom:2px;left:4px;padding:0 4px;border-radius:4px;background:var(--deep);font:500 10px var(--mono);color:var(--warn);white-space:nowrap}
 .ktable{width:100%;border-collapse:collapse;font-size:13px}
@@ -772,9 +774,9 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
       <div class="card">
         <h2>Auto raid <small data-key="autoraid">F4</small></h2>
         <label class="opt" data-search="auto raid curse city"><input type="radio" name="auto_raid" value="curse" data-g="tier" data-k="auto_raid"><span>Curse City</span></label>
-        <label class="opt" data-search="auto raid fire clan"><input type="radio" name="auto_raid" value="fire" data-g="tier" data-k="auto_raid"><span>Fire Clan<small>Plays Default, the one path it has. No chest is opened after the boss (Small chest only).</small></span></label>
-        <label class="opt" data-search="auto raid marines"><input type="radio" name="auto_raid" value="marines" data-g="tier" data-k="auto_raid"><span>Marines<small>Plays Default, the one path it has. Both chests works here too.</small></span></label>
-        <label class="opt" data-search="auto raid ant hive"><input type="radio" name="auto_raid" value="ant" data-g="tier" data-k="auto_raid"><span>Ant Hive<small>Plays its own path (Default, or Default - Untested). Both chests works here too.</small></span></label>
+        <label class="opt" data-search="auto raid fire clan"><input type="radio" name="auto_raid" value="fire" data-g="tier" data-k="auto_raid"><span>Fire Clan<small>Has its own paths. No chest is opened after the boss (Small chest only).</small></span></label>
+        <label class="opt" data-search="auto raid marines"><input type="radio" name="auto_raid" value="marines" data-g="tier" data-k="auto_raid"><span>Marines<small>Has its own paths. Both chests works here too.</small></span></label>
+        <label class="opt" data-search="auto raid ant hive"><input type="radio" name="auto_raid" value="ant" data-g="tier" data-k="auto_raid"><span>Ant Hive<small>Has its own paths (Default, Default - Untested, or yours). Both chests works here too.</small></span></label>
         <div class="row" data-search="auto raid tier curse city f4"><label for="auto_tier">Curse City tier</label><input class="in num" id="auto_tier" data-g="tier" data-k="auto_tier" inputmode="numeric"></div>
         <div class="row" data-search="auto raid tier fire clan f4"><label for="fire_tier">Fire Clan tier</label><input class="in num" id="fire_tier" data-g="tier" data-k="fire_tier" inputmode="numeric"></div>
         <div class="row" data-search="auto raid tier marines f4"><label for="marines_tier">Marines tier</label><input class="in num" id="marines_tier" data-g="tier" data-k="marines_tier" inputmode="numeric"></div>
@@ -797,10 +799,10 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
       <div class="card">
         <h2><span class="raid-curse">Curse City path</span><span class="raid-fire">Fire Clan path</span><span class="raid-marines">Marines path</span><span class="raid-ant">Ant Hive path</span> <small>the one the macro plays</small></h2>
         <div class="row" data-search="path curse city fire clan marines ant hive default fast stable improved stage 3 fixed my own paths"><label for="pathsel">Path</label><select class="in" id="pathsel" style="flex:1 1 180px;min-width:0"></select></div>
-        <div class="pbar raid-curse"><button class="btn small" id="p-new" title="Makes your own copy of the path shown, to record or edit">New (copy)</button><button class="btn small" id="p-rename">Rename</button><button class="btn small" id="p-delete">Delete</button><button class="btn small" id="p-import">Import</button><button class="btn small" id="p-share">Share path</button></div>
+        <div class="pbar"><button class="btn small" id="p-new" title="Makes your own copy of the path shown, to record or edit">New (copy)</button><button class="btn small" id="p-rename">Rename</button><button class="btn small" id="p-delete">Delete</button><button class="btn small" id="p-import">Import</button><button class="btn small" id="p-share">Share path</button></div>
         <div class="note" data-note="path"></div>
         <p class="help raid-curse">It applies from the next raid. The Default paths can't be changed: make a copy and it is yours to record, edit and share.</p>
-        <p class="help raid-own"><span class="raid-fire">Fire Clan has one path, Default:</span><span class="raid-marines">Marines has one path, Default:</span><span class="raid-ant">Ant Hive has two paths, Default and Default - Untested (pick one above):</span> its own walk and boss for this raid (shown below, read only). The path you picked for Curse City is kept for Curse City.</p>
+        <p class="help raid-own"><span class="raid-fire">Fire Clan</span><span class="raid-marines">Marines</span><span class="raid-ant">Ant Hive</span> has its own paths: the built-in ones can't be changed, but New (copy) makes one of your own for this raid to record, edit and share. Each raid keeps its own pick; the path you picked for Curse City stays with Curse City.</p>
       </div>
       <div class="card">
         <h2>Heal wait <small>before the boss</small></h2>
@@ -840,7 +842,10 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
         <button class="btn small" id="ped-addpart">+ Part</button><button class="btn small" id="ped-delpart">Delete part</button>
       </div>
       <div class="pbar" style="margin:6px 0 8px">
-        <b style="font:600 13px var(--head)">Timeline</b><span class="unit" style="font-size:12.5px">drag a bar to move it, drag its right end to hold longer, click the ruler to set where Test starts</span><span class="spacer"></span>
+        <b style="font:600 13px var(--head)">Timeline</b><span class="unit" style="font-size:12.5px">drag a bar to move it or its right end to hold longer · drag the green line (or click the ruler): Test starts there</span><span class="spacer"></span>
+        <button class="btn small" id="ped-jumps" title="Cuts this part into parts at every jump (Space) in it. The jumps themselves are taken out. Record a whole stage in one go, jump where a part should end, then press this.">Split at jumps</button>
+        <button class="btn small" id="ped-cut" title="Cuts this part in two at the green line: what comes after it becomes the next part">Split at the green line</button>
+        <button class="btn small" id="ped-same" title="Copies this stage's parts to the other two stages">Same for all stages</button>
         <button class="btn small" id="ped-cp" title="Marks the green line as this part's checkpoint (for the stuck rule)">Checkpoint here</button>
         <button class="btn small" id="ped-undo">Undo</button><button class="btn small" id="ped-zout" aria-label="Zoom out">−</button><button class="btn small" id="ped-zin" aria-label="Zoom in">+</button>
       </div>
@@ -1438,6 +1443,7 @@ const CAMS = { look: ["Look", "Zoom out and look from above"], panleft: ["Pan L"
 const kLabel = k => CAMS[k] ? CAMS[k][0] : k === "left" ? "← key" : k === "right" ? "→ key" : k.length === 1 ? k.toUpperCase() : k[0].toUpperCase() + k.slice(1);
 let P = null, pStage = "1", pPart = 0, pSel = -1, pZoom = 60, pHead = 0, pUndo = [], pSaveT = 0, pathsSig = "", wasRec = false;
 const pMine = () => !!(P && P.mine);
+const pRaid = () => S && OWN_RAIDS[S.cfg.auto_raid] ? S.cfg.auto_raid : "curse";    // the raid whose paths are shown
 const pKeys = () => !P ? [] : pStage === "boss" ? P.path.boss : ((P.path.stages[pStage] || [])[pPart] || { keys: [] }).keys;
 const pPartObj = () => pStage === "boss" ? null : (P.path.stages[pStage] || [])[pPart];
 const pEnd = keys => keys.reduce((m, k) => Math.max(m, k[0] + k[2]), 0);
@@ -1482,6 +1488,12 @@ function drawPath(keepTable) {
     if (document.activeElement !== gp) gp.value = part.gap;
   }
   for (const id of ["ped-gate", "ped-gap", "ped-left", "ped-right", "ped-addpart", "ped-delpart", "ped-clear", "ped-rec", "ped-addkey", "ped-cp", "st-after", "st-then", "st-then2", "p-rename", "p-delete"]) document.getElementById(id).disabled = !mine;
+  // (v30) the recorder's tools: only in a stage's part of your own path
+  const stg = pStage !== "boss";
+  $("#ped-jumps").hidden = $("#ped-cut").hidden = $("#ped-same").hidden = !stg;
+  $("#ped-jumps").disabled = !mine || !keys.some(k => k[1] === "space");
+  $("#ped-cut").disabled = !mine || !(pHead > 0.005 && pHead < pEnd(keys) - 0.005);
+  $("#ped-same").disabled = !mine;
   $("#ped-left").disabled = !mine || pPart === 0; $("#ped-right").disabled = !mine || pPart >= parts.length - 1;
   $("#ped-delpart").disabled = !mine || parts.length <= 1; $("#ped-undo").disabled = !pUndo.length;
   $("#ped-copy").disabled = !keys.length; $("#ped-paste").disabled = !mine || !pClip;
@@ -1511,7 +1523,14 @@ function drawTimeline() {
     });
     box.append(row);
   }
-  const head = el("div", "tl-head"); head.style.left = 58 + pHead * pZoom + "px"; box.append(head);
+  const head = el("div", "tl-head"); head.style.left = 58 + pHead * pZoom + "px"; head.title = "Drag: Test starts here, and Split at the green line cuts here"; box.append(head);
+  head.addEventListener("pointerdown", e => {            // (v30: the green line can be dragged)
+    e.preventDefault(); head.setPointerCapture(e.pointerId);
+    const left = box.getBoundingClientRect().left + 58;
+    const move = ev => { pHead = Math.min(dur, Math.max(0, Math.round((ev.clientX - left) / pZoom * 20) / 20)); head.style.left = 58 + pHead * pZoom + "px"; };
+    const up = () => { head.removeEventListener("pointermove", move); head.removeEventListener("pointerup", up); head.removeEventListener("pointercancel", up); drawPath(true); };
+    head.addEventListener("pointermove", move); head.addEventListener("pointerup", up); head.addEventListener("pointercancel", up);
+  });
   if (part && part.checkpoint != null) { const c = el("div", "tl-cp"); c.style.left = 58 + part.checkpoint * pZoom + "px"; c.append(el("span", "", "checkpoint")); box.append(c); }
 }
 function barDrag(e, i, b) {
@@ -1570,13 +1589,13 @@ function ask(text, value, opts) {          // a small question box; gives the ty
 }
 $("#p-new").onclick = async () => {
   const name = await ask("A name for your new path (it starts as a copy of " + P.name + ")", "My path"); if (!name) return;
-  const r = await post({ a: "path_new", name, copy_of: P.key }); if (!r.ok) return note("path", r.error, "bad");
-  await post({ a: "save", group: "path", values: { path: r.key } }); pathsSig = ""; note("path", "Made: it is now the path the macro plays", "ok"); loadPath(r.key);
+  const raid = pRaid(), r = await post({ a: "path_new", name, copy_of: P.key, raid }); if (!r.ok) return note("path", r.error, "bad");
+  await post({ a: "save", group: "path", values: { path: r.key, raid } }); pathsSig = ""; note("path", "Made: it is now the path the macro plays" + (raid === "curse" ? "" : " in " + OWN_RAIDS[raid]), "ok"); loadPath(r.key, raid);
 };
-$("#p-rename").onclick = async () => { const name = await ask("New name for " + P.name, P.name); if (!name || name === P.name) return; const r = await post({ a: "path_rename", name: P.name, new: name }); if (!r.ok) return note("path", r.error, "bad"); pathsSig = ""; loadPath(r.key); };
-arm2($("#p-delete"), "Delete", "Click again to delete", async () => { const r = await post({ a: "path_delete", name: P.name }); if (!r.ok) return note("path", r.error, "bad"); pathsSig = ""; note("path", "Deleted", "ok"); loadPath("1"); });   // (v28: back to Default, the default path)
+$("#p-rename").onclick = async () => { const name = await ask("New name for " + P.name, P.name); if (!name || name === P.name) return; const r = await post({ a: "path_rename", name: P.name, new: name }); if (!r.ok) return note("path", r.error, "bad"); pathsSig = ""; loadPath(r.key, pRaid()); };
+arm2($("#p-delete"), "Delete", "Click again to delete", async () => { const raid = pRaid(), r = await post({ a: "path_delete", name: P.name }); if (!r.ok) return note("path", r.error, "bad"); pathsSig = ""; note("path", "Deleted", "ok"); loadPath(raid === "curse" ? "1" : "new", raid); });   // (v28: back to Default, the default path)
 $("#p-share").onclick = async () => {
-  const r = await post({ a: "path_export", key: P.key }); if (!r.ok) return note("path", r.error, "bad");
+  const r = await post({ a: "path_export", key: P.key, raid: pRaid() }); if (!r.ok) return note("path", r.error, "bad");
   try { await navigator.clipboard.writeText(r.code); note("path", "Copied: paste the code to a friend (it holds the path only, nothing about you)", "ok"); }
   catch (e) { await ask("Copy this code and send it to a friend", r.code, { rows: 6, readOnly: true, ok: "Done", note: "It holds the path only, nothing about you." }); }
 };
@@ -1586,9 +1605,11 @@ $("#p-import").onclick = async () => {
     const k = await post({ a: "recording_keys", text: code }); if (!k.ok) return note("path", k.error, "bad");
     if (!pMine()) return note("path", "Make your own copy first (New), then import the recording into a part", "bad");
     pChange(() => { if (pStage === "boss") P.path.boss = k.keys; else { pPartObj().keys = k.keys; pPartObj().checkpoint = null; } pSel = -1; });
-    return note("path", "Recording loaded into " + (pStage === "boss" ? "the boss part" : "stage " + pStage + ", part " + (pPart + 1)) + ": " + k.keys.length + " key presses", "ok");
+    const jumps = k.keys.filter(x => x[1] === "space").length;
+    return note("path", "Recording loaded into " + (pStage === "boss" ? "the boss part" : "stage " + pStage + ", part " + (pPart + 1)) + ": " + k.keys.length + " key presses" + (jumps && pStage !== "boss" ? ". It has " + jumps + (jumps === 1 ? " jump" : " jumps") + ": press \"Split at jumps\" below to cut it into parts there." : ""), "ok");
   }
-  const r = await post({ a: "path_import", code }); if (!r.ok) return note("path", r.error, "bad"); pathsSig = ""; note("path", "Imported: pick it in the list to see and use it", "ok"); };
+  const r = await post({ a: "path_import", code }); if (!r.ok) return note("path", r.error, "bad"); pathsSig = "";
+  note("path", r.raid === pRaid() ? "Imported: pick it in the list to see and use it" : "Imported: it is a " + r.raid_name + " path. Pick " + r.raid_name + " under Auto raid to see and use it.", "ok"); };
 function arm2(btn, label, armed, fn) { let t = 0; btn.onclick = () => { if (Date.now() - t > 4000) { t = Date.now(); btn.textContent = armed; setTimeout(() => { btn.textContent = label; }, 4000); return; } t = 0; btn.textContent = label; fn(); }; }
 $("#ped-gate").onchange = e => pChange(() => { pPartObj().gate = e.target.value ? parseInt(e.target.value, 10) : null; });
 $("#ped-gap").onchange = e => { const v = parseFloat(e.target.value.replace(",", ".")); if (isNaN(v) || v < 0 || v > 300) { e.target.value = pPartObj().gap; return note("ped", "a number from 0 to 300", "bad"); } pChange(() => { pPartObj().gap = v; }); };
@@ -1601,6 +1622,46 @@ let pClip = null, pClipFrom = "";                      // Copy / Paste: one part
 $("#ped-copy").onclick = () => { const k = pKeys(); if (!k.length) return note("ped", "This part has no key presses to copy", "bad"); pClip = JSON.stringify(k); pClipFrom = pStage === "boss" ? "the boss part" : "stage " + pStage + ", part " + (pPart + 1); drawPath(); note("ped", "Copied " + pClipFrom + " (" + k.length + " key presses). Open the part it should go into and press Paste.", "ok"); };
 $("#ped-paste").onclick = () => { if (!pClip) return; pChange(() => { const k = JSON.parse(pClip); if (pStage === "boss") P.path.boss = k; else { pPartObj().keys = k; pPartObj().checkpoint = null; } pSel = -1; pSaid = "Pasted " + pClipFrom + " here (" + k.length + " key presses). Undo brings the old part back."; }); };
 $("#ped-addkey").onclick = () => pChange(() => { const keys = pKeys(), at = Math.round((pHead > 0 ? pHead : pEnd(keys)) * 100) / 100, k = [at, "w", 0.5]; keys.push(k); keys.sort((a, c) => a[0] - c[0]); pSel = keys.indexOf(k); });
+// (v30) the recorder's tools. A new part made by a cut waits for the next area (2, 3, 4), like the built-in paths.
+const pNextGate = i => Math.min(4, i + 1);
+$("#ped-jumps").onclick = () => {
+  const src = pKeys().slice().sort((a, b) => a[0] - b[0]), jumps = src.filter(k => k[1] === "space");
+  if (!jumps.length) return note("ped", "No jump (Space) in this part to cut at", "bad");
+  const segs = []; let from = 0;
+  for (const j of jumps) { segs.push(src.filter(k => k[1] !== "space" && k[0] >= from && k[0] < j[0])); from = j[0]; }
+  const rest = src.filter(k => k[1] !== "space" && k[0] >= from); if (rest.length) segs.push(rest);
+  const pieces = segs.filter(g => g.length).map(g => { const t0 = g[0][0]; return g.map(k => [Math.round((k[0] - t0) * 1000) / 1000, k[1], k[2]]); });
+  const a = P.path.stages[pStage];
+  if (pieces.length < 2) return note("ped", "Nothing to cut: all the key presses are on one side of the jump", "bad");
+  if (a.length - 1 + pieces.length > 12) return note("ped", "That would make more than 12 parts in this stage", "bad");
+  pChange(() => {
+    const first = a[pPart];
+    const made = pieces.map((keys, n) => n === 0 ? { gate: first.gate, gap: first.gap, keys, checkpoint: null } : { gate: pNextGate(pPart + n), gap: 0, keys, checkpoint: null });
+    a.splice(pPart, 1, ...made); pSel = -1; pHead = 0;
+    pSaid = "Cut into " + pieces.length + " parts at the " + jumps.length + (jumps.length === 1 ? " jump" : " jumps") + " (the jumps are taken out; each part's keys start at 0). Parts " + (pPart + 2) + " and on wait for their area to open. Undo brings the one part back.";
+  });
+};
+$("#ped-cut").onclick = () => {
+  const a = P.path.stages[pStage], T = pHead, keys = pKeys();
+  if (!(T > 0.005 && T < pEnd(keys) - 0.005)) return note("ped", "Drag the green line to where the part should be cut", "bad");
+  if (a.length >= 12) return note("ped", "12 parts at most", "bad");
+  pChange(() => {
+    const before = [], after = [], r3 = v => Math.round(v * 1000) / 1000;
+    for (const k of keys) {
+      if (k[0] + k[2] <= T) before.push(k);
+      else if (k[0] >= T) after.push([r3(k[0] - T), k[1], k[2]]);
+      else { before.push([k[0], k[1], Math.max(0.03, r3(T - k[0]))]); after.push([0, k[1], Math.max(0.03, r3(k[0] + k[2] - T))]); }   // (a key held across the cut: held up to it, pressed again right after)
+    }
+    const first = a[pPart]; first.keys = before; if (first.checkpoint != null && first.checkpoint >= T) first.checkpoint = null;
+    a.splice(pPart + 1, 0, { gate: pNextGate(pPart + 1), gap: 0, keys: after, checkpoint: null }); pSel = -1; pHead = 0;
+    pSaid = "Cut at " + T.toFixed(2) + " s: what came after is now part " + (pPart + 2) + ", which waits for area " + pNextGate(pPart + 1) + " to open (change that under \"This part starts\"). Undo joins them again.";
+  });
+};
+arm2($("#ped-same"), "Same for all stages", "Click again: replaces the other stages", () => pChange(() => {
+  const src = JSON.stringify(P.path.stages[pStage]);
+  for (const st of ["1", "2", "3"]) if (st !== pStage) P.path.stages[st] = JSON.parse(src);
+  pSaid = "Stage " + pStage + "'s parts are now in all three stages. Undo brings the old ones back.";
+}));
 $("#ped-cp").onclick = () => pChange(() => { const pt = pPartObj(); pt.checkpoint = pt.checkpoint != null && Math.abs(pt.checkpoint - pHead) < 0.005 ? null : pHead; });
 $("#ped-undo").onclick = () => { if (!pUndo.length) return; P.path = JSON.parse(pUndo.pop()); if (pStage !== "boss" && pPart >= P.path.stages[pStage].length) pPart = 0; pSel = -1; drawPath(); clearTimeout(pSaveT); pSaveT = setTimeout(pSave, 300); };
 $("#ped-zin").onclick = () => { pZoom = Math.min(240, Math.round(pZoom * 1.5)); drawTimeline(); };
@@ -1628,14 +1689,14 @@ $("#ped-reccancel").onclick = () => post({ a: "rec_cancel" });
 function paintPaths(s) {
   // Fire Clan / Marines / Ant Hive picked (Auto raid card): only its one path is listed ("Default"). The Curse City
   // pick (s.cfg.path) isn't touched: it is back the moment Curse City is picked again.
-  const own = !!OWN_RAIDS[s.cfg.auto_raid], raid = own ? s.cfg.auto_raid : "curse", ant = raid === "ant";
-  const want = ant ? (s.cfg.ant_path || "new") : own ? "new" : s.cfg.path;
+  const own = !!OWN_RAIDS[s.cfg.auto_raid], raid = own ? s.cfg.auto_raid : "curse";
+  const list = own ? ((s.raid_paths || {})[raid] || []) : s.paths;          // (v30: every raid has its own list)
+  const want = own ? (s.cfg[raid + "_path"] || "new") : s.cfg.path;
   paintRaidPriority(s);
-  const sig = JSON.stringify(s.paths) + s.cfg.path + "|" + raid + "|" + want, sel = $("#pathsel");
+  const sig = JSON.stringify(list) + "|" + raid + "|" + want, sel = $("#pathsel");
   if (sig !== pathsSig) {
     pathsSig = sig; sel.textContent = "";
-    if (ant) for (const p of s.ant_paths || []) { const o = el("option", "", p.name); o.value = p.key; sel.append(o); }
-    else for (const p of s.paths) { if (own && p.key !== "new") continue; const o = el("option", "", own ? "Default" : p.name); o.value = p.key; sel.append(o); }
+    for (const p of list) { const o = el("option", "", p.name); o.value = p.key; sel.append(o); }
     sel.value = want;
     if (!P || P.key !== want || (P.raid || "curse") !== raid) loadPath(want, raid);
   }

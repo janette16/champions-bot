@@ -349,16 +349,24 @@ ANT_PATHS = {"new": ("Default", "ant"), "ant_old": ("Default - Untested", "ant_o
 DEFAULT_CONFIG["ant_path"] = "new"
 DEFAULT_CONFIG["speedrun"]["marines_tl"] = dict(      # ("marines" is the old castle-click route of November: retired)
     copy.deepcopy(DEFAULT_CONFIG["speedrun"]["curse_new"]),
-    timeline={n: [{"gate": None, "gap": 0, "keys": [[0.0, "w", 2.828], [0.328, "q", 0.031], [0.937, "q", 0.109],
-                                                    [3.187, "d", 1.453]]},
-                  {"gate": 2, "gap": 0, "keys": [[0.0, "a", 0.218], [0.985, "w", 3.423]]},
-                  {"gate": 3, "gap": 0, "keys": [[0.0, "d", 5.281]]},
-                  {"gate": 4, "gap": 0, "keys": [[0.0, "w", 4.688]]}]
+    # v30 (XinRosa, Dec 6 22:59): her "marine path fixed" recording replaces the first one: four parts, cut at her
+    # four jumps (the jumps are her marks, not played; T left out). The boss recording is untouched.
+    timeline={n: [{"gate": None, "gap": 0, "keys": [[0.0, "q", 0.138], [0.507, "q", 0.146], [1.05, "w", 1.62],
+                                                    [2.906, "d", 1.99], [3.263, "w", 0.217]]},
+                  {"gate": 2, "gap": 0, "keys": [[0.0, "w", 0.436], [0.39, "a", 0.234], [0.618, "w", 2.289],
+                                                 [1.299, "q", 0.108]]},
+                  {"gate": 3, "gap": 0, "keys": [[0.0, "d", 3.302], [0.519, "q", 0.133], [1.085, "q", 0.118],
+                                                 [1.651, "q", 0.12]]},
+                  {"gate": 4, "gap": 0, "keys": [[0.0, "w", 3.419], [0.31, "q", 0.106], [2.052, "q", 0.112]]}]
               for n in ("1", "2", "3")},
     # (the boss recording ends with the Left arrow held 0.563 s: the camera turns left)
     boss_timeline=[[0.0, "s", 0.892], [0.078, "q", 0.079], [0.438, "q", 0.109], [1.0, "d", 0.766],
                    [1.798, "a", 0.265], [2.188, "w", 2.109], [2.329, "q", 0.093], [2.797, "q", 0.11],
                    [3.25, "q", 0.094], [4.376, "left", 0.563]])
+# Marines' chest part (XinRosa, Dec 6 23:10, only with Both chests): the boss part ends a little short of the chests:
+# when VICTORY shows, D for 0.3 s, then E (five quick ones here; the usual E from VICTORY on follows).
+MARINES_CHEST = [[0.0, "d", 0.3]] + [[round(0.32 + 0.1 * i, 2), "e", 0.05] for i in range(5)]
+DEFAULT_CONFIG["speedrun"]["marines_tl"]["chest_timeline"] = MARINES_CHEST
 # F4 / F7 once the hour's wins are used, until xx:00: "gems" / "geto" (v28), or "stay": stay on the results screen
 # and click Retry when the wins are back (v28: that keeps a raid that has rotated out of the raid menu)
 DEFAULT_CONFIG["wins_out"] = "gems"
@@ -383,6 +391,29 @@ RAID_SECTIONS = {"fire": "fire", "ant": "ant", "marines": "marines_tl"}   # the 
 RAID_TIER_KEYS = {"curse": "auto_tier", "fire": "fire_tier", "ant": "ant_tier", "marines": "marines_tier"}
 
 
+RAID_PATH_KEYS = {"curse": "path", "fire": "fire_path", "marines": "marines_path", "ant": "ant_path"}
+
+
+def raid_builtin_paths(raid):
+    """The built-in paths of a raid with paths of its own: {key: (name, its section)}. (Curse City's are in
+    champions.BUILTIN_PATHS.)"""
+    if raid == "ant":
+        return dict(ANT_PATHS)
+    return {"new": ("Default", RAID_SECTIONS[raid])} if raid in RAID_SECTIONS else {}
+
+
+def raid_path_pick(cfg, raid):
+    """The path picked for that raid (Fire Clan / Marines / Ant Hive): a built-in one's key, or "my:<name>" when
+    that path of your own exists and belongs to this raid; anything else: the raid's Default ("new")."""
+    key = str((cfg or {}).get(RAID_PATH_KEYS.get(raid, ""), "new") or "new")
+    if key.startswith("my:"):
+        mine = ((cfg or {}).get("my_paths") or {}).get(key[3:])
+        if isinstance(mine, dict) and mine.get("raid", "curse") == raid and isinstance(mine.get("stages"), dict):
+            return key
+        return "new"
+    return key if key in raid_builtin_paths(raid) else "new"
+
+
 def raid_priority(cfg):
     """The priority list as saved, made whole: every raid once, unknown names dropped, missing ones at the end in
     the default order."""
@@ -392,9 +423,16 @@ def raid_priority(cfg):
     return out + [r for r in RAID_ORDER if r not in out]
 
 
-def raid_named(lines):
+def raid_named(lines, size=None):
     """The one raid whose name is on the screen ("Marines - Raid - Starting in 3", the VICTORY banner, the results
-    window's "Ant Hive (Tier 13)"), or None when none or more than one is (the raid menu shows two)."""
+    window's "Ant Hive (Tier 13)"), or None when none or more than one is (the raid menu shows two).
+    size (the window's width, height): texts in the right-hand fifth of the window don't count (the quest list is
+    there; the banners are in the middle, the results window's title on the left).
+    v30 (a user's log, Dec 6 21:11-21:27: three Marines raids played with CURSE CITY's path: a text at the side of
+    his screen, most likely a quest line, named Curse City, and that was taken for the raid he was in)."""
+    if size:
+        w, h = size
+        lines = [(t, r) for t, r in lines if (r[0] + r[2]) / 2 <= 0.78 * w]
     found = [r for r, words, need in (("curse", "curse city", 0.8), ("fire", "fire clan", 0.85),
                                       ("ant", "ant hive", 0.85), ("marines", "marines", 0.95))
              if has_phrase(lines, words, need)]
@@ -573,7 +611,7 @@ def parse_hud(lines):
             if timer_x is not None and center(rect)[0] >= timer_x:
                 continue
             if skull_zero_text(text):
-                hud["enemies"], hud["enemies_weak"] = 0, True
+                hud["enemies"], hud["enemies_weak"], hud["skull_raw"] = 0, True, text.strip()[:8]
                 break
     return hud
 
@@ -711,6 +749,7 @@ class Brain:
         self.next_spot = None      # where the Next Stage button was last clicked, as shares of the window (x, y)
         self.raid_seen = None      # "curse" / "fire" / "ant" / "marines": the raid's name as last read off the screen
         self.raid_seen_at = None   # (when that was, on the looks' clock: a name read long ago may be an earlier raid's)
+        self.raid_entered = None   # the raid Auto raid went into (set by the macro; None: you started the raid yourself)
         self.now_last = None
         self.hour_wins = [None, 0]
         self.raids_back = None
@@ -740,7 +779,15 @@ class Brain:
             kind = self.raid_seen or (picked if picked in RAID_NAMES else "curse")
             fresh = (self.raid_seen and self.raid_seen_at is not None and self.now_last is not None
                      and self.now_last - self.raid_seen_at < 90)
-            if not fresh and self.raid_total in (3, 4) and RAID_AREAS.get(kind) != self.raid_total:
+            entered = getattr(self, "raid_entered", None)
+            if entered in RAID_NAMES and self.raid_total in (None, RAID_AREAS[entered]):
+                # v30 (two users' logs, Dec 6: Auto raid went into Marines / Ant Hive, and the raid was then played
+                # with CURSE CITY's path: something on their screen named Curse City and that was believed). The
+                # raid Auto raid itself went into is the raid, as long as the top bar's x/3 or x/4 fits it.
+                kind = entered
+            elif self.raid_total == 4:
+                kind = "marines"                  # (v30: x/4 is Marines, whatever name was read: no other raid has 4)
+            elif not fresh and self.raid_total in (3, 4) and RAID_AREAS.get(kind) != self.raid_total:
                 # (v28: the top bar's counter says otherwise, and the raid's name wasn't read just now (it is the
                 #  picked raid, or a name from an earlier raid): x/4 can only be Marines; x/3 can't be Marines: the
                 #  picked raid if that fits, else Curse City, the old guess)
@@ -752,10 +799,20 @@ class Brain:
         if self.route_mode == "speedrun":
             sp = self.cfg.get("speedrun") or {}
             own = RAID_SECTIONS.get(self.raid_kind)
-            if self.raid_kind == "ant":           # (Ant Hive has two built-in paths: the one picked on Raids & Paths)
-                own = ANT_PATHS.get(str(self.cfg.get("ant_path")), ANT_PATHS["new"])[1]
-            if name == "curse" and own and sp.get(own):
-                return sp[own]                    # Fire Clan / Ant Hive / Marines: its own path, in Curse City's place
+            if name == "curse" and own:
+                # Fire Clan / Ant Hive / Marines: the path picked for that raid, in Curse City's place: a built-in
+                # one, or (v30) one of your own made for that raid: the raid's Default with your parts and boss
+                pick = raid_path_pick(self.cfg, self.raid_kind)
+                if pick.startswith("my:"):
+                    mine = self.cfg["my_paths"][pick[3:]]
+                    base = sp.get(own) or {}
+                    return dict(base, stuck=mine.get("stuck"),
+                                timeline={st: [p for p in parts if p.get("keys")]
+                                          for st, parts in mine["stages"].items()},
+                                boss_timeline=mine.get("boss") or base.get("boss_timeline"))
+                own = raid_builtin_paths(self.raid_kind)[pick][1]
+                if sp.get(own):
+                    return sp[own]
             if name == "curse" and self.path_mode == "1" and sp.get("curse_path1"):
                 return sp["curse_path1"]          # Default (Stable)
             if name == "curse" and self.path_mode == "fixed" and sp.get("curse_fixed"):
@@ -764,7 +821,8 @@ class Brain:
                 # one of your own paths (Paths page): Default (New)'s settings with your parts and boss recording
                 mine = (self.cfg.get("my_paths") or {}).get(self.path_mode[3:])
                 base = sp.get("curse_new") or sp.get("curse") or {}
-                if isinstance(mine, dict) and isinstance(mine.get("stages"), dict):
+                if (isinstance(mine, dict) and isinstance(mine.get("stages"), dict)
+                        and mine.get("raid", "curse") == "curse"):      # (v30: a path made for another raid: no)
                     return dict(base, stuck=mine.get("stuck"),
                                 timeline={st: [p for p in parts if p.get("keys")]      # (a cleared part: skipped)
                                           for st, parts in mine["stages"].items()},
@@ -776,6 +834,12 @@ class Brain:
                 return sp.get("curse_path1") or sp["curse_new"]
             return sp.get(name) or {}
         return self.cfg.get(name) or {}
+
+    def raid_path_name(self, raid):
+        """The name of the path picked for Fire Clan / Marines / Ant Hive: "Default", "Default - Untested", or
+        the name of your own path."""
+        pick = raid_path_pick(self.cfg, raid)
+        return pick[3:] if pick.startswith("my:") else raid_builtin_paths(raid).get(pick, ("Default",))[0]
 
     def raid_label(self):
         """ "Curse City" / "Fire Clan" / "Ant Hive" / "Marines": the raid being played, for the log and the webhook."""
@@ -900,7 +964,7 @@ class Brain:
             self.note(f"Fast Cards Pick: {job.get('clicks', 0)} clicks, the next stage is loading")
             self.next_expected(now)
         if lines:               # (the raid's name is on the "Starting in" banner, the VICTORY banner and the results)
-            named = raid_named(lines)
+            named = raid_named(lines, obs.size)
             if named:
                 self.raid_seen, self.raid_seen_at = named, now
         if self.known_at is None:
@@ -1006,7 +1070,7 @@ class Brain:
         if not title and self.stage is None and has_phrase(lines, "starting in", 0.8):
             # the "Curse City - Raid - Starting in 3" banner covers the top bar, but you can already move:
             # Speedrun Curse City starts its first part right away
-            named = raid_named(lines)
+            named = raid_named(lines, obs.size)
             total = RAID_AREAS[named] if named else self.raid_total
             coming = self.expect if self.expect in (1, 2, 3, "boss") else (1 if self.expect is None else None)
             if total in (3, 4) and self.raid_total is None and self.route_mode is None:
@@ -1291,6 +1355,8 @@ class Brain:
                      else "clicking Retry" + (f" (wins left {self.wins_left}/{RAID_WINS})"
                                               if self.wins_read and self.wins_read[0] == self.hour_wins[0] else "")))
         named = raid_named(lines)             # ("Marines (Tier 13)" on the Results window)
+        if self.raid_total in (3, 4) and self.route_mode is not None:
+            named = self.raid_kind            # (v30: a raid the macro followed: the raid it played, not a name on the screen)
         total = self.raid_total if self.raid_total in (3, 4) else (RAID_AREAS[named] if named else None)
         raid = (RAID_NAMES[named] if named else self.raid_label()) if total else None
         own_path = (named or self.raid_kind) in RAID_SECTIONS      # (a raid with one path of its own: "Default")
@@ -1309,9 +1375,7 @@ class Brain:
         self.last_path = ("Default (Fast - if it works it works)" if path == "new" else "Default (Stairs Stage 3)" if path == "fixed"
                           else path[3:] if path.startswith("my:") else "Default"
                           ) if total == 3 and not own_path else (
-            ANT_PATHS.get(str(self.cfg.get("ant_path")), ANT_PATHS["new"])[0]
-            if total and (named or self.raid_kind) == "ant" else
-            "Default" if total else None)           # (Fire Clan / Marines: one path each, "Default"; Ant Hive: two)
+            self.raid_path_name(named or self.raid_kind) if total else None)
         self.reset_run()
         if stay:
             self.stay_until, self.stay_told, self.stay_awake = self.raids_back, now, now
@@ -1637,6 +1701,7 @@ class Brain:
         self.stay_clicks = 0
         self.gate_fired = obs.now
         self.skull_seen, self.skull_n = [], 0                       # (what the skull read, for the log: skull_said)
+        self.skull_weak = 0
         if ctl and not self.walks:
             # Speedrun: your parts as exact timelines, the first right as the stage shows
             self.timeline, self.tl_i, self.tl_end = ctl, 0, None
@@ -1750,7 +1815,7 @@ class Brain:
         self.tl_end = now + max(t + held for t, _, held in keys) + (1.5 if part.get("click") else 0)
         self.tl_i += 1
         self.gate_wait = self.gate_open = self.gate_seen = None
-        self.gate_fired, self.skull_zero = now, 0      # (the skull's 0 of the area just cleared must not count twice)
+        self.gate_fired, self.skull_zero, self.skull_weak = now, 0, 0   # (the skull's 0 of the area just cleared must not count twice)
         self.skull_seen, self.skull_n = [], 0
         self.last_walk = now
         self.note(f"Stage {stage}: speedrun part {self.tl_i}/{len(parts)} ("
@@ -1778,18 +1843,25 @@ class Brain:
         if not self.skull_seen or self.skull_seen[-1][1] != shown:
             if len(self.skull_seen) < 24:
                 raw = obs.hud.get("skull_raw")
-                self.skull_seen.append((obs.now, shown, raw if enemies is None and raw else None))
+                self.skull_seen.append((obs.now, shown, raw if (enemies is None or weak) and raw else None))
         if enemies is None:
             return False
         if self.skull_zero is None:
             self.skull_zero = 0
         if enemies > 0:
-            self.skull_pos, self.skull_last, self.skull_zero = obs.now, enemies, 0
+            self.skull_pos, self.skull_last, self.skull_zero, self.skull_weak = obs.now, enemies, 0, 0
             return False
         self.skull_zero += 1
+        self.skull_weak = self.skull_weak + 1 if weak else 0
+        if weak:
+            # v30 (Fable's recheck of v29): a 0 that was read as a LETTER could also be the skull icon itself with
+            # the number next to it unread. So it only counts counting down (the count before was 1 to 3) and read
+            # three times in a row; never as the only sign right after a part.
+            return (self.skull_pos is not None and self.skull_pos >= self.gate_fired and self.skull_last <= 3
+                    and self.skull_weak >= 3)
         if self.skull_pos is None or self.skull_pos < self.gate_fired:
             return counter_here and self.skull_zero >= 2
-        return (self.skull_last <= 3 and not weak) or self.skull_zero >= 2
+        return self.skull_last <= 3 or self.skull_zero >= 2
 
     def skull_said(self):
         """For the log, when an area opens: what the skull read since the last part started, in order, with the
@@ -2129,7 +2201,7 @@ class Brain:
             # with E pressed all the way. Once; after it the Es below go on from where it stands.
             self.chest_walked = True
             self.last_walk = now
-            self.note(f"{self.raid_label()} chest part: walking to the chest, E all the way ("
+            self.note(f"{self.raid_label()} chest part: to the chest, with E ("
                       + " ".join(f"{k}{held:g}" for _, k, held in chest_tl if k != "e") + " + E)")
             return [("timed", chest_tl, "chest part")]
         if (start is not None and now - start < chest_wait and self.chests() != "small" and self.no_keys is None

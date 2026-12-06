@@ -3744,6 +3744,12 @@ def raid_fallbacks(raid, cfg=None):
 RAID_CARDS = {"curse": "curse city", "fire": "fire clan", "marines": "marines", "ant": "ant hive"}   # (the raid menu)
 
 
+def raid_menu_up(sct, rect):
+    """The raid menu is open: its own top line shows ("Wins left 13/15 ... Refills in 17:25"). Nothing else on the
+    game's screen says that (a quest line can name a raid; it can't say this)."""
+    return goto_find(sct, rect, ["wins left", "refills in"], (0.05, 0.05, 0.95, 0.6)) is not None
+
+
 def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
     """Blue Planet > Champion City (resets the camera), turn to the Raids sign, warp, walk to the gate (W+D), E,
     the raid's card, your tier, Select Raid, Start; then T (auto attack) once the raid starts. True when in.
@@ -3912,8 +3918,7 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
             # v28 (XinRosa's log, Dec 6, every xx:00: "the raid menu didn't open, pressing E again" six times, 17 s,
             #  with the menu open all along: it showed today's raids, and the picked one wasn't among them). The
             #  menu is up with another raid on it at the second look: no more E, the lines below say what it is.
-            if attempt >= 1 and goto_find(sct, rect, [w for w in (*RAID_CARDS.values(), "leaves in")
-                                                      if w != name], (0.05, 0.1, 0.95, 0.90)):
+            if attempt >= 1 and raid_menu_up(sct, rect):
                 pause(0.6)
                 card = goto_find(sct, rect, [name], (0.15, 0.15, 0.85, 0.90))   # (one last look for the picked raid)
                 break
@@ -3925,10 +3930,23 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
             # (v28: the game rotates its raids now (XinRosa, Dec 6: Curse City gone, Marines in its place). The menu
             #  counts as open when it shows any other raid, "Wins left" or "Leaves in": then the picked raid is
             #  simply not on today's list, and trying again won't help.)
-            other = goto_find(sct, rect, [*RAID_CARDS.values(), "wins left", "leaves in"], (0.05, 0.1, 0.95, 0.90))
-            if not other:
+            # v30 (a user's Discord alert, Dec 6 23:09: "Marines isn't in the raid menu today" with a picture in
+            # which the raid menu isn't even open, and Marines WAS on that day's list. The check took a quest line
+            # at the right edge ("Defeat ... Curses") for a raid card). The menu only counts as open by its own
+            # words now ("Wins left" / "Refills in", see raid_menu_up), and the picked raid is looked for twice more,
+            # a second apart, before it is called missing.
+            if not raid_menu_up(sct, rect):
                 log(f"!! {who}: the raid menu never opened (not at the gate?)")
                 return False
+            for _ in range(2):
+                pause(1.0)
+                card = goto_find(sct, rect, [name], (0.15, 0.15, 0.85, 0.90))
+                if card or not raid_menu_up(sct, rect):
+                    break
+            if not card and not raid_menu_up(sct, rect):
+                log(f"!! {who}: the raid menu closed again before the raids could be read")
+                return False
+        if not card:
             # v28 (XinRosa, Dec 6): the picked raid has rotated out: the first raid of the priority list that IS in
             # the menu is played instead (each with its own tier from Raids & Paths)
             picked, picked_name, swap = raid, raid_name, None
@@ -4071,6 +4089,7 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
         brain_ = SHARED.get("brain")
         if brain_ is not None:
             brain_.raid_seen, brain_.raid_seen_at = raid, mono()   # (the raid macro plays this raid's path: it may not be the picked one)
+            brain_.raid_entered = raid          # (v30: and nothing read off the screen changes that, see Brain.section)
         # wait for the raid (countdown / Raid - Stage), then T for auto attack (once: it stays on after Retry)
         t0, looked = mono(), mono()
         while mono() - t0 < 90:
@@ -5803,7 +5822,7 @@ def read_hud(img):
         bh, bw = band.shape[:2]
         pill = band[int(0.38 * bh):, : int(0.40 * bw)]
         big = cv2.resize(pill, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
-        weak, got = [], read_lines(big)
+        weak, got, got2 = [], read_lines(big), []
         hud["enemies"] = logic.enemies_from_lines(got, weak)
         if hud["enemies"] is None:
             # v28 (XinRosa's log: right before the 0 the skull was often unreadable for a second or more): a third
@@ -5817,6 +5836,7 @@ def read_hud(img):
                 hud["skull_raw"] = "|".join(t.strip()[:8] for t, _r in (got + got2)[:4]) or "nothing"
         if weak and hud["enemies"] == 0:
             hud["enemies_weak"] = True
+            hud["skull_raw"] = "|".join(t.strip()[:8] for t, _r in (got + got2)[:4])
     return hud, lines
 
 
@@ -6374,7 +6394,8 @@ def clean_path(p):
     after = float(stuck.get("after", 45) or 45)
     if not 10 <= after <= 600:
         raise ValueError("stuck after: 10 to 600 s")
-    return {"raid": "curse", "stages": stages, "boss": clean_keys(p.get("boss") or []),
+    raid = p.get("raid") if p.get("raid") in logic.RAID_NAMES else "curse"      # (v30: a path belongs to one raid)
+    return {"raid": raid, "stages": stages, "boss": clean_keys(p.get("boss") or []),
             "stuck": {"after": round(after, 1), "then": then, "then2": then2}}
 
 
@@ -6398,35 +6419,51 @@ def builtin_path(key, raid="curse"):
 def path_get(key, raid="curse"):
     """The path for a "path" setting: "new", "1" or "my:<name>" (None if there is no such path). With raid "fire":
     Fire Clan's path, which only Default (Fast) has (None for any other key)."""
-    if raid == "ant":                     # (Ant Hive: "Default" and "Default - Untested")
-        return builtin_path(key, raid) if key in logic.ANT_PATHS else None
-    if raid in logic.RAID_SECTIONS:       # (Fire Clan / Marines: one path each, shown under the key "new")
-        return builtin_path(FIRE_PATH, raid) if key == FIRE_PATH else None
+    p = my_paths().get(key[3:]) if isinstance(key, str) and key.startswith("my:") else None
+    if p is not None:                     # (v30: one of your own: only for the raid it was made for)
+        p = clean_path(p)
+        return p if p["raid"] == raid else None
+    if raid in logic.RAID_SECTIONS:       # (Fire Clan / Marines: "Default" under the key "new"; Ant Hive: two)
+        return builtin_path(key, raid) if key in logic.raid_builtin_paths(raid) else None
     if key in BUILTIN_PATHS:
         return builtin_path(key)
-    p = my_paths().get(key[3:]) if isinstance(key, str) and key.startswith("my:") else None
-    return clean_path(p) if p else None
+    return None
+
+
+def path_label(key, raid="curse"):
+    """A path's name for the log and the window."""
+    if isinstance(key, str) and key.startswith("my:"):
+        return key[3:]
+    if raid in logic.RAID_SECTIONS:
+        return logic.raid_builtin_paths(raid).get(key, ("Default",))[0]
+    return BUILTIN_PATHS.get(key, (str(key),))[0]
+
+
+def builtin_path_names():
+    return ({v[0].lower() for v in BUILTIN_PATHS.values()}
+            | {v[0].lower() for r in logic.RAID_SECTIONS for v in logic.raid_builtin_paths(r).values()})
 
 
 def path_name_ok(name):
     name = " ".join(str(name or "").split())[:30]
     if len(name) < 2 or any(c in name for c in '\\/:*?"<>|'):
         raise ValueError("a name of 2 to 30 letters (no \\ / : * ? \" < > |)")
-    if name.lower() in {v[0].lower() for v in BUILTIN_PATHS.values()}:
+    if name.lower() in builtin_path_names():
         raise ValueError("that is the name of a built-in path: pick another one")
     return name
 
 
-def path_new(name, copy_of=DEFAULT_PATH):
+def path_new(name, copy_of=DEFAULT_PATH, raid="curse"):
     name, paths = path_name_ok(name), dict(my_paths())
     if any(name.lower() == n.lower() for n in paths) or len(paths) >= 30:
         raise ValueError("there is already a path with that name" if len(paths) < 30 else "30 paths at most")
-    src = path_get(copy_of)
+    raid = raid if raid in logic.RAID_NAMES else "curse"
+    src = path_get(copy_of, raid)
     if src is None:
         raise ValueError("nothing to copy")
-    paths[name] = src
+    paths[name] = dict(src, raid=raid)
     save_my_paths(paths)
-    log(f"Paths: '{name}' made, a copy of {BUILTIN_PATHS.get(copy_of, (copy_of[3:],))[0]}.")
+    log(f"Paths: '{name}' made for {logic.RAID_NAMES[raid]}, a copy of {path_label(copy_of, raid)}.")
     return name
 
 
@@ -6434,7 +6471,7 @@ def path_save(name, path):
     paths = dict(my_paths())
     if name not in paths:
         raise ValueError("no such path")
-    paths[name] = clean_path(path)
+    paths[name] = dict(clean_path(path), raid=paths[name].get("raid", "curse"))   # (it stays with its raid)
     save_my_paths(paths)
 
 
@@ -6445,9 +6482,10 @@ def path_rename(name, new):
     paths = {(new if n == name else n): p for n, p in paths.items()}
     save_my_paths(paths)
     cfg = SHARED.get("cfg") or {}
-    if cfg.get("path") == "my:" + name:
-        cfg["path"] = "my:" + new
-        save_user_config({"path": "my:" + new})
+    for key in logic.RAID_PATH_KEYS.values():        # (the raid that had it picked keeps it picked)
+        if cfg.get(key) == "my:" + name:
+            cfg[key] = "my:" + new
+            save_user_config({key: "my:" + new})
     return new
 
 
@@ -6457,18 +6495,22 @@ def path_delete(name):
         raise ValueError("no such path")
     save_my_paths(paths)
     cfg = SHARED.get("cfg") or {}
-    if cfg.get("path") == "my:" + name:              # it was the one in use: back to the default path
-        cfg["path"] = DEFAULT_PATH
-        save_user_config({"path": DEFAULT_PATH})
+    for raid, key in logic.RAID_PATH_KEYS.items():   # it was the one in use: back to that raid's default path
+        if cfg.get(key) == "my:" + name:
+            back = DEFAULT_PATH if raid == "curse" else "new"
+            cfg[key] = back
+            save_user_config({key: back})
     log(f"Paths: '{name}' deleted.")
 
 
-def path_export(key):
-    """The path as a text code to share (paste it in Discord, or keep it in a file)."""
-    p = path_get(key)
+def path_export(key, raid="curse"):
+    """The path as a text code to share (paste it in Discord, or keep it in a file). The code says which raid the
+    path is for (v30); a code from before has no raid in it and is taken as Curse City's."""
+    raid = raid if raid in logic.RAID_NAMES else "curse"
+    p = path_get(key, raid)
     if p is None:
         raise ValueError("no such path")
-    name = BUILTIN_PATHS[key][0] if key in BUILTIN_PATHS else key[3:]
+    name = path_label(key, raid)
     raw = json.dumps({"name": name, "path": p}, separators=(",", ":")).encode("utf-8")
     return PATH_CODE + base64.b64encode(zlib.compress(raw, 9)).decode("ascii")
 
@@ -6487,7 +6529,7 @@ def path_import(text):
     except Exception:
         raise ValueError(not_a_code) from None
     raw_name = " ".join(str(data.get("name") or "Shared path").split())[:30]
-    if raw_name.lower() in {v[0].lower() for v in BUILTIN_PATHS.values()}:
+    if raw_name.lower() in builtin_path_names():
         raw_name = (raw_name[:21] + " (shared)")         # (a built-in path's name: the copy gets its own)
     path, name = clean_path(data["path"]), path_name_ok(raw_name)
     paths = dict(my_paths())
@@ -6498,8 +6540,12 @@ def path_import(text):
         name, i = f"{base[:26]} ({i})", i + 1
     paths[name] = path
     save_my_paths(paths)
-    log(f"Paths: '{name}' imported.")
+    log(f"Paths: '{name}' imported (a {logic.RAID_NAMES[path['raid']]} path).")
+    PATH_IMPORTED["raid"] = path["raid"]
     return name
+
+
+PATH_IMPORTED = {"raid": "curse"}     # the raid of the path imported last (the window says where to find it)
 
 
 REC_SCANS = {0x11: "w", 0x1E: "a", 0x1F: "s", 0x20: "d", 0x10: "q", 0x12: "e", 0x14: "t", 0x39: "space",
@@ -8451,6 +8497,7 @@ def main():
         else:
             webhook_off()
             ENTERED.update(raid=None, tier=None)
+            brain.raid_entered = None           # (the macro is off: the next raid may be one you start yourself)
             log("Macro is OFF.")
         set_title()
 

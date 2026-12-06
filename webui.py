@@ -86,6 +86,13 @@ NOTES = {22: [
     "Discord & Webhook page: the set-up steps open from a big button now, so it is easy to find.",
     "Pause now has a key: F2 (it shows on the Pause button). It freezes everything exactly where it is — a 5-second walk paused at 2.6s finishes the last 2.4s on resume — and the area-reset, stuck and reconnect timers don't count the paused time. Change or clear F2 on the Hotkeys page.",
     "Discord panel: new \"Reset Character\" button (also !reset). It stops whatever is running and takes your character to Champion City — Forfeit if you're in a raid, Return on a results screen, or Travel there if you're already out in a town.",
+], 30: [
+    "Marines could be played with Curse City's path (the character walked the wrong way): a text at the side of the screen that named Curse City, like a quest line, was taken for the raid you were in. Fixed: the side of the screen no longer counts, and a top bar that says x/4 is always Marines.",
+    "Marines has a new Default path (the old one is gone). The boss part is the same. With Both chests, after the boss it steps D for 0.3 s and then presses E, so it is in reach of the chests.",
+    "Your own paths for every raid: New (copy), Rename, Delete, Import and Share path now work for Fire Clan, Marines and Ant Hive too. Each raid has its own list and keeps its own pick. A shared path carries its raid with it.",
+    "Path recorder, easier: record a whole stage in one go and jump where a part should end, then press Split at jumps: it cuts the recording into parts there (the jumps are taken out). The green line can be dragged, and Split at the green line cuts the part there. Same for all stages copies a stage's parts to the other two.",
+    "Auto raid said \"your raid isn't in the raid menu today\" and went into another raid although it was there: the raid menu hadn't opened yet and a quest line was mistaken for it. It now waits for the real raid menu and looks twice more before it calls a raid missing.",
+    "The skull's 0: a 0 read as a letter is only believed when the count was going down to it and it is read three times in a row.",
 ], 29: [
     "Marines works with Both chests now: its boss part already ends next to both chests, so after the boss the macro presses E to open them. Small chest works as before.",
     "The skull (enemies left) is read more reliably: a 0 that came out as a letter now counts (read twice to be sure), and when it can't be read the macro tries once more in black and white before falling back to the area counter. The log shows what was read, so it can be tuned further.",
@@ -236,7 +243,9 @@ def clean_cfg(cfg):
         "webhook_shot": bool(cfg.get("webhook_shot", True)),
         "webhook_alerts": bool(cfg.get("webhook_alerts", True)),
         "path": path_key(cfg),
-        "ant_path": cfg.get("ant_path") if cfg.get("ant_path") in C.logic.ANT_PATHS else "new",
+        "ant_path": C.logic.raid_path_pick(cfg, "ant"),
+        "fire_path": C.logic.raid_path_pick(cfg, "fire"),
+        "marines_path": C.logic.raid_path_pick(cfg, "marines"),
         "watchdog_min": int(float(cfg.get("watchdog_min", 15) or 0)),
         "discord_on": bool(cfg.get("discord_on")),
         "discord_token_set": bool(str(cfg.get("discord_token", "")).strip()),
@@ -254,14 +263,14 @@ def path_key(cfg):
     exists); anything else: the default path. (v28: "fixed" used to come out as "new", so the window showed
     Default (Fast) picked while Default (Stage 3 fixed) was played.)"""
     key = str(cfg.get("path", C.DEFAULT_PATH))
-    if key.startswith("my:") and key[3:] in C.my_paths():
+    if key.startswith("my:") and C.path_get(key, "curse") is not None:     # (v30: and it is a Curse City path)
         return key
     return key if key in C.BUILTIN_PATHS else C.DEFAULT_PATH
 
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = ("queue", "queue_private", "geto_wait", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "raid_priority", "ant_path", "fast_cards", "path", "heal_wait", "chests", "farm_mode", "gem_spot", "gem_geto", "wins_out",
+PROFILE_KEYS = ("queue", "queue_private", "geto_wait", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "path", "heal_wait", "chests", "farm_mode", "gem_spot", "gem_geto", "wins_out",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -408,7 +417,8 @@ def playing(brain, cfg, stage):
     key = str(cfg.get("path") or C.DEFAULT_PATH)
     name = key[3:] if key.startswith("my:") else (C.BUILTIN_PATHS.get(key) or C.BUILTIN_PATHS[C.DEFAULT_PATH])[0]
     if getattr(brain, "raid_kind", "curse") in C.logic.RAID_SECTIONS:
-        name = brain.raid_label()              # (a raid with its one path: the Curse City choice doesn't apply)
+        # (a raid with paths of its own: the Curse City choice doesn't apply)
+        name = brain.raid_label() + " · " + brain.raid_path_name(brain.raid_kind)
     out = {"path": name, "part": None, "of": None, "state": None}
     parts, i, end = getattr(brain, "timeline", None), getattr(brain, "tl_i", 0), getattr(brain, "tl_end", None)
     if stage == "boss":
@@ -456,8 +466,14 @@ def snapshot(since):
                      note=STATE["capture_note"]),
         "key_labels": {name: v[0] for name, v in C.HOTKEYS.items()},
         "ant_paths": [{"key": k, "name": v[0]} for k, v in C.logic.ANT_PATHS.items()],
+        # (v30: every raid's list: its built-in paths, then your own made for that raid)
+        "raid_paths": {r: [{"key": k, "name": v[0], "mine": False} for k, v in C.logic.raid_builtin_paths(r).items()]
+                          + [{"key": "my:" + n, "name": n, "mine": True} for n, p in C.my_paths().items()
+                             if isinstance(p, dict) and p.get("raid", "curse") == r]
+                       for r in C.logic.RAID_SECTIONS},
         "paths": [{"key": k, "name": v[0], "mine": False} for k, v in C.BUILTIN_PATHS.items()]
-                 + [{"key": "my:" + n, "name": n, "mine": True} for n in C.my_paths()],
+                 + [{"key": "my:" + n, "name": n, "mine": True} for n, p in C.my_paths().items()
+                    if not isinstance(p, dict) or p.get("raid", "curse") == "curse"],
         "rec": {"armed": list(C.REC["armed"]) if C.REC["armed"] else None, "on": bool(C.REC["on"]),
                 "secs": round(time.perf_counter() - C.REC["t0"], 1) if C.REC["on"] else 0, "count": C.REC["count"],
                 "last": C.REC["last"]},
@@ -739,15 +755,16 @@ def save_group(name, v):
             raise ValueError("fill in the bot token, the channel ID and your user ID first")
         cfg_set({"discord_on": on, "discord_token": token, "discord_channel": chan, "discord_owner": owner})
         say("Discord commands: " + ("on" if on else "off"))
-    elif name == "path" and v.get("raid") == "ant":       # (v28: Ant Hive has two built-in paths)
-        key = str(v.get("path"))
-        if key not in C.logic.ANT_PATHS:
+    elif name == "path" and v.get("raid") in C.logic.RAID_SECTIONS:
+        # (v30: Fire Clan / Marines / Ant Hive each keep their own pick: a built-in path or one of your own)
+        raid, key = v["raid"], str(v.get("path"))
+        if C.path_get(key, raid) is None:
             raise ValueError("no such path")
-        cfg_set({"ant_path": key})
-        say("Ant Hive: " + C.logic.ANT_PATHS[key][0] + (": from the next raid" if C.ENABLED else ""))
+        cfg_set({C.logic.RAID_PATH_KEYS[raid]: key})
+        say(C.logic.RAID_NAMES[raid] + ": " + C.path_label(key, raid) + (": from the next raid" if C.ENABLED else ""))
     elif name == "path":
         key = str(v.get("path"))
-        if key not in C.BUILTIN_PATHS and not (key.startswith("my:") and key[3:] in C.my_paths()):
+        if key not in C.BUILTIN_PATHS and C.path_get(key, "curse") is None:
             raise ValueError("no such path")
         cfg_set({"path": key})
         say("Curse City: " + (C.BUILTIN_PATHS[key][0] if key in C.BUILTIN_PATHS else key[3:])
@@ -948,23 +965,26 @@ def do(req):
         path = C.path_get(key, raid)
         if path is None:
             raise ValueError("no such path")
-        return {"key": key, "path": path, "mine": key.startswith("my:") and raid == "curse", "raid": raid,
-                "name": (C.logic.ANT_PATHS[key][0] + ", Ant Hive" if raid == "ant" else
-                         C.FIRE_PATH_NAME + ", " + C.logic.RAID_NAMES[raid] if raid != "curse" else
-                         C.BUILTIN_PATHS[key][0] if key in C.BUILTIN_PATHS else key[3:])}
+        return {"key": key, "path": path, "mine": key.startswith("my:"), "raid": raid,
+                "name": (key[3:] if key.startswith("my:") else
+                         C.path_label(key, raid) + ", " + C.logic.RAID_NAMES[raid] if raid != "curse" else
+                         C.path_label(key))}
     elif a == "path_new":
-        return {"key": "my:" + C.path_new(req.get("name"), str(req.get("copy_of") or C.DEFAULT_PATH))}
+        raid = req.get("raid") if req.get("raid") in C.logic.RAID_SECTIONS else "curse"
+        return {"key": "my:" + C.path_new(req.get("name"), str(req.get("copy_of") or (C.DEFAULT_PATH if raid == "curse" else "new")), raid)}
     elif a == "path_rename":
         return {"key": "my:" + C.path_rename(str(req.get("name")), req.get("new"))}
     elif a == "path_delete":
         C.path_delete(str(req.get("name")))
     elif a == "path_save":
         C.path_save(str(req.get("name")), req.get("path"))
-        return {"path": C.path_get("my:" + str(req.get("name")))}
+        mine = C.my_paths().get(str(req.get("name"))) or {}
+        return {"path": C.path_get("my:" + str(req.get("name")), mine.get("raid", "curse"))}
     elif a == "path_export":
-        return {"code": C.path_export(str(req.get("key")))}
+        return {"code": C.path_export(str(req.get("key")), req.get("raid") if req.get("raid") in C.logic.RAID_SECTIONS else "curse")}
     elif a == "path_import":
-        return {"key": "my:" + C.path_import(req.get("code"))}
+        name = C.path_import(req.get("code"))
+        return {"key": "my:" + name, "raid": C.PATH_IMPORTED["raid"], "raid_name": C.logic.RAID_NAMES[C.PATH_IMPORTED["raid"]]}
     elif a == "recording_keys":          # an old recorder's .rec / .txt text -> a part's key presses
         return {"keys": C.recording_keys(req.get("text"))}
     elif a == "rec_arm":

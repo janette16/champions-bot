@@ -629,13 +629,13 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
 /* Auto raid: texts for the picked raid only (.raid-curse / .raid-fire / .raid-ant / .raid-marines; .raid-own = any raid
    with one path of its own); with those raids "Both chests" is greyed out (it never applies there) */
 .page:has(input[name="auto_raid"]:is([value="fire"],[value="ant"],[value="marines"]):checked) .raid-curse,.page:not(:has(input[name="auto_raid"]:is([value="fire"],[value="ant"],[value="marines"]):checked)) .raid-own{display:none}
-.page:not(:has(input[name="auto_raid"]:is([value="fire"],[value="marines"]):checked)) .raid-small{display:none}
+.page:not(:has(input[name="auto_raid"][value="fire"]:checked)) .raid-small{display:none}
 .page:not(:has(input[name="auto_raid"][value="fire"]:checked)) .raid-fire,.page:not(:has(input[name="auto_raid"][value="ant"]:checked)) .raid-ant,.page:not(:has(input[name="auto_raid"][value="marines"]:checked)) .raid-marines{display:none}
-.page:has(input[name="auto_raid"]:is([value="fire"],[value="marines"]):checked) label.opt:has(input[name="chests"][value="both"]){opacity:.38;pointer-events:none;border-color:var(--line);background:rgba(255,255,255,.022);box-shadow:none;color:var(--soft)}
-.page:has(input[name="auto_raid"]:is([value="fire"],[value="marines"]):checked) label.opt:has(input[name="chests"][value="both"])>input{border-color:var(--dim);background:rgba(0,0,0,.4);box-shadow:inset 0 1px 3px rgba(0,0,0,.5)}
+.page:has(input[name="auto_raid"][value="fire"]:checked) label.opt:has(input[name="chests"][value="both"]){opacity:.38;pointer-events:none;border-color:var(--line);background:rgba(255,255,255,.022);box-shadow:none;color:var(--soft)}
+.page:has(input[name="auto_raid"][value="fire"]:checked) label.opt:has(input[name="chests"][value="both"])>input{border-color:var(--dim);background:rgba(0,0,0,.4);box-shadow:inset 0 1px 3px rgba(0,0,0,.5)}
 /* (Fire Clan: Small chest shows as the one in use whatever is saved for Curse City; a click here changes nothing) */
-.page:has(input[name="auto_raid"]:is([value="fire"],[value="marines"]):checked) label.opt:has(input[name="chests"][value="small"]){pointer-events:none;color:var(--text);border-color:rgba(var(--acc-rgb),.6);background:linear-gradient(100deg,rgba(var(--acc-rgb),.2),rgba(var(--acc2-rgb),.07));box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 0 14px rgba(var(--acc-rgb),.1)}
-.page:has(input[name="auto_raid"]:is([value="fire"],[value="marines"]):checked) label.opt:has(input[name="chests"][value="small"])>input{border-color:var(--acc);background:var(--acc);box-shadow:inset 0 0 0 4px var(--deep),0 0 10px rgba(var(--acc-rgb),.5)}
+.page:has(input[name="auto_raid"][value="fire"]:checked) label.opt:has(input[name="chests"][value="small"]){pointer-events:none;color:var(--text);border-color:rgba(var(--acc-rgb),.6);background:linear-gradient(100deg,rgba(var(--acc-rgb),.2),rgba(var(--acc2-rgb),.07));box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 0 14px rgba(var(--acc-rgb),.1)}
+.page:has(input[name="auto_raid"][value="fire"]:checked) label.opt:has(input[name="chests"][value="small"])>input{border-color:var(--acc);background:var(--acc);box-shadow:inset 0 0 0 4px var(--deep),0 0 10px rgba(var(--acc-rgb),.5)}
 </style>
 </head>
 <body>
@@ -773,7 +773,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
         <h2>Auto raid <small data-key="autoraid">F4</small></h2>
         <label class="opt" data-search="auto raid curse city"><input type="radio" name="auto_raid" value="curse" data-g="tier" data-k="auto_raid"><span>Curse City</span></label>
         <label class="opt" data-search="auto raid fire clan"><input type="radio" name="auto_raid" value="fire" data-g="tier" data-k="auto_raid"><span>Fire Clan<small>Plays Default, the one path it has. No chest is opened after the boss (Small chest only).</small></span></label>
-        <label class="opt" data-search="auto raid marines"><input type="radio" name="auto_raid" value="marines" data-g="tier" data-k="auto_raid"><span>Marines<small>Plays Default, the one path it has. Small chest only.</small></span></label>
+        <label class="opt" data-search="auto raid marines"><input type="radio" name="auto_raid" value="marines" data-g="tier" data-k="auto_raid"><span>Marines<small>Plays Default, the one path it has. Both chests works here too.</small></span></label>
         <label class="opt" data-search="auto raid ant hive"><input type="radio" name="auto_raid" value="ant" data-g="tier" data-k="auto_raid"><span>Ant Hive<small>Plays its own path (Default, or Default - Untested). Both chests works here too.</small></span></label>
         <div class="row" data-search="auto raid tier curse city f4"><label for="auto_tier">Curse City tier</label><input class="in num" id="auto_tier" data-g="tier" data-k="auto_tier" inputmode="numeric"></div>
         <div class="row" data-search="auto raid tier fire clan f4"><label for="fire_tier">Fire Clan tier</label><input class="in num" id="fire_tier" data-g="tier" data-k="fire_tier" inputmode="numeric"></div>
@@ -812,7 +812,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
         <h2>Chests <small>after the boss</small></h2>
         <label class="opt" data-search="chests both big small keys"><input type="radio" name="chests" value="both" data-g="chests" data-k="chests"><span>Both chests</span></label>
         <label class="opt" data-search="chests small only"><input type="radio" name="chests" value="small" data-g="chests" data-k="chests"><span>Small chest only</span></label>
-        <p class="help raid-small"><span class="raid-fire">Fire Clan</span><span class="raid-marines">Marines</span> is picked: it is always Small chest only there. "Both chests" is for Curse City and Ant Hive.</p>
+        <p class="help raid-small">Fire Clan is picked: it is always Small chest only there. "Both chests" is for the other raids.</p>
         <p class="help raid-ant">Ant Hive with Both chests: when VICTORY shows, the macro walks to the chest pressing E all the way (the chest part), then opens the chests as usual.</p>
         <div class="note" data-note="chests"></div>
       </div>

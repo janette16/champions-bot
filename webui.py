@@ -86,6 +86,9 @@ NOTES = {22: [
     "Discord & Webhook page: the set-up steps open from a big button now, so it is easy to find.",
     "Pause now has a key: F2 (it shows on the Pause button). It freezes everything exactly where it is — a 5-second walk paused at 2.6s finishes the last 2.4s on resume — and the area-reset, stuck and reconnect timers don't count the paused time. Change or clear F2 on the Hotkeys page.",
     "Discord panel: new \"Reset Character\" button (also !reset). It stops whatever is running and takes your character to Champion City — Forfeit if you're in a raid, Return on a results screen, or Travel there if you're already out in a town.",
+], 29: [
+    "Marines works with Both chests now: its boss part already ends next to both chests, so after the boss the macro presses E to open them. Small chest works as before.",
+    "The skull (enemies left) is read more reliably: a 0 that came out as a letter now counts (read twice to be sure), and when it can't be read the macro tries once more in black and white before falling back to the area counter. The log shows what was read, so it can be tuned further.",
 ], 28: [
     "Two new raids: Ant Hive and Marines (the game rotates its raids now). Pick them on Raids & Paths > Auto raid, each with its own tier. Marines has one path, Default (Small chest only); Ant Hive has two, Default and Default - Untested, and works with Both chests: after the boss it walks to the chest pressing E all the way. F7 plays them too when you start the raid yourself.",
     "Faster stages in every raid: the next part of a path now starts the moment the skull (enemies left) hits 0, instead of waiting for the area counter, which changes 1 to 3 seconds later. The area counter is still the backup when the skull can't be read.",

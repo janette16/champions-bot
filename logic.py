@@ -310,8 +310,8 @@ DEFAULT_CONFIG["speedrun"]["fire"] = dict(
 # each, "Default", the same parts for every stage. Ctrl and R (her record key) and the T (auto attack: the macro
 # does that itself for F4 / F5) are left out; so is the A pressed while Ctrl was already down at the end of Ant
 # Hive's part 1. Each part after the first starts when its area opens (the skull at 0, see Brain.skull_look).
-# Marines: Small chest only, as Fire Clan. Ant Hive: Both chests works too (its chest part, below). Everything else
-# as Default (Fast).
+# Both raids work with Both chests (Ant Hive with its chest part, below; Marines' boss part ends at the chests).
+# Everything else as Default (Fast).
 DEFAULT_CONFIG["speedrun"]["ant"] = dict(
     copy.deepcopy(DEFAULT_CONFIG["speedrun"]["curse_new"]),
     timeline={n: [{"gate": None, "gap": 0, "keys": [[0.0, "w", 3.516]]},
@@ -342,7 +342,9 @@ DEFAULT_CONFIG["speedrun"]["ant"] = dict(
 ANT_CHEST = sorted([[0.0, "w", 1.307]] + [[round(0.1 * i, 2), "e", 0.05] for i in range(15)])
 DEFAULT_CONFIG["speedrun"]["ant"]["chest_timeline"] = ANT_CHEST
 DEFAULT_CONFIG["speedrun"]["ant_old"]["chest_timeline"] = ANT_CHEST
-RAID_SMALL_ONLY = ("fire", "marines")     # raids where no chest is opened whatever the Chests setting says
+RAID_SMALL_ONLY = ("fire",)     # raids where no chest is opened whatever the Chests setting says
+# (v28, XinRosa Dec 6 22:11: Marines works with Both chests too: its boss part ends in reach of both chests, so the
+#  usual E from VICTORY on opens them; no chest part needed)
 ANT_PATHS = {"new": ("Default", "ant"), "ant_old": ("Default - Untested", "ant_old")}    # key: (name, its section)
 DEFAULT_CONFIG["ant_path"] = "new"
 DEFAULT_CONFIG["speedrun"]["marines_tl"] = dict(      # ("marines" is the old castle-click route of November: retired)
@@ -563,17 +565,39 @@ def parse_hud(lines):
             continue
         hud["enemies"] = int(m.group(1))
         break
+    if hud["enemies"] is None:
+        # v28 (XinRosa's log, Dec 6: the skull was unreadable ("-") for a second or more right before nearly every
+        # 0): a lone 0 can come out as the letter O / o / Q / D. Taken as 0, marked "weak" (see Brain.skull_look:
+        # a weak 0 counts only when read twice in a row)
+        for text, rect in lines:
+            if timer_x is not None and center(rect)[0] >= timer_x:
+                continue
+            if skull_zero_text(text):
+                hud["enemies"], hud["enemies_weak"] = 0, True
+                break
     return hud
 
 
-def enemies_from_lines(lines):
-    """A second, looser try at the enemy number: from a read of just the skull pill (any short text with digits)."""
+def skull_zero_text(text):
+    """A short text that is a 0 read as a letter ("O", "o", "Q", "D", with at most one stray mark for the skull)."""
+    t = text.strip()
+    return bool(len(t) <= 4 and re.fullmatch(r"\W{0,2}[A-Za-z]?\W{0,2}[OoQD]\W{0,2}", t)) and not t.isalpha() or t in ("O", "o", "Q", "D")
+
+
+def enemies_from_lines(lines, weak=None):
+    """A second, looser try at the enemy number: from a read of just the skull pill (any short text with digits).
+    weak (a list): a 0 that was read as a letter (see skull_zero_text) gives 0 and appends True to it."""
     for text, rect in lines:
         if ":" in text or "/" in text:
             continue
         runs = re.findall(r"\d+", text)
         if runs and len(text.strip()) <= 6:
             return int(runs[-1][-2:])
+    for text, rect in lines:
+        if skull_zero_text(text):
+            if weak is not None:
+                weak.append(True)
+            return 0
     return None
 
 
@@ -1748,10 +1772,13 @@ class Brain:
            it is read twice in a row.
         Every reading that differs from the one before is kept for the log (skull_said)."""
         enemies = obs.hud.get("enemies")
+        weak = bool(obs.hud.get("enemies_weak"))
         self.skull_n += 1
-        if not self.skull_seen or self.skull_seen[-1][1] != enemies:
+        shown = ("0?" if weak else enemies) if enemies is not None else None
+        if not self.skull_seen or self.skull_seen[-1][1] != shown:
             if len(self.skull_seen) < 24:
-                self.skull_seen.append((obs.now, enemies))
+                raw = obs.hud.get("skull_raw")
+                self.skull_seen.append((obs.now, shown, raw if enemies is None and raw else None))
         if enemies is None:
             return False
         if self.skull_zero is None:
@@ -1762,13 +1789,14 @@ class Brain:
         self.skull_zero += 1
         if self.skull_pos is None or self.skull_pos < self.gate_fired:
             return counter_here and self.skull_zero >= 2
-        return self.skull_last <= 3 or self.skull_zero >= 2
+        return (self.skull_last <= 3 and not weak) or self.skull_zero >= 2
 
     def skull_said(self):
         """For the log, when an area opens: what the skull read since the last part started, in order, with the
         seconds since then ("-" = couldn't be read), and how many looks that was."""
         t0 = self.gate_fired
-        seen = " ".join(f"{'-' if v is None else v}@{t - t0:.1f}s" for t, v in self.skull_seen)
+        seen = " ".join(f"{'-' if v is None else v}" + (f"({raw})" if raw else "") + f"@{t - t0:.1f}s"
+                        for t, v, raw in self.skull_seen)
         return f"Skull read since the last part started ({self.skull_n} looks): {seen or 'nothing'}"
 
     def route(self, stage):

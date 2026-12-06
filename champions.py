@@ -5803,7 +5803,20 @@ def read_hud(img):
         bh, bw = band.shape[:2]
         pill = band[int(0.38 * bh):, : int(0.40 * bw)]
         big = cv2.resize(pill, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
-        hud["enemies"] = logic.enemies_from_lines(read_lines(big))
+        weak, got = [], read_lines(big)
+        hud["enemies"] = logic.enemies_from_lines(got, weak)
+        if hud["enemies"] is None:
+            # v28 (XinRosa's log: right before the 0 the skull was often unreadable for a second or more): a third
+            # try on the pill in black and white (the white digit alone, the skull and the glow gone)
+            gray = cv2.cvtColor(big, cv2.COLOR_BGR2GRAY)
+            _t, bw_img = cv2.threshold(gray, 200, 255, cv2.THRESH_BINARY_INV)
+            got2 = read_lines(cv2.cvtColor(bw_img, cv2.COLOR_GRAY2BGR))
+            hud["enemies"] = logic.enemies_from_lines(got2, weak)
+            if hud["enemies"] is None:
+                # (for the log: what the reader made of the pill, so the next fix can be aimed)
+                hud["skull_raw"] = "|".join(t.strip()[:8] for t, _r in (got + got2)[:4]) or "nothing"
+        if weak and hud["enemies"] == 0:
+            hud["enemies_weak"] = True
     return hud, lines
 
 

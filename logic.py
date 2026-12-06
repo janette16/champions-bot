@@ -342,6 +342,7 @@ DEFAULT_CONFIG["speedrun"]["ant"] = dict(
 ANT_CHEST = sorted([[0.0, "w", 1.307]] + [[round(0.1 * i, 2), "e", 0.05] for i in range(15)])
 DEFAULT_CONFIG["speedrun"]["ant"]["chest_timeline"] = ANT_CHEST
 DEFAULT_CONFIG["speedrun"]["ant_old"]["chest_timeline"] = ANT_CHEST
+RAID_NO_SKULL = ("marines",)    # raids where the skull's 0 doesn't start the next part (the area counter does)
 RAID_SMALL_ONLY = ("fire",)     # raids where no chest is opened whatever the Chests setting says
 # (v28, XinRosa Dec 6 22:11: Marines works with Both chests too: its boss part ends in reach of both chests, so the
 #  usual E from VICTORY on opens them; no chest part needed)
@@ -1782,6 +1783,10 @@ class Brain:
         area = obs.hud.get("area")
         have = area[0] if area and area[1] == self.raid_total else None
         skull = self.skull_look(obs, have == need - 1 if need else False)
+        if self.raid_kind in RAID_NO_SKULL:
+            # v31 (XinRosa, Dec 7): Marines sends reinforcements after the skull has gone down to 0, so there a 0
+            # doesn't mean the area is cleared: only the area counter opens the next part (as before v28)
+            skull = False
         if need and self.cfg.get("sections", True):
             if self.gate_wait is None:
                 self.gate_wait = now

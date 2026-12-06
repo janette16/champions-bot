@@ -86,6 +86,8 @@ NOTES = {22: [
     "Discord & Webhook page: the set-up steps open from a big button now, so it is easy to find.",
     "Pause now has a key: F2 (it shows on the Pause button). It freezes everything exactly where it is — a 5-second walk paused at 2.6s finishes the last 2.4s on resume — and the area-reset, stuck and reconnect timers don't count the paused time. Change or clear F2 on the Hotkeys page.",
     "Discord panel: new \"Reset Character\" button (also !reset). It stops whatever is running and takes your character to Champion City — Forfeit if you're in a raid, Return on a results screen, or Travel there if you're already out in a town.",
+], 31: [
+    "Marines: the next part now waits for the area counter again, not for the skull. Marines sends reinforcements after the skull has reached 0, so the part could start too early there. The other raids still go by the skull.",
 ], 30: [
     "Marines could be played with Curse City's path (the character walked the wrong way): a text at the side of the screen that named Curse City, like a quest line, was taken for the raid you were in. Fixed: the side of the screen no longer counts, and a top bar that says x/4 is always Marines.",
     "Marines has a new Default path (the old one is gone). The boss part is the same. With Both chests, after the boss it steps D for 0.3 s and then presses E, so it is in reach of the chests.",

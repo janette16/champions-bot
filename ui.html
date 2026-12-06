@@ -71,6 +71,8 @@ main{position:relative;flex:1;min-width:0;display:flex;flex-direction:column}
 .search input{flex:1;min-width:0;background:none;border:0;outline:0}
 .search input::placeholder{color:var(--muted)}
 .kbd{font:500 11px var(--mono);color:var(--muted);border:1px solid var(--edge);border-radius:6px;padding:2px 6px;white-space:nowrap}
+.help.keysbig .kbd{font-size:14px;font-weight:700;color:var(--text);padding:3px 8px;border-color:var(--line2)}
+h3.sub{font-size:13px;font-weight:600;margin:16px 0 6px;color:var(--text)}
 #hits{position:absolute;z-index:20;left:0;right:0;top:48px;padding:6px;border-radius:12px;background:var(--deep);border:1px solid var(--edge);box-shadow:0 18px 40px rgba(0,0,0,.45)}
 #hits button{display:flex;justify-content:space-between;gap:12px;width:100%;padding:9px 10px;border:0;border-radius:8px;background:none;text-align:left}
 #hits button:hover,#hits button.sel{background:rgba(var(--acc-rgb),.12)}
@@ -103,6 +105,8 @@ main{position:relative;flex:1;min-width:0;display:flex;flex-direction:column}
 .card h2 small{font:400 12px var(--body);color:var(--muted);margin-left:6px}
 .card p.help{margin:10px 0 0;font-size:12.5px;color:var(--muted);max-width:76ch}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+/* (v28) a column of cards inside a grid2: the cards next to one tall card stack up instead of leaving a gap */
+.grid2>.stack{display:flex;flex-direction:column;gap:14px;min-width:0}
 
 /* dashboard */
 .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
@@ -622,13 +626,16 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
 #status{min-width:0}#statustext{min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* Rejoin through: the Account Manager's two boxes only show while Roblox Account Manager is picked */
 .card:has(input[name="rejoin_via"]:checked:not([value="ram"])) .ram-only{display:none}
-/* Auto raid: only the picked raid's tier row shows; with Fire Clan, "Both chests" is greyed out (it never applies there) */
-.page:has(input[name="auto_raid"][value="fire"]:checked) .raid-curse,.page:not(:has(input[name="auto_raid"][value="fire"]:checked)) .raid-fire{display:none}
-.page:has(input[name="auto_raid"][value="fire"]:checked) label.opt:has(input[name="chests"][value="both"]){opacity:.38;pointer-events:none;border-color:var(--line);background:rgba(255,255,255,.022);box-shadow:none;color:var(--soft)}
-.page:has(input[name="auto_raid"][value="fire"]:checked) label.opt:has(input[name="chests"][value="both"])>input{border-color:var(--dim);background:rgba(0,0,0,.4);box-shadow:inset 0 1px 3px rgba(0,0,0,.5)}
+/* Auto raid: texts for the picked raid only (.raid-curse / .raid-fire / .raid-ant / .raid-marines; .raid-own = any raid
+   with one path of its own); with those raids "Both chests" is greyed out (it never applies there) */
+.page:has(input[name="auto_raid"]:is([value="fire"],[value="ant"],[value="marines"]):checked) .raid-curse,.page:not(:has(input[name="auto_raid"]:is([value="fire"],[value="ant"],[value="marines"]):checked)) .raid-own{display:none}
+.page:not(:has(input[name="auto_raid"]:is([value="fire"],[value="marines"]):checked)) .raid-small{display:none}
+.page:not(:has(input[name="auto_raid"][value="fire"]:checked)) .raid-fire,.page:not(:has(input[name="auto_raid"][value="ant"]:checked)) .raid-ant,.page:not(:has(input[name="auto_raid"][value="marines"]:checked)) .raid-marines{display:none}
+.page:has(input[name="auto_raid"]:is([value="fire"],[value="marines"]):checked) label.opt:has(input[name="chests"][value="both"]){opacity:.38;pointer-events:none;border-color:var(--line);background:rgba(255,255,255,.022);box-shadow:none;color:var(--soft)}
+.page:has(input[name="auto_raid"]:is([value="fire"],[value="marines"]):checked) label.opt:has(input[name="chests"][value="both"])>input{border-color:var(--dim);background:rgba(0,0,0,.4);box-shadow:inset 0 1px 3px rgba(0,0,0,.5)}
 /* (Fire Clan: Small chest shows as the one in use whatever is saved for Curse City; a click here changes nothing) */
-.page:has(input[name="auto_raid"][value="fire"]:checked) label.opt:has(input[name="chests"][value="small"]){pointer-events:none;color:var(--text);border-color:rgba(var(--acc-rgb),.6);background:linear-gradient(100deg,rgba(var(--acc-rgb),.2),rgba(var(--acc2-rgb),.07));box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 0 14px rgba(var(--acc-rgb),.1)}
-.page:has(input[name="auto_raid"][value="fire"]:checked) label.opt:has(input[name="chests"][value="small"])>input{border-color:var(--acc);background:var(--acc);box-shadow:inset 0 0 0 4px var(--deep),0 0 10px rgba(var(--acc-rgb),.5)}
+.page:has(input[name="auto_raid"]:is([value="fire"],[value="marines"]):checked) label.opt:has(input[name="chests"][value="small"]){pointer-events:none;color:var(--text);border-color:rgba(var(--acc-rgb),.6);background:linear-gradient(100deg,rgba(var(--acc-rgb),.2),rgba(var(--acc2-rgb),.07));box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 0 14px rgba(var(--acc-rgb),.1)}
+.page:has(input[name="auto_raid"]:is([value="fire"],[value="marines"]):checked) label.opt:has(input[name="chests"][value="small"])>input{border-color:var(--acc);background:var(--acc);box-shadow:inset 0 0 0 4px var(--deep),0 0 10px rgba(var(--acc-rgb),.5)}
 </style>
 </head>
 <body>
@@ -752,7 +759,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
       <h2>Options</h2>
       <div class="row" data-search="geto dead wait back within seconds"><label for="geto_wait">Geto is dead: wait for him if he's back within</label><input class="in num" id="geto_wait" data-g="queue_opts" data-k="geto_wait" inputmode="numeric"><span class="unit">seconds</span></div>
       <div class="row" data-search="private server rejoin after raid public"><label for="queue_private">After a raid, rejoin my private server before Geto / gem farm<br><small class="unit">Uses the link and the way set in Rejoin. After a raid you land in a public server.</small></label><span class="sw"><input type="checkbox" id="queue_private" data-g="queue_opts" data-k="queue_private"><span></span></span></div>
-      <div class="row" data-search="gem farm geto queue step go to him when he is back alive"><label for="gem_geto">In a Gem farm step, go to Geto every time he is back<br><small class="unit">Only in the queue (F5), for example with Gem farm as its only step: the farm leaves for Geto each time he is alive (about every 5 minutes), claims his rewards and goes back to the farm. The End key's gem farm never goes to Geto.</small></label><span class="sw"><input type="checkbox" id="gem_geto" data-g="gem_geto" data-k="gem_geto"><span></span></span></div>
+      <div class="row" data-search="gem farm geto queue step go to him when he is back alive"><label for="gem_geto">In a Gem farm step, go to Geto every time he is back<br><small class="unit">Only for the Queue (F5) and its presets. F4 and F7 have their own choice on Raids &amp; Paths.</small></label><span class="sw"><input type="checkbox" id="gem_geto" data-g="gem_geto" data-k="gem_geto"><span></span></span></div>
       <div class="note" data-note="gem_geto"></div>
       <div class="note" data-note="queue_opts"></div>
     </div>
@@ -765,20 +772,35 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
       <div class="card">
         <h2>Auto raid <small data-key="autoraid">F4</small></h2>
         <label class="opt" data-search="auto raid curse city"><input type="radio" name="auto_raid" value="curse" data-g="tier" data-k="auto_raid"><span>Curse City</span></label>
-        <label class="opt" data-search="auto raid fire clan"><input type="radio" name="auto_raid" value="fire" data-g="tier" data-k="auto_raid"><span>Fire Clan<small>Plays Default (Fast), the one path it has. No chest is opened after the boss (Small chest only).</small></span></label>
-        <div class="row raid-curse" data-search="auto raid tier curse city f4"><label for="auto_tier">Curse City tier</label><input class="in num" id="auto_tier" data-g="tier" data-k="auto_tier" inputmode="numeric"></div>
-        <div class="row raid-fire" data-search="auto raid tier fire clan f4"><label for="fire_tier">Fire Clan tier</label><input class="in num" id="fire_tier" data-g="tier" data-k="fire_tier" inputmode="numeric"></div>
+        <label class="opt" data-search="auto raid fire clan"><input type="radio" name="auto_raid" value="fire" data-g="tier" data-k="auto_raid"><span>Fire Clan<small>Plays Default, the one path it has. No chest is opened after the boss (Small chest only).</small></span></label>
+        <label class="opt" data-search="auto raid marines"><input type="radio" name="auto_raid" value="marines" data-g="tier" data-k="auto_raid"><span>Marines<small>Plays Default, the one path it has. Small chest only.</small></span></label>
+        <label class="opt" data-search="auto raid ant hive"><input type="radio" name="auto_raid" value="ant" data-g="tier" data-k="auto_raid"><span>Ant Hive<small>Plays its own path (Default, or Default - Untested). Both chests works here too.</small></span></label>
+        <div class="row" data-search="auto raid tier curse city f4"><label for="auto_tier">Curse City tier</label><input class="in num" id="auto_tier" data-g="tier" data-k="auto_tier" inputmode="numeric"></div>
+        <div class="row" data-search="auto raid tier fire clan f4"><label for="fire_tier">Fire Clan tier</label><input class="in num" id="fire_tier" data-g="tier" data-k="fire_tier" inputmode="numeric"></div>
+        <div class="row" data-search="auto raid tier marines f4"><label for="marines_tier">Marines tier</label><input class="in num" id="marines_tier" data-g="tier" data-k="marines_tier" inputmode="numeric"></div>
+        <div class="row" data-search="auto raid tier ant hive f4"><label for="ant_tier">Ant Hive tier</label><input class="in num" id="ant_tier" data-g="tier" data-k="ant_tier" inputmode="numeric"></div>
         <div class="row" data-search="fast cards pick random card fast runs next stage spam click"><label for="fast_cards">Fast Cards Pick - Random card, for fast runs<br><small class="unit">Once a stage's path is played, it clicks very fast on the right card's place and on Next Stage's place, until the next stage loads. Your card list and the heal wait aren't used with it.</small></label><span class="sw"><input type="checkbox" id="fast_cards" data-g="tier" data-k="fast_cards"><span></span></span></div>
         <div class="note" data-note="tier"></div>
+        <h3 class="sub" data-search="raid priority rotate rotation raid menu not in list order curse city fire clan marines ant hive">Raid priority <small>when your raid isn't in the raid menu</small></h3>
+        <div class="list" id="rplist"></div>
+        <div class="note" data-note="raid_priority"></div>
+        <p class="help">The game rotates its raids. When the raid picked above isn't in the raid menu, the macro goes into the first raid of this list that is, on that raid's own tier. Drag a row or use the arrows to change the order.</p>
+        <h3 class="sub" data-search="wins used 15 xx:00 geto gem farm only stay retry results f4 f7 until next hour">When the hour's 15 wins are used, until xx:00</h3>
+        <label class="opt" data-search="wins used gem farm only f4 f7"><input type="radio" name="wins_out" value="gems" data-g="wins_out" data-k="wins_out"><span>Gem farm only</span></label>
+        <label class="opt" data-search="wins used geto gem farm f4 f7"><input type="radio" name="wins_out" value="geto" data-g="wins_out" data-k="wins_out"><span>Geto + Gem farm</span></label>
+        <label class="opt" data-search="wins used stay results screen retry timer no return rotated f4 f7"><input type="radio" name="wins_out" value="stay" data-g="wins_out" data-k="wins_out"><span>Stay and Retry<small>No Return: it waits on the results screen for the timer, then clicks Retry. Keeps your raid even after it has left the raid menu. No gems are farmed while it waits.</small></span></label>
+        <p class="help keysbig">Applies to <span class="kbd" data-key="autoraid">F4</span>, and to <span class="kbd" data-key="raid">F7</span> once the wins run out.<br>Geto + Gem farm: goes to Geto first, then farms gems, and goes back to Geto each time he respawns.<br>The Queue (<span class="kbd" data-key="queue">F5</span>) is not affected: it has its own switch on the Queue page.</p>
+        <div class="note" data-note="wins_out"></div>
         <p class="help">From anywhere: Blue Planet, Champion City, the Raids sign, the gate, the raid picked here on your tier, Start, auto attack on. Then the raid macro plays. The queue's raid steps go into this raid too, and it is also the raid <span data-key="raid">F7</span> plays when you start a raid yourself.</p>
       </div>
+      <div class="stack">
       <div class="card">
-        <h2><span class="raid-curse">Curse City path</span><span class="raid-fire">Fire Clan path</span> <small>the one the macro plays</small></h2>
-        <div class="row" data-search="path curse city fire clan default fast stable improved stage 3 fixed my own paths"><label for="pathsel">Path</label><select class="in" id="pathsel" style="flex:1 1 180px;min-width:0"></select></div>
+        <h2><span class="raid-curse">Curse City path</span><span class="raid-fire">Fire Clan path</span><span class="raid-marines">Marines path</span><span class="raid-ant">Ant Hive path</span> <small>the one the macro plays</small></h2>
+        <div class="row" data-search="path curse city fire clan marines ant hive default fast stable improved stage 3 fixed my own paths"><label for="pathsel">Path</label><select class="in" id="pathsel" style="flex:1 1 180px;min-width:0"></select></div>
         <div class="pbar raid-curse"><button class="btn small" id="p-new" title="Makes your own copy of the path shown, to record or edit">New (copy)</button><button class="btn small" id="p-rename">Rename</button><button class="btn small" id="p-delete">Delete</button><button class="btn small" id="p-import">Import</button><button class="btn small" id="p-share">Share path</button></div>
         <div class="note" data-note="path"></div>
-        <p class="help raid-curse">It applies from the next raid. Marines is the same for every path. The Default paths can't be changed: make a copy and it is yours to record, edit and share.</p>
-        <p class="help raid-fire">Fire Clan has one path, Default (Fast): its own walk and boss for this raid (shown below, read only). The path you picked for Curse City is kept for Curse City.</p>
+        <p class="help raid-curse">It applies from the next raid. The Default paths can't be changed: make a copy and it is yours to record, edit and share.</p>
+        <p class="help raid-own"><span class="raid-fire">Fire Clan has one path, Default:</span><span class="raid-marines">Marines has one path, Default:</span><span class="raid-ant">Ant Hive has two paths, Default and Default - Untested (pick one above):</span> its own walk and boss for this raid (shown below, read only). The path you picked for Curse City is kept for Curse City.</p>
       </div>
       <div class="card">
         <h2>Heal wait <small>before the boss</small></h2>
@@ -790,8 +812,10 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
         <h2>Chests <small>after the boss</small></h2>
         <label class="opt" data-search="chests both big small keys"><input type="radio" name="chests" value="both" data-g="chests" data-k="chests"><span>Both chests</span></label>
         <label class="opt" data-search="chests small only"><input type="radio" name="chests" value="small" data-g="chests" data-k="chests"><span>Small chest only</span></label>
-        <p class="help raid-fire">Fire Clan is picked: it is always Small chest only there. "Both chests" is for Curse City.</p>
+        <p class="help raid-small"><span class="raid-fire">Fire Clan</span><span class="raid-marines">Marines</span> is picked: it is always Small chest only there. "Both chests" is for Curse City and Ant Hive.</p>
+        <p class="help raid-ant">Ant Hive with Both chests: when VICTORY shows, the macro walks to the chest pressing E all the way (the chest part), then opens the chests as usual.</p>
         <div class="note" data-note="chests"></div>
+      </div>
       </div>
     </div>
     <div class="card" id="ped">
@@ -809,7 +833,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
       </div>
       <div class="row" id="ped-trigger" data-search="part starts when area opens wait gap">
         <span class="lab" style="flex:0 0 auto">This part starts</span>
-        <select class="in" id="ped-gate" aria-label="When the part starts"><option value="">after the part before it</option><option value="2">when area 2 opens</option><option value="3">when area 3 opens</option></select>
+        <select class="in" id="ped-gate" aria-label="When the part starts"><option value="">after the part before it</option><option value="2">when area 2 opens</option><option value="3">when area 3 opens</option><option value="4">when area 4 opens</option></select>
         <span class="unit">and waits</span><input class="in num" id="ped-gap" inputmode="decimal" aria-label="Seconds to wait" style="width:70px"><span class="unit">s</span>
         <span class="spacer" style="flex:1"></span>
         <button class="btn small" id="ped-left" title="Move this part earlier">←</button><button class="btn small" id="ped-right" title="Move this part later">→</button>
@@ -1408,24 +1432,25 @@ $("#cadd").onclick = cadd;
 $("#cname").addEventListener("keydown", e => { if (e.key === "Enter") cadd(); });
 
 /* ---- paths: pick, copy, record, test, edit ---- */
-const KEYROWS = ["w", "a", "s", "d", "q", "e", "t", "space", "shift", "look", "panleft", "panright", "pandown"];
+const KEYROWS = ["w", "a", "s", "d", "q", "e", "t", "space", "shift", "left", "right", "look", "panleft", "panright", "pandown"];
 // camera moves inside a recording (a Test key pressed while recording): short names for the rows, long ones for the tip
 const CAMS = { look: ["Look", "Zoom out and look from above"], panleft: ["Pan L", "Pan a bit to the left"], panright: ["Pan R", "Pan a bit to the right"], pandown: ["Pan D", "Pan down a bit"] };
-const kLabel = k => CAMS[k] ? CAMS[k][0] : k.length === 1 ? k.toUpperCase() : k[0].toUpperCase() + k.slice(1);
+const kLabel = k => CAMS[k] ? CAMS[k][0] : k === "left" ? "← key" : k === "right" ? "→ key" : k.length === 1 ? k.toUpperCase() : k[0].toUpperCase() + k.slice(1);
 let P = null, pStage = "1", pPart = 0, pSel = -1, pZoom = 60, pHead = 0, pUndo = [], pSaveT = 0, pathsSig = "", wasRec = false;
 const pMine = () => !!(P && P.mine);
 const pKeys = () => !P ? [] : pStage === "boss" ? P.path.boss : ((P.path.stages[pStage] || [])[pPart] || { keys: [] }).keys;
 const pPartObj = () => pStage === "boss" ? null : (P.path.stages[pStage] || [])[pPart];
 const pEnd = keys => keys.reduce((m, k) => Math.max(m, k[0] + k[2]), 0);
-async function loadPath(key, raid) {          // raid "fire": Default (Fast)'s Fire Clan side (read only)
-  const r = await post({ a: "path_get", key, raid: raid === "fire" ? "fire" : "curse" });
+const OWN_RAIDS = { fire: "Fire Clan", marines: "Marines", ant: "Ant Hive" };   // raids with one path of their own
+async function loadPath(key, raid) {          // raid "fire" / "marines" / "ant": that raid's one path (read only)
+  const r = await post({ a: "path_get", key, raid: OWN_RAIDS[raid] ? raid : "curse" });
   if (!r.ok) return note("path", r.error, "bad");
   P = r; pUndo = []; pSel = -1; pHead = 0;
   if (pStage !== "boss" && pPart >= (P.path.stages[pStage] || []).length) pPart = 0;
   drawPath();
 }
 function pChange(fn, quiet) {            // every edit goes through here: undo step, redraw, save by itself
-  if (!pMine()) return note("ped", P && P.raid === "fire" ? "Fire Clan's path can't be changed" : "The Default paths can't be changed: press New (copy) first", "bad");
+  if (!pMine()) return note("ped", P && OWN_RAIDS[P.raid] ? OWN_RAIDS[P.raid] + "'s path can't be changed" : "The Default paths can't be changed: press New (copy) first", "bad");
   pUndo.push(JSON.stringify(P.path)); if (pUndo.length > 60) pUndo.shift();
   fn(); drawPath(quiet);
   clearTimeout(pSaveT); pSaveT = setTimeout(pSave, 500);
@@ -1526,7 +1551,10 @@ function drawTable() {
   });
   if (!keys.length) { const tr = el("tr"), d = el("td", "unit", pMine() ? "No key presses yet: press Record, or add them here." : "No key presses."); d.colSpan = 6; tr.append(d); tb.append(tr); }
 }
-$("#pathsel").onchange = async e => { const r = await post({ a: "save", group: "path", values: { path: e.target.value } }); note("path", r.ok ? "Saved" : r.error, r.ok ? "ok" : "bad"); loadPath(e.target.value); };
+$("#pathsel").onchange = async e => {
+  const raid = S && OWN_RAIDS[S.cfg.auto_raid] ? S.cfg.auto_raid : "curse";      // (Ant Hive has two paths of its own)
+  const r = await post({ a: "save", group: "path", values: { path: e.target.value, raid } }); note("path", r.ok ? "Saved" : r.error, r.ok ? "ok" : "bad"); loadPath(e.target.value, raid);
+};
 function ask(text, value, opts) {          // a small question box; gives the typed text, or null when cancelled
   return new Promise(done => {
     const box = $("#ask"), inp = $("#ask-in"), o = opts || {};
@@ -1546,7 +1574,7 @@ $("#p-new").onclick = async () => {
   await post({ a: "save", group: "path", values: { path: r.key } }); pathsSig = ""; note("path", "Made: it is now the path the macro plays", "ok"); loadPath(r.key);
 };
 $("#p-rename").onclick = async () => { const name = await ask("New name for " + P.name, P.name); if (!name || name === P.name) return; const r = await post({ a: "path_rename", name: P.name, new: name }); if (!r.ok) return note("path", r.error, "bad"); pathsSig = ""; loadPath(r.key); };
-arm2($("#p-delete"), "Delete", "Click again to delete", async () => { const r = await post({ a: "path_delete", name: P.name }); if (!r.ok) return note("path", r.error, "bad"); pathsSig = ""; note("path", "Deleted", "ok"); loadPath("new"); });
+arm2($("#p-delete"), "Delete", "Click again to delete", async () => { const r = await post({ a: "path_delete", name: P.name }); if (!r.ok) return note("path", r.error, "bad"); pathsSig = ""; note("path", "Deleted", "ok"); loadPath("1"); });   // (v28: back to Default, the default path)
 $("#p-share").onclick = async () => {
   const r = await post({ a: "path_export", key: P.key }); if (!r.ok) return note("path", r.error, "bad");
   try { await navigator.clipboard.writeText(r.code); note("path", "Copied: paste the code to a friend (it holds the path only, nothing about you)", "ok"); }
@@ -1598,13 +1626,16 @@ $("#ped-rec").onclick = async () => {
 let recAt = 0, recBefore = "", wasTest = false;
 $("#ped-reccancel").onclick = () => post({ a: "rec_cancel" });
 function paintPaths(s) {
-  // Fire Clan picked (Auto raid card): only Default (Fast) is listed, showing its Fire Clan side. The Curse City
+  // Fire Clan / Marines / Ant Hive picked (Auto raid card): only its one path is listed ("Default"). The Curse City
   // pick (s.cfg.path) isn't touched: it is back the moment Curse City is picked again.
-  const raid = s.cfg.auto_raid === "fire" ? "fire" : "curse", want = raid === "fire" ? "new" : s.cfg.path;
-  const sig = JSON.stringify(s.paths) + s.cfg.path + "|" + raid, sel = $("#pathsel");
+  const own = !!OWN_RAIDS[s.cfg.auto_raid], raid = own ? s.cfg.auto_raid : "curse", ant = raid === "ant";
+  const want = ant ? (s.cfg.ant_path || "new") : own ? "new" : s.cfg.path;
+  paintRaidPriority(s);
+  const sig = JSON.stringify(s.paths) + s.cfg.path + "|" + raid + "|" + want, sel = $("#pathsel");
   if (sig !== pathsSig) {
     pathsSig = sig; sel.textContent = "";
-    for (const p of s.paths) { if (raid === "fire" && p.key !== "new") continue; const o = el("option", "", p.name); o.value = p.key; sel.append(o); }
+    if (ant) for (const p of s.ant_paths || []) { const o = el("option", "", p.name); o.value = p.key; sel.append(o); }
+    else for (const p of s.paths) { if (own && p.key !== "new") continue; const o = el("option", "", own ? "Default" : p.name); o.value = p.key; sel.append(o); }
     sel.value = want;
     if (!P || P.key !== want || (P.raid || "curse") !== raid) loadPath(want, raid);
   }
@@ -1628,6 +1659,40 @@ function paintPaths(s) {
   if (P) for (const id of ["ped-clear", "ped-delpart", "ped-rec", "ped-paste"]) if (s.ptest) document.getElementById(id).disabled = true;
   if (P) $("#ped-test").disabled = !!r.armed || (!s.ptest && !pKeys().length);
   wasRec = !!r.armed;
+}
+
+/* ---- raid priority (Raids & Paths): the order of the raids, like the card list ---- */
+const RAID_LABELS = { curse: "Curse City", fire: "Fire Clan", marines: "Marines", ant: "Ant Hive" };
+let rprio = null, rprioSig = "";
+function paintRaidPriority(s) {
+  const want = (s.cfg.raid_priority || []).filter(r => RAID_LABELS[r]);
+  const sig = want.join(",");
+  if (sig === rprioSig || !want.length) return;
+  rprioSig = sig; rprio = want.slice(); drawRaidPriority();
+}
+function drawRaidPriority() {
+  const list = $("#rplist"); if (!list || !rprio) return; list.textContent = "";
+  rprio.forEach((raid, i) => {
+    const name = RAID_LABELS[raid], r = el("div", "item"); r.draggable = true;
+    const up = el("button", "ib", "↑"), dn = el("button", "ib", "↓");
+    up.disabled = i === 0; dn.disabled = i === rprio.length - 1;
+    up.setAttribute("aria-label", "Move " + name + " up"); dn.setAttribute("aria-label", "Move " + name + " down");
+    up.onclick = () => rpmove(i, i - 1); dn.onclick = () => rpmove(i, i + 1);
+    const grip = el("span", "grip", "⋮⋮"); grip.setAttribute("aria-hidden", "true");
+    r.append(grip, el("span", "n", String(i + 1).padStart(2, "0")), el("span", "t", name), up, dn);
+    r.addEventListener("dragstart", e => { r.classList.add("drag"); e.dataTransfer.setData("text/plain", String(i)); });
+    r.addEventListener("dragend", () => { r.classList.remove("drag"); $$(".item.over").forEach(x => x.classList.remove("over")); });
+    r.addEventListener("dragover", e => { e.preventDefault(); r.classList.add("over"); });
+    r.addEventListener("dragleave", () => r.classList.remove("over"));
+    r.addEventListener("drop", e => { e.preventDefault(); const from = parseInt(e.dataTransfer.getData("text/plain"), 10); if (!isNaN(from) && from !== i) rpmove(from, i); });
+    list.append(r);
+  });
+}
+async function rpmove(a, b) {
+  if (!rprio || b < 0 || b >= rprio.length) return;
+  const [x] = rprio.splice(a, 1); rprio.splice(b, 0, x); rprioSig = rprio.join(","); drawRaidPriority();
+  const r = await post({ a: "save", group: "raid_priority", values: { raid_priority: rprio } });
+  note("raid_priority", r.ok ? "Saved" : r.error, r.ok ? "ok" : "bad");
 }
 
 /* ---- health, Send log, the first-time setup and What's new ---- */

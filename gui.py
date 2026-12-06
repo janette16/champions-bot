@@ -32,6 +32,9 @@ if __name__ == "__main__" and not os.environ.get("CHAMPIONS_NO_UPDATE"):
         print(f"Update check skipped ({type(exc).__name__}).")
 
 BOT_STARTED = False
+WHY_OLD = None            # why the new window isn't shown: "browser" (no Edge/Chrome), "open" / "error" (it didn't open)
+EDGE_PAGE = "https://www.microsoft.com/edge"
+OLD_TITLE = "Champions Raid Macro  -  by XinRosa  -  OLD WINDOW (outdated: it doesn't have the new features)"
 if __name__ == "__main__" and "--classic" not in sys.argv:
     # The new window (webui.py + ui.html). While it is open this line never comes back; closing it closes the bot.
     # It only comes back when the new window can't be shown: then the old window below opens, as before.
@@ -49,6 +52,7 @@ if __name__ == "__main__" and "--classic" not in sys.argv:
     except Exception as exc:
         print(f"The new window couldn't start ({type(exc).__name__}: {exc}): opening the old window.")
     BOT_STARTED = bool(_web is not None and _web.STATE.get("bot"))
+    WHY_OLD = (_web.STATE.get("why") if _web is not None else None) or ("error" if _web is None or _web.wanted() else None)
 
 try:
     import tkinter as tk
@@ -159,6 +163,60 @@ def round_box(parent, fill=PANEL, edge=CARD_EDGE, stripe=None, padx=(12, 10), pa
     return cv, inner
 
 
+def old_window_popup(why):
+    """v28 (XinRosa, Dec 6: people used the old window without knowing it was the outdated one, until she told them
+    to install Edge). Shown when the new window can't open, before the old one: what is missing and how to fix it.
+    True: "use the old window anyway"; False: closed, or the download page was opened (the macro then ends)."""
+    here = Path(__file__).resolve().parent
+    box = tk.Tk()
+    box.title("XinRosa")
+    box.configure(bg=BG)
+    box.resizable(False, False)
+    try:
+        box.iconbitmap(default=str(here / "icons" / "icon.ico"))
+    except Exception:
+        pass
+    picked = {"old": False}
+    head = ("XinRosa needs Microsoft Edge or Google Chrome to show its window." if why == "browser" else
+            "XinRosa's window couldn't open.")
+    body = ("Neither was found on this PC. Install Edge (free, from microsoft.com/edge), then start XinRosa again."
+            if why == "browser" else
+            "It uses Microsoft Edge or Google Chrome. Check that one of them opens on this PC (installing Edge again "
+            "fixes most cases), then start XinRosa again.")
+    tk.Label(box, text=head, bg=BG, fg=TEXT, font=(FONT, 12, "bold"), wraplength=440, justify="left").pack(
+        anchor="w", padx=22, pady=(20, 8))
+    tk.Label(box, text=body, bg=BG, fg=TEXT, font=(FONT, 10), wraplength=440, justify="left").pack(anchor="w", padx=22)
+    tk.Label(box, text="The old window still works, but it is outdated: it doesn't have Fire Clan, the presets, Reset "
+                       "Character or any of the newer settings.", bg=BG, fg=MUTED, font=(FONT, 9), wraplength=440,
+             justify="left").pack(anchor="w", padx=22, pady=(10, 0))
+    row = tk.Frame(box, bg=BG)
+    row.pack(fill="x", padx=22, pady=(18, 20))
+
+    def edge():
+        try:
+            import webbrowser
+            webbrowser.open(EDGE_PAGE)
+        except Exception:
+            pass
+        box.destroy()
+
+    def old():
+        picked["old"] = True
+        box.destroy()
+
+    tk.Button(row, text="Open the Edge download page", command=edge, bg=ACCENT, fg="#1a1200", relief="flat",
+              font=(FONT, 10, "bold"), padx=14, pady=7, cursor="hand2", activebackground=CYAN).pack(side="left")
+    tk.Button(row, text="Use the old window anyway (outdated)", command=old, bg=PANEL, fg=TEXT, relief="flat",
+              font=(FONT, 9), padx=12, pady=7, cursor="hand2", activebackground=EDGE, activeforeground=TEXT).pack(
+        side="left", padx=(10, 0))
+    box.update_idletasks()
+    box.geometry(f"+{max(0, (box.winfo_screenwidth() - box.winfo_width()) // 2)}"
+                 f"+{max(0, (box.winfo_screenheight() - box.winfo_height()) // 3)}")
+    box.attributes("-topmost", True)
+    box.mainloop()
+    return picked["old"]
+
+
 def main(start_bot=True):
     sys.argv = [sys.argv[0]]  # (the bot reads its own command line)
     if start_bot:             # (False: the new window already started it, then couldn't open)
@@ -171,7 +229,7 @@ def main(start_bot=True):
     except Exception:
         pass
     root = tk.Tk()
-    root.title("Champions Raid Macro  -  by XinRosa")
+    root.title(OLD_TITLE)
     root.geometry(f"{W}x{max(610, min(H, root.winfo_screenheight() - 90))}")
     root.minsize(W, 610)
     root.configure(bg=BG)
@@ -1398,19 +1456,20 @@ def main(start_bot=True):
                  "3.  Press it again, or F7, to stop at once. While it is ON it uses your keyboard and mouse: leave the PC alone.\n\n"
                  "4.  F6 starts and stops the gem farm (Tune picks which one).\n\n"
                  "5.  Ctrl+K (change it in Tune) turns the auto clicker on/off (clicks where your mouse is, only in Roblox).\n\n"
-                 "6.  Path (the button with the arrow): Default (Fast), or Default (Stable) Improved if Fast doesn't work well for you "
+                 "6.  Path (the button with the arrow): Default, or Default (Stairs Stage 3) / Default (Fast - if it works it works) "
                  "(Curse City). It applies from the next raid. Marines is the same for both.\n\n"
                  "If something goes wrong, send the lines in the log (or champions.log) to XinRosa.")
         tk.Label(win, text=steps, bg=BG, fg=TEXT, font=f_base, wraplength=300, justify="left").pack(anchor="w", padx=14,
                                                                                                    pady=(0, 4))
 
     # Path: which Curse City path the bot plays (Marines is the same for both). Click it: a list opens.
-    PATHS = (("new", "Default (Fast)", "Default (Fast)"), ("fixed", "Default (Stage 3 fixed)", "Default (Stage 3 fixed)"),
-             ("1", "Default (Stable) Improved", "Default (Stable) Improved"))
+    PATHS = (("1", "Default", "Default"), ("fixed", "Default (Stairs Stage 3)", "Default (Stairs Stage 3)"),
+             ("new", "Default (Fast - if it works it works)", "Default (Fast - if it works it works)"))
 
     def route_text():
         cfg = C.SHARED.get("cfg") or {}
-        cur = "1" if str(cfg.get("path", "new")) == "1" else "new"
+        cur = str(cfg.get("path", "1"))
+        cur = cur if cur in ("1", "fixed", "new") else "1"
         return next(short for key, short, _ in PATHS if key == cur) + "  ▾"
 
     def set_path(key):
@@ -1420,8 +1479,8 @@ def main(start_bot=True):
         cfg["path"] = key
         C.save_user_config({"path": key})
         route_chip.set(text=route_text())
-        C.log("Curse City: " + ("Default (Stable) Improved" if key == "1" else "Default (Stage 3 fixed)" if key == "fixed"
-                                else "Default (Fast)")
+        C.log("Curse City: " + ("Default" if key == "1" else "Default (Stairs Stage 3)" if key == "fixed"
+                                else "Default (Fast - if it works it works)")
               + (": from the next raid" if C.ENABLED else ""))
 
     path_menu = tk.Menu(root, tearoff=0, bg=PANEL, fg=TEXT, activebackground=ACCENT, activeforeground=BG,
@@ -1540,4 +1599,6 @@ def main(start_bot=True):
 
 
 if __name__ == "__main__":
+    if WHY_OLD and not old_window_popup(WHY_OLD):
+        os._exit(0)           # (closed, or off to the download page: the macro ends; nothing was running yet)
     main(start_bot=not BOT_STARTED)

@@ -86,6 +86,26 @@ NOTES = {22: [
     "Discord & Webhook page: the set-up steps open from a big button now, so it is easy to find.",
     "Pause now has a key: F2 (it shows on the Pause button). It freezes everything exactly where it is — a 5-second walk paused at 2.6s finishes the last 2.4s on resume — and the area-reset, stuck and reconnect timers don't count the paused time. Change or clear F2 on the Hotkeys page.",
     "Discord panel: new \"Reset Character\" button (also !reset). It stops whatever is running and takes your character to Champion City — Forfeit if you're in a raid, Return on a results screen, or Travel there if you're already out in a town.",
+], 28: [
+    "Two new raids: Ant Hive and Marines (the game rotates its raids now). Pick them on Raids & Paths > Auto raid, each with its own tier. Marines has one path, Default (Small chest only); Ant Hive has two, Default and Default - Untested, and works with Both chests: after the boss it walks to the chest pressing E all the way. F7 plays them too when you start the raid yourself.",
+    "Faster stages in every raid: the next part of a path now starts the moment the skull (enemies left) hits 0, instead of waiting for the area counter, which changes 1 to 3 seconds later. The area counter is still the backup when the skull can't be read.",
+    "Raid priority (Raids & Paths): when your picked raid isn't in the raid menu, the macro goes into the next raid on this list that is, on that raid's own tier. Default order: Curse City, Fire Clan, Marines, Ant Hive. Drag or use the arrows to change it.",
+    "New choice for when the hour's 15 wins are used: Stay and Retry. No Return: the macro waits on the results screen for the timer (a jump every 9 minutes so Roblox doesn't kick you), then clicks Retry. That keeps your raid going even after it has left the raid menu. For F4 and F7, next to Gem farm only and Geto + Gem farm.",
+    "Geto: about 3 trips in 10 ended with \"no health bar after 5.5 min\": the walk had ended away from him, and the macro stood there for 5.5 minutes for nothing. Now, if nothing of him shows 30 seconds after the walk (no health bar, no timer), it lands fresh and walks again, up to 3 walks. It also waits a moment for the Auto button to show after landing, so auto attack is really off for the walk.",
+    "Auto raid, when your raid isn't on today's list: it pressed E six more times at the open raid menu (17 seconds) before saying so. It sees it at the second look now.",
+    "Discord: when your raid isn't in the raid menu (the game rotates its raids), you get one message with a picture of the menu saying which raid is played instead, and another when yours is back. A raid menu left open after a failed way in is now closed, so the next trip isn't slowed down.",
+    "No Edge or Chrome on the PC: the macro used to open its old window without a word, and people used that outdated one without knowing. Now a pop-up says XinRosa needs Edge or Chrome, with a button to the Edge download page. The old window is still there behind a second button, marked as outdated.",
+    "Auto raid / queue: if the way into the raid failed once (for example the raid menu didn't open at the Raids sign), the raids were skipped until the next xx:00: a whole hour of gem farm instead. Now the way in is tried up to 3 times, and if it still fails the gem farm only runs 10 minutes before the raid is tried again. If none of your raids is on the game's list that day, the log says so and it looks again at the next xx:00.",
+    "Raids & Paths: with Default (Stage 3 fixed) picked, the path list showed Default (Fast) as the one in use (the raids did play Stage 3 fixed). It shows the right one now.",
+    "Curse City paths, in this order now: Default (was Default (Stable) Improved, and now the default), Default (Stairs Stage 3) (was Default (Stage 3 fixed)), Default (Fast - if it works it works) (was Default (Fast)). If you never picked a path you are on Default now; a path you picked yourself stays. The built-in paths still can't be changed: New (copy) makes one of your own to edit.",
+    "New choice on Raids & Paths: \"When the hour's 15 wins are used, until xx:00\": Gem farm only (the default) or Geto + Gem farm. It is for F4, and for F7 once the wins run out. Before, F4 went to Geto whenever the Queue page's Geto switch was on, which that switch never said. The Queue (F5) and its presets keep their own switch on the Queue page.",
+    "Gem farm until xx:00 with Geto on: the hour's raids could start minutes late. A Geto trip started just before xx:00 and, when he never showed, stood there 5.5 minutes, then travelled back to the farm only to leave it at once. Now: no Geto trip in the last minute before xx:00, the wait for him ends at xx:00 if he hasn't shown, and it goes straight to the raid from there.",
+    "Queue, Gem farm with \"go to Geto every time he is back\" on (and the Geto and Gem farm preset): Geto now always comes first when he is back or almost back. Before, it went to the farm first and left for Geto a second after it got there.",
+    "Raid macro (F7) with a tier you picked yourself in the game: when the hour's 15 wins ran out and it went on by itself (gem farm, then raids again at xx:00), it went into the tier set on Raids & Paths (Tier 1 if you never set it). It now goes back into the raid and tier you were playing, and so does its rejoin after a disconnect. F4 and the queue still use Raids & Paths.",
+    "Auto raid: it sometimes said \"Tier 12 is locked\" when only Tier 13 was. The \"Clear Tier 12 to open\" line under Tier 13 could be counted for the row above it. Each of those lines now only locks its own tier, and if it ever says locked again the log shows the exact line it read.",
+    "Ant Invasion gem farm: sometimes the game lands you there with the camera turned away, so the Boss marker isn't in view. The macro said \"can't see the Boss marker\" and tried the trip again and again. It now turns the camera (like it does for the Raids sign) until the marker shows, then clicks it.",
+    "Reset Character (Discord panel) pressed while the macro is running: the button now answers at once. Before, Discord could show \"This interaction failed\" although the reset went ahead.",
+    "The window's Stop button now ends a Reset Character too, and the bar at the top says so while it is on its way to Champion City. Stop pressed while it still waits for the macro to let go cancels it.",
 ]}
 CHECKS = {"at": 0.0, "list": []}
 HIST = {"w": 0, "l": 0, "raids": "", "gems": [], "gt": 0.0}     # for the dashboard's small charts
@@ -166,6 +186,8 @@ def status():
         return "run", "Going into a raid"
     if C.GOTO["on"]:
         return "run", "Going to the gem spot"
+    if C.RESET["on"]:
+        return "run", "Reset Character: going to Champion City"
     if C.ENABLED:
         return "run", "Running · Raid, " + stage_text
     if C.FARMING:
@@ -179,6 +201,9 @@ def clean_cfg(cfg):
     return {
         "auto_tier": int(cfg.get("auto_tier", 1) or 1),
         "fire_tier": int(cfg.get("fire_tier", 1) or 1),
+        "ant_tier": int(cfg.get("ant_tier", 1) or 1),
+        "marines_tier": int(cfg.get("marines_tier", 1) or 1),
+        "raid_priority": C.logic.raid_priority(cfg),
         "auto_raid": C.raid_choice(cfg)[0],
         "fast_cards": bool(cfg.get("fast_cards")),
         "geto_wait": int(float(cfg.get("geto_wait", 60) or 0)),
@@ -189,6 +214,7 @@ def clean_cfg(cfg):
         "street_reset_kills": int(cfg.get("street_reset_kills", 0) or 0),
         "gem_spot": C.gem_spot(),
         "gem_geto": bool(cfg.get("gem_geto")),
+        "wins_out": C.wins_out(cfg),
         "rejoin_on": bool(cfg.get("rejoin_on")),
         "rejoin_wait": int(float(cfg.get("rejoin_wait", 120) or 120)),
         "rejoin_link_set": bool(str(cfg.get("rejoin_link", "")).strip()),
@@ -207,6 +233,7 @@ def clean_cfg(cfg):
         "webhook_shot": bool(cfg.get("webhook_shot", True)),
         "webhook_alerts": bool(cfg.get("webhook_alerts", True)),
         "path": path_key(cfg),
+        "ant_path": cfg.get("ant_path") if cfg.get("ant_path") in C.logic.ANT_PATHS else "new",
         "watchdog_min": int(float(cfg.get("watchdog_min", 15) or 0)),
         "discord_on": bool(cfg.get("discord_on")),
         "discord_token_set": bool(str(cfg.get("discord_token", "")).strip()),
@@ -220,16 +247,18 @@ def clean_cfg(cfg):
 
 
 def path_key(cfg):
-    """The path in use: "new", "1", or "my:<name>" (one of your own, if it still exists)."""
-    key = str(cfg.get("path", "new"))
+    """The path in use: a built-in one's key ("1", "fixed", "new") or "my:<name>" (one of your own, if it still
+    exists); anything else: the default path. (v28: "fixed" used to come out as "new", so the window showed
+    Default (Fast) picked while Default (Stage 3 fixed) was played.)"""
+    key = str(cfg.get("path", C.DEFAULT_PATH))
     if key.startswith("my:") and key[3:] in C.my_paths():
         return key
-    return "1" if key == "1" else "new"
+    return key if key in C.BUILTIN_PATHS else C.DEFAULT_PATH
 
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = ("queue", "queue_private", "geto_wait", "auto_tier", "auto_raid", "fire_tier", "fast_cards", "path", "heal_wait", "chests", "farm_mode", "gem_spot", "gem_geto",
+PROFILE_KEYS = ("queue", "queue_private", "geto_wait", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "raid_priority", "ant_path", "fast_cards", "path", "heal_wait", "chests", "farm_mode", "gem_spot", "gem_geto", "wins_out",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -373,10 +402,10 @@ def history(brain):
 
 def playing(brain, cfg, stage):
     """Curse City, for the dashboard: the path in use and where its parts are (read only, nothing is changed)."""
-    key = str(cfg.get("path") or "new")
-    name = key[3:] if key.startswith("my:") else (C.BUILTIN_PATHS.get(key) or C.BUILTIN_PATHS["new"])[0]
-    if getattr(brain, "raid_kind", "curse") == "fire":
-        name = "Fire Clan"                     # (Fire Clan has its one path: the Curse City choice doesn't apply)
+    key = str(cfg.get("path") or C.DEFAULT_PATH)
+    name = key[3:] if key.startswith("my:") else (C.BUILTIN_PATHS.get(key) or C.BUILTIN_PATHS[C.DEFAULT_PATH])[0]
+    if getattr(brain, "raid_kind", "curse") in C.logic.RAID_SECTIONS:
+        name = brain.raid_label()              # (a raid with its one path: the Curse City choice doesn't apply)
     out = {"path": name, "part": None, "of": None, "state": None}
     parts, i, end = getattr(brain, "timeline", None), getattr(brain, "tl_i", 0), getattr(brain, "tl_end", None)
     if stage == "boss":
@@ -405,13 +434,16 @@ def snapshot(since):
     kind, text = status()
     out = {
         "v": version(), "ready": bool(C.SHARED.get("ready")), "enabled": on, "farming": bool(C.FARMING),
-        "busy": bool(C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"] or C.AUTORAID["on"] or C.GOTO["on"]),
+        "busy": bool(C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"] or C.AUTORAID["on"] or C.GOTO["on"]
+                     or C.RESET["on"]),
         "status": kind, "status_text": text,
         "queue": {"on": bool(C.QUEUE["on"]), "i": C.QUEUE.get("i"),
                   "steps": [dict(s, name=C.step_name(s)) for s in C.queue_list(cfg)],
                   # (Auto raid runs its own two steps on the queue's loop: "steps" stays your queue)
                   "auto": bool(C.QUEUE["on"] and C.QUEUE.get("auto")),
-                  "label": C.QUEUE.get("label") if C.QUEUE["on"] else None,
+                  # (F4 itself has no name of its own: "Auto raid" + what it does until xx:00, for the dashboard)
+                  "label": ((C.QUEUE.get("label") or ("Auto raid \u00b7 " + C.WINS_OUT_NAMES[C.wins_out(cfg)]
+                                                      if C.QUEUE.get("auto") else None)) if C.QUEUE["on"] else None),
                   "run": [dict(s, name=C.step_name(s)) for s in (C.QUEUE.get("steps") or [])]},
         "runs": 0, "all_raids": stats.get("raids", 0), "runtime": int(time.time() - STATE["run_since"]) if on else None,
         "last": None, "stage": None, "session": wl_numbers({}), "all": wl_numbers(stats),
@@ -420,6 +452,7 @@ def snapshot(since):
         "keys": dict({name: C.hotkey_name(name) for name in C.HOTKEYS}, capture=STATE["capture"],
                      note=STATE["capture_note"]),
         "key_labels": {name: v[0] for name, v in C.HOTKEYS.items()},
+        "ant_paths": [{"key": k, "name": v[0]} for k, v in C.logic.ANT_PATHS.items()],
         "paths": [{"key": k, "name": v[0], "mine": False} for k, v in C.BUILTIN_PATHS.items()]
                  + [{"key": "my:" + n, "name": n, "mine": True} for n in C.my_paths()],
         "rec": {"armed": list(C.REC["armed"]) if C.REC["armed"] else None, "on": bool(C.REC["on"]),
@@ -443,7 +476,7 @@ def snapshot(since):
         out["stage"] = out["stage"] if on else None
         out.update(runs=brain.runs, last=brain.last_run_seconds, session=wl_numbers(brain.session))
         total = getattr(brain, "raid_total", None)
-        out["raid"] = {3: brain.raid_label(), 4: "Marines"}.get(total) if on else None
+        out["raid"] = brain.raid_label() if on and total in (3, 4) else None
         started, d = getattr(brain, "run_started", None), brain.session
         avg = d["raid_secs"] / d["timed"] if d.get("timed") else (
             stats["raid_secs"] / stats["timed"] if stats.get("timed") and stats.get("raid_secs") else None)
@@ -451,10 +484,10 @@ def snapshot(since):
                         "avg": int(avg) if avg else None}
         area = (C.SHARED.get("hud") or {}).get("area") if on else None
         out["area"] = list(area[:2]) if area else None
-        out["tier"] = getattr(brain, "last_tier", None) if on and total == 3 else None
-        if on and total == 3 and not out["tier"] and C.ENTERED["raid"] == out["raid"]:
+        out["tier"] = getattr(brain, "last_tier", None) if on and total in (3, 4) else None
+        if on and total in (3, 4) and not out["tier"] and C.ENTERED["raid"] == out["raid"]:
             out["tier"] = C.ENTERED["tier"]      # (Auto raid went in: known before the first results screen)
-        out["playing"] = playing(brain, cfg, stage) if on and total == 3 else None
+        out["playing"] = playing(brain, cfg, stage) if on and total in (3, 4) else None
     out["hist"] = history(brain)
     rate, gained = C.gems_display()
     out["gems"] = {"rate": rate, "gained": gained, "total": C.SGEMS.get("last")}
@@ -492,13 +525,15 @@ def num(value, lo, hi, what, kind=int):
 
 def stop_all():
     """The Stop button: whatever runs (like its own key would)."""
+    if C.RESET["on"]:
+        C.RESET["cancel"] = True             # (also while Reset Character still waits for the macro to let go)
     if C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"]:
         say("Stop pressed: stopping the " + ((C.QUEUE.get("label") or "auto raid") if C.QUEUE["on"] and C.QUEUE.get("auto") else
                                             "queue" if C.QUEUE["on"] else "rejoin" if C.REJOINING["on"]
                                             else "Geto trip") + ". The macro is off.")
         C.QUEUE["stop"] = C.QUEUE["on"]
         C.STOP.set()
-    elif C.AUTORAID["on"] or C.GOTO["on"]:
+    elif C.AUTORAID["on"] or C.GOTO["on"] or C.RESET["on"]:
         C.STOP.set()
     elif C.ENABLED:
         C.STOP.set()
@@ -570,18 +605,25 @@ def save_group(name, v):
             say("Fast Cards Pick: " + ("on: once a stage's path is played, it clicks the right card's place and "
                                        "Next Stage's place very fast until the next stage loads (a random card)"
                                        if fast else "off: cards are picked from your list again"))
-        for key, label, kind in (("auto_tier", "Curse City tier", "curse"), ("fire_tier", "Fire Clan tier", "fire")):
+        for kind, key in C.logic.RAID_TIER_KEYS.items():        # (v28: every raid's tier box is on the page)
             try:
-                changes[key] = num(v.get(key, cfg.get(key, 1)), 1, 30, label)
+                changes[key] = num(v.get(key, cfg.get(key, 1)), 1, 30, C.logic.RAID_NAMES[kind] + " tier")
             except ValueError as exc:
-                if kind == raid:          # (the other raid's box isn't on the page now: its saved tier just stays)
-                    problem = exc
+                problem = problem or exc
         cfg_set(changes)                  # the raid picked is always saved: the page shows that raid's rows at once
         now = C.raid_choice(C.SHARED.get("cfg") or {})
         if now[:2] != was[:2]:
             say(f"Auto raid: {now[2]} Tier {now[1]}" + (": from the next raid" if C.ENABLED else ""))
         if problem:
             raise problem
+    elif name == "raid_priority":
+        want = v.get("raid_priority")
+        if not isinstance(want, list) or sorted(want) != sorted(C.logic.RAID_NAMES):
+            raise ValueError("the list needs every raid once")
+        if want != C.logic.raid_priority(cfg):
+            cfg_set({"raid_priority": list(want)})
+            say("Raid priority (when your raid isn't in the raid menu): "
+                + " > ".join(C.logic.RAID_NAMES[r] for r in want))
     elif name == "queue_opts":
         w = num(v.get("geto_wait"), 0, 300, "Geto wait (seconds)")
         if v.get("queue_private") and not cfg.get("rejoin_link"):
@@ -614,6 +656,15 @@ def save_group(name, v):
     elif name == "gem_geto":
         cfg_set({"gem_geto": bool(v.get("gem_geto"))})
         say("During the queue's gem farm, Geto " + ("goes first when he is back" if v.get("gem_geto") else "is left alone"))
+    elif name == "wins_out":
+        want = v.get("wins_out")
+        if want not in C.WINS_OUT_NAMES:
+            raise ValueError("pick Gem farm only, Geto + Gem farm or Stay and Retry")
+        if want != C.wins_out(cfg):
+            cfg_set({"wins_out": want})
+            say("F4 / F7, when the hour's wins are used: " + (
+                "it stays on the results screen and clicks Retry when the wins are back" if want == "stay"
+                else f"{C.WINS_OUT_NAMES[want]} until xx:00"))
     elif name == "street_reset":
         n = num(v.get("street_reset_kills") or 0, 0, 10 ** 6, "kills")
         if n and n < 4:
@@ -685,6 +736,12 @@ def save_group(name, v):
             raise ValueError("fill in the bot token, the channel ID and your user ID first")
         cfg_set({"discord_on": on, "discord_token": token, "discord_channel": chan, "discord_owner": owner})
         say("Discord commands: " + ("on" if on else "off"))
+    elif name == "path" and v.get("raid") == "ant":       # (v28: Ant Hive has two built-in paths)
+        key = str(v.get("path"))
+        if key not in C.logic.ANT_PATHS:
+            raise ValueError("no such path")
+        cfg_set({"ant_path": key})
+        say("Ant Hive: " + C.logic.ANT_PATHS[key][0] + (": from the next raid" if C.ENABLED else ""))
     elif name == "path":
         key = str(v.get("path"))
         if key not in C.BUILTIN_PATHS and not (key.startswith("my:") and key[3:] in C.my_paths()):
@@ -884,15 +941,16 @@ def do(req):
         capture(req["which"])
     elif a == "path_get":
         key = str(req.get("key"))
-        raid = "fire" if req.get("raid") == "fire" else "curse"     # (Fire Clan: Default (Fast)'s other side)
+        raid = req.get("raid") if req.get("raid") in C.logic.RAID_SECTIONS else "curse"   # (a raid with one path of its own)
         path = C.path_get(key, raid)
         if path is None:
             raise ValueError("no such path")
         return {"key": key, "path": path, "mine": key.startswith("my:") and raid == "curse", "raid": raid,
-                "name": (C.BUILTIN_PATHS[key][0] if key in C.BUILTIN_PATHS else key[3:])
-                        + (", Fire Clan" if raid == "fire" else "")}
+                "name": (C.logic.ANT_PATHS[key][0] + ", Ant Hive" if raid == "ant" else
+                         C.FIRE_PATH_NAME + ", " + C.logic.RAID_NAMES[raid] if raid != "curse" else
+                         C.BUILTIN_PATHS[key][0] if key in C.BUILTIN_PATHS else key[3:])}
     elif a == "path_new":
-        return {"key": "my:" + C.path_new(req.get("name"), str(req.get("copy_of") or "new"))}
+        return {"key": "my:" + C.path_new(req.get("name"), str(req.get("copy_of") or C.DEFAULT_PATH))}
     elif a == "path_rename":
         return {"key": "my:" + C.path_rename(str(req.get("name")), req.get("new"))}
     elif a == "path_delete":
@@ -1181,7 +1239,8 @@ def run():
     proc = open_window(url)
     if proc is None:
         httpd.shutdown()
-        print("The new window needs Microsoft Edge or Chrome: opening the old window instead.")
+        STATE["why"] = "browser"     # (v28: gui.py shows a pop-up saying so, instead of opening the old window quietly)
+        print("The new window needs Microsoft Edge or Chrome: neither was found.")
         return True
     t0 = time.time()
     while time.time() - t0 < 25 and STATE["hits"] == 0:      # (the page asks for /api/state as soon as it's up)
@@ -1194,7 +1253,8 @@ def run():
         except OSError:
             pass
         httpd.shutdown()
-        print("The new window didn't open: opening the old window instead.")
+        STATE["why"] = "open"
+        print("The new window didn't open.")
         return True
     C.log("Window: open (" + ("Edge" if "edge" in os.path.basename(proc.args[0]).lower() else "Chrome") + ").")
     ended = None

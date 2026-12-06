@@ -465,10 +465,15 @@ def perf():
         return (PAUSE["since_perf"] if PAUSE["on"] else time.perf_counter()) - PAUSE["total"]
 
 
-def running_now():
-    """Something is going on that Pause can hold: the raid bot, a gem farm, the queue or a trip."""
+def macro_running():
+    """The raid bot, a gem farm, the queue or a trip is going on (everything but the panel's Reset Character)."""
     return bool(ENABLED or FARMING or QUEUE["on"] or GETO["on"] or AUTORAID["on"] or GOTO["on"] or REJOINING["on"]
-                or PTEST["on"] or RESET["on"])
+                or PTEST["on"])
+
+
+def running_now():
+    """Something is going on that Pause can hold: the raid bot, a gem farm, the queue, a trip, or Reset Character."""
+    return macro_running() or bool(RESET["on"])
 
 
 def _held_ups():
@@ -838,6 +843,9 @@ def prep_corner(cv):
     phase("s", float(cv.get("flat_s", 1.2)), False)             # back flat against the wall/corner
 
 
+ARROW_SCANS = {"left": 0x4B, "right": 0x4D}   # (scan codes of the arrow keys; they need the extended flag)
+
+
 def play_timed(keys, t0=None):
     """Speedrun: play a recorded part exactly: [[seconds from the start, key, held], ...]. Every key down/up is timed
     from the part's start (keys may overlap: W held while Q is tapped, W+D at once). F7 releases everything."""
@@ -846,7 +854,9 @@ def play_timed(keys, t0=None):
         if key in CAM_KEYS:               # a recorded camera move: done at its moment, next to the keys (see camera_move)
             events.append((float(at), 2, key))
             continue
-        scan = scan_code(key)
+        # (v28: the Left / Right arrow keys, which turn the camera: XinRosa's Marines boss recording ends with one.
+        #  They are "extended" keys: marked here with 0x100, sent with the extended flag below.)
+        scan = ARROW_SCANS[key] | 0x100 if key in ARROW_SCANS else scan_code(key)
         events.append((float(at), 0, scan))
         events.append((float(at) + float(held), 1, scan))
     events.sort(key=lambda e: (e[0], -e[1]))   # (at the same moment: let go first, then press)
@@ -872,14 +882,14 @@ def play_timed(keys, t0=None):
                 cams.append(th)
             elif up:
                 if scan in down:
-                    _send(_key_input(scan, KEYEVENTF_KEYUP))
+                    _send(_key_input(scan & 0xFF, KEYEVENTF_KEYUP | (0x0001 if scan & 0x100 else 0)))
                     down.discard(scan)
             else:
-                _send(_key_input(scan, 0))
+                _send(_key_input(scan & 0xFF, 0x0001 if scan & 0x100 else 0))
                 down.add(scan)
     finally:
         for scan in down:
-            _send(_key_input(scan, KEYEVENTF_KEYUP))
+            _send(_key_input(scan & 0xFF, KEYEVENTF_KEYUP | (0x0001 if scan & 0x100 else 0)))
         for th in cams:                   # (a camera move still going: let it finish, or stop, before anything else)
             th.join(timeout=5)
         if late_max > 0.06 and mono() - LATE["told"] > 20:
@@ -2785,7 +2795,7 @@ def gems_display():
 # --- End key: from Champion City to the street gem spot in Curse City (Travel, then the recorded walk) ---------------
 
 GOTO = {"on": False}
-RESET = {"on": False}                 # the panel's Reset Character (go to Champion City) is going on
+RESET = {"on": False, "cancel": False}   # the panel's Reset Character (go to Champion City) is going on; Stop pressed
 # the recorded walk (from the moment you can move in Curse City): W held with Q dashes, then D, then W
 # Your recorded camera turn after the zoom-out (sakura.txt): (gap before the tap, how long the left arrow is held), seconds
 SIGN_TAPS = [(0.85, 0.026), (0.566, 0.023), (1.269, 0.044), (1.199, 0.039), (0.8, 0.038), (0.502, 0.034),
@@ -3048,14 +3058,49 @@ def roof_trip(hwnd, rect, in_champion=False, who="Go to gem spot"):
     return True
 
 
-def boss_marker(sct, rect):
+def boss_marker(sct, rect, wide=False):
     """Ant Invasion's "Boss" marker (a red helmet with the word Boss under it, in the upper middle of the screen:
-    "Click to warp"): where to click it (the helmet), or None when it isn't in view."""
-    for text, r in lines_in(sct, rect, (0.2, 0.03, 0.8, 0.6)):
+    "Click to warp"): where to click it (the helmet), or None when it isn't in view. wide: the whole width and
+    further down (while the camera is being turned to find it)."""
+    for text, r in lines_in(sct, rect, (0.03, 0.03, 0.97, 0.75) if wide else (0.2, 0.03, 0.8, 0.6)):
         if logic.normalize(text) == "boss":
             a, b, c, d = r
             return (a + c) // 2, int(b - 1.6 * (d - b))
     return None
+
+
+ANT_TURNS = 40          # (taps of 0.1 s with the left arrow: more than one full turn of the camera)
+
+
+def boss_marker_turn(sct, rect, who):
+    """XinRosa, Dec 6 (and Han_troli's video): sometimes the game lands you in Ant Invasion with the camera not in
+    its usual direction, so the Boss marker isn't in view, and the trip was tried again and again. Now the camera
+    is turned to the left, a look after every tap (like the search for the Raids sign), until the marker shows;
+    then a few small taps bring it to the middle, which is the direction the walk after the warp was made for.
+    Where to click it, or None after more than a full turn."""
+    log(f"{who}: can't see the Boss marker (the camera isn't in its usual direction): turning the camera to find it")
+    spot = None
+    for taps in range(1, ANT_TURNS + 1):
+        arrow_tap("left", 0.1)
+        pause(0.25)
+        spot = boss_marker(sct, rect, wide=True)
+        if spot:
+            log(f"{who}: Boss marker found after {taps} taps to the left")
+            break
+    if not spot:
+        return None
+    mid = rect["left"] + rect["width"] // 2
+    for _ in range(12):                       # (to the middle: left arrow = the view turns left, the marker moves right)
+        off = spot[0] - mid
+        if abs(off) <= 0.08 * rect["width"]:
+            break
+        arrow_tap("right" if off > 0 else "left", 0.04)
+        pause(0.25)
+        again = boss_marker(sct, rect, wide=True)
+        if not again:
+            break                             # (turned past it: the last place it was seen is clicked)
+        spot = again
+    return spot
 
 
 ANT_STEP = [[0.0, "w", 1.0], [0.0, "a", 1.0]]      # (after the Boss marker's warp: W and A held together for 1 second)
@@ -3077,19 +3122,27 @@ def ant_trip(hwnd, rect, who="Go to gem spot", direct=False):
             log(f"!! {who}: couldn't bring Roblox to the front")
             return False
         spot = None
-        for _ in range(10):                   # (the marker shows a moment after landing)
+        for _ in range(5):                    # (the marker shows a moment after landing)
             spot = boss_marker(sct, rect)
             if spot:
                 break
             pause(1.0)
         if not spot:
-            log(f"!! {who}: can't see the Boss marker in Ant Invasion (upper middle of the screen)")
+            spot = boss_marker(sct, rect, wide=True) or boss_marker_turn(sct, rect, who)
+        if not spot:
+            log(f"!! {who}: can't see the Boss marker in Ant Invasion, even after turning the camera all the way "
+                "round")
+            # (for the log: what could be read where the marker should be. Han_troli's log, Dec 6: 15 landings, the
+            #  marker never once read, also on fresh landings: not only a turned camera)
+            seen = [t.strip()[:24] for t, _r in lines_in(sct, rect, (0.03, 0.03, 0.97, 0.75)) if t.strip()][:12]
+            log(f"{who}: what it could read in that part of the screen: " + (" | ".join(seen) if seen else "nothing")
+                + ". If the macro's own window (or anything else) covers the game there, move it away.")
             return False
         for attempt in range(3):
             log(f"{who}: clicking the Boss marker (it warps to the boss)" + (f", try {attempt + 1}" if attempt else ""))
             click_at(*spot)
             pause(3.0)
-            again = boss_marker(sct, rect)
+            again = boss_marker(sct, rect, wide=True)
             if not again or abs(again[0] - spot[0]) + abs(again[1] - spot[1]) > 0.04 * rect["width"]:
                 break                         # (gone, or somewhere else on the screen: we moved)
             spot = again
@@ -3277,11 +3330,25 @@ def reset_to_champion(sct, hwnd, rect):
     return False
 
 
-def reset_character_run():
-    """The panel's Reset Character, on its own thread."""
+def reset_character_run(stopped=False):
+    """The panel's Reset Character, on its own thread. stopped: something was running and has just been told to
+    stop; it is given up to 15 s to let go of the keyboard and mouse first (the wait is here, not in the button's
+    answer: Discord wants that within 3 seconds)."""
     RESET["on"] = True
-    STOP.clear()
+    mine = False                            # (STOP is this thread's to clear only once the other one has let go)
     try:
+        if stopped:
+            t0 = time.monotonic()
+            while macro_running() and time.monotonic() - t0 < 15:
+                time.sleep(0.2)
+            if macro_running():
+                log("!! Reset Character: what was running didn't stop in time. Press Stop, then Reset Character again.")
+                return
+            time.sleep(0.5)
+        mine = True
+        if RESET["cancel"]:                 # (Stop was pressed while it waited)
+            raise Stopped()
+        STOP.clear()
         hwnd = foreground_roblox() or find_roblox_window()
         if hwnd is None or not focus(hwnd):
             log("!! Reset Character: can't find the Roblox window")
@@ -3289,7 +3356,7 @@ def reset_character_run():
         rect = client_rect(hwnd)
         if rect is None:
             return
-        log("Reset Character: going to Champion City. Stop (or the panel's Stop) ends it.")
+        log("Reset Character: going to Champion City. Stop ends it.")
         with mss.MSS() as sct:
             reset_to_champion(sct, hwnd, rect)
     except Stopped:
@@ -3297,8 +3364,9 @@ def reset_character_run():
     except Exception as exc:   # (show it instead of failing silently)
         log(f"!! Reset Character: {type(exc).__name__}: {exc}")
     finally:
-        RESET["on"] = False
-        STOP.clear()
+        RESET.update(on=False, cancel=False)
+        if mine:
+            STOP.clear()
 
 
 def remote_reset():
@@ -3309,11 +3377,8 @@ def remote_reset():
     if PAUSE["on"]:
         raise ValueError("it is paused: press Pause / Resume first")
     stopped = remote_stop()
-    if stopped:
-        t0 = time.monotonic()               # let the running thread wind down before taking over the keyboard
-        while running_now() and time.monotonic() - t0 < 8:
-            time.sleep(0.2)
-    threading.Thread(target=reset_character_run, daemon=True, name="reset").start()
+    RESET.update(on=True, cancel=False)     # (at once: a second press while it waits says "already going")
+    threading.Thread(target=reset_character_run, args=(stopped,), daemon=True, name="reset").start()
     return "stopped what was running; going to Champion City" if stopped else "going to Champion City"
 
 
@@ -3587,37 +3652,105 @@ def scene_now(sct, rect):
     return cv2.resize(cv2.cvtColor(grab(sct, rect), cv2.COLOR_BGR2GRAY), (160, 90), interpolation=cv2.INTER_AREA)
 
 
+def _tier_num(t):
+    return int(t.replace("o", "0").replace("O", "0").replace("l", "1").replace("I", "1"))
+
+
 def tier_lines(sct, rect):
-    """The tier list's rows: {tier number: (screen point, locked?)}."""
+    """The tier list's rows: {tier number: (screen point, locked?)}.
+    A locked tier has "Clear Tier N to open" under its name, N being the tier before it (under Tier 13: "Clear
+    Tier 12 to open"). v28 (XinRosa, Dec 6: "Tier 12 is locked", and it wasn't: Tier 13 was): that line used to
+    lock any tier name within 2.5 text heights above it, so it could land on the row above too. Now it locks
+    only Tier N+1; when its number can't be read, only the tier name right above it (the nearest one)."""
     lines = lines_in(sct, rect, (0.40, 0.15, 0.95, 0.90))
-    rows = {}
-    for text, (a, b, c, d) in lines:
-        m = re.match(r"\s*tier\s*([0-9oOlI]{1,2})\b", text, re.I)
-        if not m:
+    labels, clears, locked = {}, [], {}
+    for text, box in lines:
+        low = text.lower()
+        lab = re.match(r"\s*tier\s*([0-9oOlI]{1,2})\b", text, re.I)
+        if lab and "clear" in low:        # (name and "Clear Tier .. to open" read as one line: that row is locked)
+            labels[_tier_num(lab.group(1))] = box
+            locked[_tier_num(lab.group(1))] = text.strip()
+        elif "clear" in low or ("tier" in low and "open" in low):
+            # (the lock line, also when its first word was lost: "Tier 12 to open" is not Tier 12's name)
+            m = re.search(r"clear\s*tier\s*([0-9oOlI]{1,2})\b", text, re.I) or \
+                re.search(r"tier\s*([0-9oOlI]{1,2})\b", text, re.I)
+            clears.append((_tier_num(m.group(1)) if m else None, box, text.strip()))
+        elif lab:
+            labels[_tier_num(lab.group(1))] = box
+    for n, (aa, bb, cc, dd), text in clears:
+        if n is not None and (n + 1) in labels:
+            locked[n + 1] = text
             continue
-        digits = m.group(1).replace("o", "0").replace("O", "0").replace("l", "1").replace("I", "1")
-        locked = any("clear tier" in t.lower() and 0 < (bb - d) < 2.5 * (d - b) and abs(aa - a) < 80
-                     for t, (aa, bb, cc, dd) in lines)
-        rows[int(digits)] = (((a + c) // 2, (b + d) // 2), locked)
-    return rows
+        if n is not None:
+            continue                      # (its own row's name isn't in view: it locks nothing that is)
+        # (number not read: the tier name right above it, and only if it sits directly above: the line is written
+        #  straight under its own row's name, within about one name's height)
+        above = [(bb - box[3], tier) for tier, box in labels.items()
+                 if -4 <= bb - box[3] <= 1.5 * (box[3] - box[1]) and abs(box[0] - aa) < 120]
+        if above:
+            locked.setdefault(min(above)[1], text)
+    TIER_LOCKS.clear()
+    TIER_LOCKS.update(locked)
+    return {tier: (((a + c) // 2, (b + d) // 2), tier in locked) for tier, (a, b, c, d) in labels.items()}
+
+
+TIER_LOCKS = {}          # (the last tier list read: locked tier -> the line that says so, for the log)
+
+
+PLAYED = {"raid": None, "tier": None}   # v28: the raid + tier the raid macro (F7) was playing when its wins ran out
+
+
+def played_raid(brain=None):
+    """(raid, tier, name) the raid macro is playing, from the last Results window ("Curse City (Tier 11)"), or None
+    when it hasn't been read (or is a raid Auto raid can't go into)."""
+    brain = brain or SHARED.get("brain")
+    key = {name: key for key, name in logic.RAID_NAMES.items()}.get(getattr(brain, "last_raid", None))
+    tier = getattr(brain, "last_tier", None)
+    return (key, int(tier), logic.RAID_NAMES[key]) if key and isinstance(tier, int) and tier >= 1 else None
 
 
 def raid_choice(cfg=None):
-    """(raid, tier, name) picked for Auto raid on the Raids & Paths page: ("curse", auto_tier, "Curse City") or
-    ("fire", fire_tier, "Fire Clan"). The queue's raid steps and a rejoin use it too."""
+    """(raid, tier, name) picked for Auto raid on the Raids & Paths page: ("curse", auto_tier, "Curse City"),
+    ("fire", fire_tier, "Fire Clan"), ("ant", ant_tier, "Ant Hive") or ("marines", marines_tier, "Marines"). The
+    queue's raid steps and a rejoin use it too.
+    v28 (basedstreamsam: "why did i suddenly farm t1 when i left it on t11"): while Auto raid's loop runs because
+    the raid macro (F7) used up the hour's wins, the raid and tier it was playing (PLAYED) instead: he picks his
+    tier in the game and never set the page, so that loop went into Tier 1."""
+    if PLAYED["raid"] in logic.RAID_NAMES and PLAYED["tier"]:
+        return PLAYED["raid"], PLAYED["tier"], logic.RAID_NAMES[PLAYED["raid"]]
     cfg = cfg if cfg is not None else (SHARED.get("cfg") or {})
     raid = cfg.get("auto_raid", "curse")
     raid = raid if raid in logic.RAID_NAMES else "curse"
-    tier = int(cfg.get("fire_tier" if raid == "fire" else "auto_tier", 1) or 1)
-    return raid, tier, logic.RAID_NAMES[raid]
+    return raid, raid_tier(raid, cfg), logic.RAID_NAMES[raid]
 
 
-def enter_raid(hwnd, rect, raid="curse", tier=1):
+def raid_tier(raid, cfg=None):
+    """The tier set for this raid on Raids & Paths (every raid has its own)."""
+    cfg = cfg if cfg is not None else (SHARED.get("cfg") or {})
+    try:
+        return max(1, int(cfg.get(logic.RAID_TIER_KEYS.get(raid, "auto_tier"), 1) or 1))
+    except (TypeError, ValueError):
+        return 1
+
+
+def raid_fallbacks(raid, cfg=None):
+    """v28 (XinRosa, Dec 6: the game rotates its raids): the other raids in the order of the priority list on Raids
+    & Paths, each with its own tier: [(raid, tier), ...]. When the picked raid isn't in the raid menu, Auto raid
+    goes into the first of these that is."""
+    cfg = cfg if cfg is not None else (SHARED.get("cfg") or {})
+    return [(r, raid_tier(r, cfg)) for r in logic.raid_priority(cfg) if r != raid]
+
+
+RAID_CARDS = {"curse": "curse city", "fire": "fire clan", "marines": "marines", "ant": "ant hive"}   # (the raid menu)
+
+
+def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
     """Blue Planet > Champion City (resets the camera), turn to the Raids sign, warp, walk to the gate (W+D), E,
-    the raid (Curse City or Fire Clan), your tier, Select Raid, Start; then T (auto attack) once the raid starts.
-    True when in."""
+    the raid's card, your tier, Select Raid, Start; then T (auto attack) once the raid starts. True when in.
+    others (v28): [(raid, tier), ...] in priority order: when `raid` isn't in the raid menu (the game rotates its
+    raids), the first of these that is gets played instead."""
     who = "Auto raid"
-    raid_name = logic.RAID_NAMES.get(raid, "Marines")
+    raid_name = logic.RAID_NAMES.get(raid, "Curse City")
     marks = [("", mono())]          # (v25: how long each step of the way in took, for one "Timing:" line in the log)
 
     def mark(label):
@@ -3739,7 +3872,7 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
         mark("sign and warp")
         focus(hwnd)
         play_timed(RAID_GATE_WALK)
-        name = {"curse": "curse city", "marines": "marines", "fire": "fire clan"}[raid]
+        name = RAID_CARDS[raid]
         # v25 (XinRosa: "E spam after the dash; pressing E again with the menu open doesn't close it"): E five
         # times straight after the dashes, then one look for the raid's card. Only if it isn't there: the old way
         # (is "Raids / Play" up? a small step closer if not, then E).
@@ -3776,15 +3909,63 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
                     click_at(wl[1][0] + int(0.089 * span), (wl[1][1] + wl[1][3]) // 2 + int(0.165 * span))
                     pause(1.2)
                     continue
+            # v28 (XinRosa's log, Dec 6, every xx:00: "the raid menu didn't open, pressing E again" six times, 17 s,
+            #  with the menu open all along: it showed today's raids, and the picked one wasn't among them). The
+            #  menu is up with another raid on it at the second look: no more E, the lines below say what it is.
+            if attempt >= 1 and goto_find(sct, rect, [w for w in (*RAID_CARDS.values(), "leaves in")
+                                                      if w != name], (0.05, 0.1, 0.95, 0.90)):
+                pause(0.6)
+                card = goto_find(sct, rect, [name], (0.15, 0.15, 0.85, 0.90))   # (one last look for the picked raid)
+                break
             log(f"{who}: the raid menu didn't open, pressing E again")
             play_timed([[round(0.14 * i, 2), "e", 0.07] for i in range(3)])
         if not card:
             if dropped():
                 return False
-            other = goto_find(sct, rect, ["curse city", "fire clan", "wins left"], (0.05, 0.1, 0.95, 0.90))
-            log(f"!! {who}: " + (f"{raid_name} isn't in the raid menu right now (a raid that comes and goes?)"
-                                 if other else "the raid menu never opened (not at the gate?)"))
-            return False
+            # (v28: the game rotates its raids now (XinRosa, Dec 6: Curse City gone, Marines in its place). The menu
+            #  counts as open when it shows any other raid, "Wins left" or "Leaves in": then the picked raid is
+            #  simply not on today's list, and trying again won't help.)
+            other = goto_find(sct, rect, [*RAID_CARDS.values(), "wins left", "leaves in"], (0.05, 0.1, 0.95, 0.90))
+            if not other:
+                log(f"!! {who}: the raid menu never opened (not at the gate?)")
+                return False
+            # v28 (XinRosa, Dec 6): the picked raid has rotated out: the first raid of the priority list that IS in
+            # the menu is played instead (each with its own tier from Raids & Paths)
+            picked, picked_name, swap = raid, raid_name, None
+            for r2, t2 in others or []:
+                c2 = goto_find(sct, rect, [RAID_CARDS[r2]], (0.15, 0.15, 0.85, 0.90)) if r2 in RAID_CARDS else None
+                if c2:
+                    swap = (r2, int(t2), c2)
+                    break
+            if swap:
+                raid, tier, card = swap
+                raid_name, name = logic.RAID_NAMES[raid], RAID_CARDS[raid]
+                log(f"{who}: {picked_name} isn't in the raid menu right now (the game rotates its raids): going "
+                    f"into {raid_name} Tier {tier} instead, the next one on your raid priority list (Raids & Paths)")
+            else:
+                RAID_GONE.update(raid=raid, t=mono())
+                log(f"!! {who}: {raid_name} isn't in the raid menu right now: the game rotates its raids, and it "
+                    f"isn't one of today's" + (", and neither is any other raid of your priority list" if others
+                                               else "") + ". No raids until one is back.")
+            if RAID_GONE.get("told") != (picked, raid if swap else None):
+                # (v28, XinRosa: today she found out by chance, hours later. Once, with the menu in the picture,
+                #  until the raid is back or the raid it plays instead changes)
+                RAID_GONE["told"] = (picked, raid if swap else None)
+                nxt = time.strftime("%H:%M", time.localtime(logic.next_hour()))
+                threading.Thread(target=rejoin_webhook, daemon=True, args=(
+                    SHARED.get("cfg") or {}, f"⚠️ {picked_name} isn't in the raid menu today",
+                    f"The game rotates its raids, and **{picked_name}** isn't one of today's (see the raid menu "
+                    "below).\n" + (f"Playing **{raid_name} Tier {tier}** instead: the next one on your raid "
+                                    "priority list." if swap else
+                                    "The macro farms gems instead and looks again at every xx:00 (next: "
+                                    f"**{nxt}**)."), 0xFFB020, hwnd)).start()
+            if not swap:
+                return False
+        elif RAID_GONE.get("told") and RAID_GONE["told"][0] == raid:
+            RAID_GONE["told"] = None
+            threading.Thread(target=rejoin_webhook, daemon=True, args=(
+                SHARED.get("cfg") or {}, f"✅ {raid_name} is back in the raid menu",
+                "Raiding again.", 0x7EE081)).start()
         mark("dash, E, raid menu read")
         click_quick(*card)
         pause(0.3)
@@ -3829,7 +4010,8 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
             rows = rows if rows is not None and step == 0 else tier_lines(sct, rect)
             if tier in rows:
                 if rows[tier][1]:
-                    log(f"!! {who}: Tier {tier} is locked (clear the tier before it first)")
+                    log(f"!! {who}: Tier {tier} is locked (clear the tier before it first). The game says: "
+                        f"\"{TIER_LOCKS.get(tier, '?')}\". Tiers in view: {sorted(rows)}")
                     return False
                 chosen = rows[tier][0]
                 break
@@ -3884,8 +4066,11 @@ def enter_raid(hwnd, rect, raid="curse", tier=1):
         mark("tier, Select Raid, Start")
         log(f"{who}: timing: " + ", ".join(f"{label} {t - marks[i][1]:.1f}s" for i, (label, t) in enumerate(marks[1:]))
             + f" (in all {marks[-1][1] - marks[0][1]:.1f}s)")
-        ENTERED.update(raid=raid_name, tier=tier)       # (for the window: the tier, before a results screen says it)
+        ENTERED.update(raid=raid_name, tier=tier, key=raid)   # (for the window: the tier, before a results screen says it)
         log(f"{who}: {raid_name} Tier {tier}: started, loading")
+        brain_ = SHARED.get("brain")
+        if brain_ is not None:
+            brain_.raid_seen, brain_.raid_seen_at = raid, mono()   # (the raid macro plays this raid's path: it may not be the picked one)
         # wait for the raid (countdown / Raid - Stage), then T for auto attack (once: it stays on after Retry)
         t0, looked = mono(), mono()
         while mono() - t0 < 90:
@@ -3931,7 +4116,7 @@ def auto_raid_test():
             return
         raid, tier, raid_name = raid_choice()
         log(f"Auto raid: going into {raid_name} Tier {tier} (Blue Planet > Champion City > Raids). F4 stops it.")
-        ok = enter_raid(hwnd, rect, raid, tier)
+        ok = enter_raid(hwnd, rect, raid, tier, others=raid_fallbacks(raid))
         if ok and not ENABLED:
             log("Auto raid: turning the raid macro on (like F7)")
             F7_PRESSED.set()
@@ -4123,68 +4308,123 @@ GETO_SEARCH = [
     [14.44, "e", 0.08], [14.59, "e", 0.08], [14.74, "e", 0.08], [14.89, "e", 0.08], [15.04, "e", 0.08]]
 
 
-def geto_run(hwnd, rect, who="Geto", in_champion=False):
+GETO_TRIES = 3          # walks to Geto in one trip: a walk that ends away from him is done again (see geto_run)
+GETO_NO_SIGN = 30       # seconds after the walk with no health bar, no timer and no rewards = not at his spot
+GETO_LAST_WAIT = 90     # the same on the last walk: then the trip is given up
+
+
+def geto_wait_for(sct, hwnd, rect, who, give_up_at, last):
+    """After the walk: wait for Geto. (his bar, just_died) when the fight or the claiming can start; "later" / False
+    as geto_run returns them; "again" = nothing of him at all (no health bar, no timer, no rewards) GETO_NO_SIGN
+    seconds after the walk: this isn't his spot, the walk has to be done again (never on the last walk)."""
+    t0, told = mono(), 0.0
+    wait_max = float((SHARED.get("cfg") or {}).get("geto_wait", 60) or 0)
+    just_died = None          # (he died a moment ago, e.g. killed on the way in: still claim his chest)
+    woke = False
+    sign = False              # (his timer or his bar was read at least once: this is his spot)
+    while True:
+        session_gems_look(sct, rect)
+        bar = geto_bar(sct, rect)
+        if bar and bar[0] > 0:
+            break
+        if bar:
+            sign = True
+        if not woke and mono() - t0 > 6 and respawn_left(sct, rect) is None and not rewards_continue(sct, rect):
+            # v26 (XinRosa's 8-hour log: 26 of 81 trips ended "no health bar after 5.5 min", every one of them a
+            # trip that got there AFTER he was back): he stands there alive but idle, your champions don't touch
+            # him with auto attack off, so his health bar never shows and neither does his timer. Auto attack on
+            # now: they start the fight. (If he isn't there at all it does no harm.)
+            woke = True
+            log(f"{who}: no health bar and no timer after 6s: auto attack on, in case he is standing there")
+            focus(hwnd)
+            set_auto_attack(sct, rect, True, who)
+        if rewards_continue(sct, rect):
+            just_died = 0
+            break
+        left = respawn_left(sct, rect)
+        if left is not None:
+            sign = True
+            GETO_INFO["due"] = mono() + left
+            if left >= GETO_RESPAWN - 160:      # (died in the last ~2.5 min: his chest / rewards are still ours)
+                just_died = GETO_RESPAWN - left
+                log(f"{who}: he just died (back in {left // 60}:{left % 60:02d}): claiming his chest")
+                break
+            if left > wait_max:
+                log(f"{who}: he's dead, back in {left // 60}:{left % 60:02d} (more than your {wait_max:.0f}s "
+                    f"wait): not waiting")
+                return "later"
+            if mono() - told > 20:
+                told = mono()
+                log(f"{who}: he's back in {left // 60}:{left % 60:02d}: waiting")
+        if give_up_at and time.time() >= give_up_at:
+            # v28 (XinRosa's log, Dec 6: a gem step "until xx:00" left for Geto at 06:58, he never showed, and
+            # it stood there until 07:04: the hour's raids started 5 minutes late). give_up_at = that xx:00:
+            # while he hasn't shown (no fight going on), the wait ends there.
+            log(f"{who}: it is {time.strftime('%H:%M')} and he hasn't shown: not waiting any longer (the raid "
+                "wins are back)")
+            return "later"
+        if not sign and mono() - t0 > (GETO_LAST_WAIT if last else GETO_NO_SIGN):
+            seen = [t.strip()[:22] for t, _r in lines_in(sct, rect, (0.0, 0.0, 1.0, 1.0)) if t.strip()][:14]
+            seen = "What it could read on the screen: " + (" | ".join(seen) if seen else "nothing")
+            if not last:
+                log(f"{who}: no health bar and no timer {GETO_NO_SIGN}s after the walk: this isn't his spot (the "
+                    f"walk ended somewhere else). A fresh landing and the walk again. {seen}")
+                return "again"
+            log(f"!! {who}: nothing of him after {GETO_TRIES} walks (not there?): leaving it for this time. {seen}")
+            return False
+        if mono() - t0 > 330:
+            seen = [t.strip()[:22] for t, _r in lines_in(sct, rect, (0.0, 0.0, 1.0, 1.0)) if t.strip()][:14]
+            log(f"!! {who}: no health bar after 5.5 min (not there, or already dead?). What it could read on "
+                "the screen: " + (" | ".join(seen) if seen else "nothing"))
+            return False
+        if mono() - told > 30:
+            told = mono()
+            log(f"{who}: no health bar yet" + (f" ({bar[0]}/{bar[1]:,})" if bar else ""))
+        pause(1.0)
+    return bar, just_died
+
+
+def geto_run(hwnd, rect, who="Geto", in_champion=False, give_up_at=None):
     """Champion City > Curse City, auto attack off, your walk, T when his health bar shows, the step to the chest
     (only while he's alive), wait for him to die, E, then wait for the rewards (up to 2 min: you also get them by
     yourself after a while) and click "Click to continue". True when the rewards were claimed."""
     with mss.MSS() as sct:
         # (Champion City first: it resets the camera for the walk. Skipped when the raid's Return just put us
         # there: that is the same spot with the same camera.)
-        if in_champion:
-            log(f"{who}: already in Champion City (after Return): straight to Curse City")
-        elif not town_travel(sct, rect, "Champion City", "champion", who=who):
-            return False
-        if not town_travel(sct, rect, "Curse City", "curse", who=who):
-            return False
-        if not focus(hwnd):
-            log(f"!! {who}: couldn't bring Roblox to the front")
-            return False
-        set_auto_attack(sct, rect, False, who)      # (off for the walk: no stopping to fight on the way)
-        log(f"{who}: walking to Geto (your recording, 20s)")
-        play_timed(GETO_WALK)
-        log(f"{who}: walk done: waiting for his health bar")
-        t0, told = mono(), 0.0
-        wait_max = float((SHARED.get("cfg") or {}).get("geto_wait", 60) or 0)
-        just_died = None          # (he died a moment ago, e.g. killed on the way in: still claim his chest)
-        woke = False
+        # v28 (XinRosa's log, Dec 5-6: 46 of 146 trips ended "no health bar after 5.5 min", and he was alive and
+        # well at the next visit: the walk had ended somewhere else, out of his reach. In every trip that did get to
+        # him, his timer or his health bar showed within 22 s of the walk's end). So: nothing of him GETO_NO_SIGN
+        # seconds after the walk = not at his spot: a fresh landing (through Champion City) and the walk again,
+        # GETO_TRIES walks at most, instead of standing there for 5.5 minutes.
+        attempt = 0
         while True:
-            session_gems_look(sct, rect)
-            bar = geto_bar(sct, rect)
-            if bar and bar[0] > 0:
-                break
-            if not woke and mono() - t0 > 6 and respawn_left(sct, rect) is None and not rewards_continue(sct, rect):
-                # v26 (XinRosa's 8-hour log: 26 of 81 trips ended "no health bar after 5.5 min", every one of them a
-                # trip that got there AFTER he was back): he stands there alive but idle, your champions don't touch
-                # him with auto attack off, so his health bar never shows and neither does his timer. Auto attack on
-                # now: they start the fight. (If he isn't there at all it does no harm.)
-                woke = True
-                log(f"{who}: no health bar and no timer after 6s: auto attack on, in case he is standing there")
-                focus(hwnd)
-                set_auto_attack(sct, rect, True, who)
-            if rewards_continue(sct, rect):
-                just_died = 0
-                break
-            left = respawn_left(sct, rect)
-            if left is not None:
-                GETO_INFO["due"] = mono() + left
-                if left >= GETO_RESPAWN - 160:      # (died in the last ~2.5 min: his chest / rewards are still ours)
-                    just_died = GETO_RESPAWN - left
-                    log(f"{who}: he just died (back in {left // 60}:{left % 60:02d}): claiming his chest")
-                    break
-                if left > wait_max:
-                    log(f"{who}: he's dead, back in {left // 60}:{left % 60:02d} (more than your {wait_max:.0f}s "
-                        f"wait): not waiting")
-                    return "later"
-                if mono() - told > 20:
-                    told = mono()
-                    log(f"{who}: he's back in {left // 60}:{left % 60:02d}: waiting")
-            if mono() - t0 > 330:
-                log(f"!! {who}: no health bar after 5.5 min (not there, or already dead?)")
+            attempt += 1
+            if attempt == 1 and in_champion:
+                log(f"{who}: already in Champion City (after Return): straight to Curse City")
+            elif not town_travel(sct, rect, "Champion City", "champion", who=who):
                 return False
-            if mono() - told > 30:
-                told = mono()
-                log(f"{who}: no health bar yet" + (f" ({bar[0]}/{bar[1]:,})" if bar else ""))
-            pause(1.0)
+            if not town_travel(sct, rect, "Curse City", "curse", who=who):
+                return False
+            if not focus(hwnd):
+                log(f"!! {who}: couldn't bring Roblox to the front")
+                return False
+            for _ in range(4):
+                # (v28, her log: "can't see the Auto button" on 43 of 146 landings, the quick ones: the game's
+                #  buttons were still fading in, so auto attack stayed on for the walk. Up to 1.2 s for it to show.)
+                if auto_attack_on(sct, rect)[0] is not None:
+                    break
+                pause(0.3)
+            set_auto_attack(sct, rect, False, who)      # (off for the walk: no stopping to fight on the way)
+            log(f"{who}: walking to Geto (your recording, 20s)"
+                + (f": walk {attempt} of {GETO_TRIES}" if attempt > 1 else ""))
+            play_timed(GETO_WALK)
+            log(f"{who}: walk done: waiting for his health bar")
+            got = geto_wait_for(sct, hwnd, rect, who, give_up_at, last=attempt >= GETO_TRIES)
+            if got != "again":
+                break
+        if not isinstance(got, tuple):
+            return got                # ("later" or False: the log has said why)
+        bar, just_died = got
         t1 = mono()
 
         def over():
@@ -4394,10 +4634,48 @@ def queue_rejoin(reason, planned):
     return REJOIN.get("last_ok", False)
 
 
+RAID_GONE = {"raid": None, "t": -1e9}   # the raid that wasn't on the raid menu's list, and when that was seen
+
+
+def raid_menu_close(hwnd, rect, who="Queue"):
+    """v28 (her log, Dec 6: the three trips right after a failed raid entry, Tier 12 "locked" and Curse City not
+    on the list, all missed their quick way: the raid menu was most likely still open in front). If the raid menu
+    is still up (its "Wins left" / "Select Raid" / "Leaves in"), its red X closes it."""
+    try:
+        with mss.MSS() as sct:
+            page = lines_in(sct, rect, (0.05, 0.1, 0.95, 0.9))
+            if any(logic.has_phrase(page, w, 0.8) for w in ("wins left", "select raid", "leaves in")):
+                close_menu(sct, rect)
+                log(f"{who}: closed the raid menu (it was still open)")
+    except Stopped:
+        raise
+    except Exception as exc:   # (never let the tidy-up stop the queue)
+        log(f"{who}: couldn't close the raid menu ({type(exc).__name__})")
+RAID_TRIES = 3            # the queue's raid step: this many tries at the way in
+RAID_RETRY_MIN = 10       # ...and when they all fail, the "until xx:00" gem farm after it only runs this long
+
+
 def queue_raid(hwnd, rect, step):
     brain = SHARED.get("brain")
     raid, tier, _name = raid_choice()
-    if not enter_raid(hwnd, rect, raid, tier):
+    # v28 (XinRosa's log, Dec 6 12:04): the way in failed once (at the Raids sign the menu never opened), the step
+    # was dropped, and its gem farm then ran "until xx:00": no raids for that whole hour. Now the way in is tried
+    # up to 3 times (each a fresh landing in Champion City), and if it still fails the gem farm only fills
+    # RAID_RETRY_MIN minutes before the raid is tried again.
+    for attempt in range(1, RAID_TRIES + 1):
+        if enter_raid(hwnd, rect, raid, tier, others=raid_fallbacks(raid)):
+            break
+        if STOP.is_set() or QUEUE["stop"]:
+            return False
+        raid_menu_close(hwnd, rect)
+        if brain.raids_out():
+            return False
+        if RAID_GONE["raid"] == raid and mono() - RAID_GONE["t"] < 120:
+            return False              # (not on today's list: no second try; the next look is at the next xx:00)
+        if attempt < RAID_TRIES:
+            log(f"Queue: couldn't get into the raid: the whole way in again ({attempt + 1}/{RAID_TRIES})")
+    else:
+        QUEUE["raid_retry"] = True
         return False
     until = step.get("until", "geto")
     n = float(step.get("n", 1) or 1)
@@ -4424,6 +4702,11 @@ def queue_raid(hwnd, rect, step):
             qwait(1.0)
         log("Queue: raid step done")
         bot_mode(want_raid=False)
+        if getattr(brain, "stay_failed", False):
+            # (v28, Stay and Retry: Retry never started a raid although the wins are back: the gem farm after this
+            #  only fills a few minutes, then the raid is entered the usual way)
+            brain.stay_failed = False
+            QUEUE["raid_retry"] = True
         return True
     finally:
         brain.leave_fn = None
@@ -4457,6 +4740,16 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
         minutes = float(GEM_KILLS_MINUTES)                       # (an old "N kills" step)
     roof_min = min(30.0, float(step.get("minutes") or 30)) if roof_step else float(ROOF_MINUTES)
     hour_end = logic.next_hour() if to_hour else None
+    retry = False
+    if to_hour and QUEUE.get("raid_retry"):
+        QUEUE["raid_retry"] = False
+        if not (SHARED.get("brain") and SHARED["brain"].raids_out()):
+            cut = time.time() + RAID_RETRY_MIN * 60
+            if cut < hour_end:
+                hour_end, retry = cut, True
+                log(f"Queue: gem farm: the raid couldn't be entered just now, so this farm runs {RAID_RETRY_MIN} "
+                    "minutes, then the raid is tried again")
+    back = "time to try the raid again" if retry else "the raid wins are back"
     if roof:
         with mss.MSS() as sct:
             set_auto_attack(sct, rect, False, "Queue: gem farm")    # (off: that farm clicks the camps itself)
@@ -4474,6 +4767,36 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
         # and from Curse City (Geto) it is one Travel as well)
         return gem_trip(hwnd, rect, in_champion=True, who="Queue: gem farm", spot=spot,
                         roof_min=roof_min if roof_step else None)
+    def hour_left():
+        """Seconds until this step's xx:00 (None when it isn't an "until xx:00" step)."""
+        return None if not hour_end else hour_end - time.time()
+
+    def geto_ok():
+        """A Geto trip is worth starting: not when xx:00 (the raid wins) is less than a minute away."""
+        left = hour_left()
+        return left is None or left >= GETO_MIN_LEFT
+
+    if gem_geto_on() and not REJOINING["on"] and geto_soon() and not geto_ok():
+        log(f"Queue: gem farm: Geto is back, but it is less than a minute to {time.strftime('%H:%M', time.localtime(hour_end))}"
+            " (the raid wins): no trip to him now")
+    elif gem_geto_on() and not REJOINING["on"] and geto_soon():
+        # v28 (XinRosa, Dec 6: "Geto first always if both geto and gem selected"): Geto is checked before the trip
+        # to the farm, not only during it. It used to go to the farm, click the Boss marker, start farming, and
+        # leave for Geto one second later (her log, 04:58:07 and 04:58:08). geto_soon: he is back, or will be
+        # within your wait (Queue page) once the trip is done, or isn't known yet (the same rule as a Geto step).
+        log("Queue: gem farm: Geto first (he is back or almost, or not known yet), then the gem farm")
+        GETO_INFO["next"] = "Gem Farm"
+        GEM_STOOD["t"] = -1e9                  # (leaving the boss: the farm needs its trip again afterwards)
+        geto_run(hwnd, rect, who="Queue: Geto (before the gem farm)", in_champion=True,   # (straight to Curse City)
+                 give_up_at=hour_end)
+        if geto_due():                         # (his timer wasn't read: not straight back to him)
+            GETO_INFO["due"] = mono() + GETO_RESPAWN
+        in_champion = False
+        if hour_end and time.time() >= hour_end:
+            # (it used to travel to the farm first, only to leave it the same second)
+            log("Queue: gem farm: it is " + time.strftime("%H:%M") + ", " + back + ": no trip to the farm")
+            log("Queue: gem step done (0 min)")
+            return True
     if not trip(in_champion):
         street_mode(False)
         return False
@@ -4481,11 +4804,12 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
     farm = SHARED.get("farm") or {}
     told = t_farm = mono()
     geto_at = 0.0
+    away = False                               # (the step ended at Geto, not standing at the farm)
     while True:
         if minutes and mono() - t_farm >= minutes * 60:
             break
         if hour_end and time.time() >= hour_end:
-            log("Queue: gem farm: it is " + time.strftime("%H:%M") + ", the raid wins are back")
+            log("Queue: gem farm: it is " + time.strftime("%H:%M") + ", " + back + "")
             break
         if until_fn is not None and until_fn():
             log("Queue: gem farm: the queue has something to do again")
@@ -4496,16 +4820,22 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
         if not FARMING and not REJOINING["on"] and not REJOIN.get("pending"):
             log("!! Queue: the gem farm went off: stopping the queue")
             return None
-        if ((cfg.get("gem_geto") or QUEUE.get("force_geto")) and FARMING and not REJOINING["on"] and geto_due()
-                and mono() - geto_at > 120):
+        if (gem_geto_on() and FARMING and not REJOINING["on"] and geto_due()
+                and mono() - geto_at > 120 and geto_ok()):
             # "During the gem farm, go to Geto when he is back": he takes over, then the farm again
             geto_at = mono()
             log("Queue: gem farm: Geto is back: to him first, then the gem farm again")
             bot_mode(want_farm=False)
             GETO_INFO["next"] = "Gem Farm"
-            geto_run(hwnd, rect, who="Queue: Geto (during the gem farm)", in_champion=True)   # (straight to Curse City)
+            geto_run(hwnd, rect, who="Queue: Geto (during the gem farm)", in_champion=True,   # (straight to Curse City)
+                     give_up_at=hour_end)
             if geto_due():                         # (his timer wasn't read: not straight back to him)
                 GETO_INFO["due"] = mono() + GETO_RESPAWN
+            if hour_end and time.time() >= hour_end:
+                log("Queue: gem farm: it is " + time.strftime("%H:%M") + ", " + back + ": no trip back to "
+                    "the farm")
+                away = True
+                break
             if not trip(False):
                 street_mode(False)
                 return False
@@ -4526,12 +4856,55 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
     except Exception as exc:
         log(f"!! Webhook (gem farm): {type(exc).__name__}: {exc}")
     bot_mode(want_farm=False)
-    if spot == "ant_boss" and not roof:
+    if spot == "ant_boss" and not roof and not away:
         GEM_STOOD["t"] = mono()
     return True
 
 
+def wins_out(cfg=None):
+    """ "gems" / "geto": what F4 (and F7 once it carries on by itself) does when the hour's wins are used, until
+    xx:00 (Raids & Paths page). "geto" = Geto + Gem farm."""
+    cfg = cfg if cfg is not None else (SHARED.get("cfg") or {})
+    want = cfg.get("wins_out")
+    return want if want in ("geto", "stay") else "gems"
+
+
+WINS_OUT_NAMES = {"gems": "Gem farm only", "geto": "Geto + Gem farm", "stay": "Stay and Retry"}
+
+
+def wins_out_text(cfg=None):
+    """ "15 raids, then ..." for the log and the Discord panel."""
+    want = wins_out(cfg)
+    if want == "stay":
+        return f"{logic.RAID_WINS} raids, then it stays on the results screen until xx:00 and clicks Retry"
+    return f"{logic.RAID_WINS} raids, then {WINS_OUT_NAMES[want]} until xx:00"
+
+
+def stay_choice():
+    """v28, for the raid macro (Brain.stay_fn): "Stay and Retry" is picked and counts for this run: F4, and F7 on
+    its own. Never the Queue (F5) or a preset: those do what their steps say."""
+    if wins_out() != "stay":
+        return False
+    if QUEUE["on"]:
+        return bool(QUEUE.get("auto")) and not QUEUE.get("label")
+    return True
+
+
+def gem_geto_on(cfg=None):
+    """A gem step leaves for Geto whenever he is back?
+    v28 (XinRosa, Dec 6: "F4 shouldnt go to geto"; her F4 run did, because the Queue page's switch was on):
+     - the Queue (F5): the Queue page's switch, as before
+     - a preset started from the Discord panel: what the preset says
+     - F4 / F7 carrying on / the panel's "15 Raids then gem farm": the choice on Raids & Paths (wins_out), and the
+       Queue page's switch doesn't count."""
+    cfg = cfg if cfg is not None else (SHARED.get("cfg") or {})
+    if QUEUE.get("auto"):
+        return bool(QUEUE.get("force_geto")) if QUEUE.get("label") else wins_out(cfg) == "geto"
+    return bool(cfg.get("gem_geto"))
+
+
 GEM_STOOD = {"t": -1e9}      # when a queue gem step last ended standing at the Ant Invasion boss
+GETO_MIN_LEFT = 60           # an "until xx:00" gem step starts no Geto trip with less than this many seconds left
 
 
 # Presets the Discord panel can start (v27): the same step lists as the Queue page's preset buttons, run on the
@@ -4548,10 +4921,12 @@ def queue_label():
     return QUEUE.get("label") or ("Auto raid" if QUEUE.get("auto") else "Queue")
 
 
-def queue_run(auto=False, preset=None):
+def queue_run(auto=False, preset=None, played=None):
     """The queue's loop. auto: Auto raid (F4) instead of your queue: AUTO_RAID_LOOP's two steps. preset: one of
-    QUEUE_PRESETS instead (from the Discord panel)."""
+    QUEUE_PRESETS instead (from the Discord panel). played: (raid, tier) the raid macro was playing when it handed
+    over to Auto raid's loop: its raids go into that one (only for this run of the loop)."""
     cfg = SHARED.get("cfg") or {}
+    PLAYED.update(raid=played[0], tier=played[1]) if played else PLAYED.update(raid=None, tier=None)
     label, force_geto = None, False
     if preset:
         label, steps, force_geto = QUEUE_PRESETS[preset]
@@ -4563,10 +4938,10 @@ def queue_run(auto=False, preset=None):
     STOP.clear()
     if preset:
         log(f"{label} is ON (F5 or Stop ends it): " + " > ".join(step_name(x) for x in steps) + " > (again). It runs "
-            "like a queue of these steps: its lines in the log start with \"Queue:\". Your own queue isn't changed.")
+            f"like a queue of these steps: its lines in the log start with \"{label}:\". Your own queue isn't changed.")
     elif auto:
-        log("Auto raid is ON (F4 stops it): " + " > ".join(step_name(x) for x in steps) + " > (again). It runs "
-            "like a queue of these two steps: its lines in the log start with \"Queue:\".")
+        log(f"Auto raid is ON (F4 stops it): {wins_out_text(cfg)}, and again. Its lines in the log start with "
+            "\"Auto raid:\". (Gem farm only, Geto + Gem farm or Stay and Retry: Raids & Paths.)")
     else:
         log("Queue is ON (F5 stops it): " + " > ".join(step_name(x) for x in steps) + " > (again)")
     fails, i, prev = 0, 0, None
@@ -4681,7 +5056,9 @@ def queue_run(auto=False, preset=None):
         brain = SHARED.get("brain")
         if brain is not None:
             brain.leave_fn = None
-        QUEUE.update(on=False, stop=False, i=None, step=None, auto=False, steps=None, label=None, force_geto=False)
+        QUEUE.update(on=False, stop=False, i=None, step=None, auto=False, steps=None, label=None, force_geto=False,
+                     raid_retry=False)
+        PLAYED.update(raid=None, tier=None)
         try:
             if ENABLED:
                 F7_PRESSED.set()
@@ -4710,12 +5087,13 @@ def start_geto_test():
     threading.Thread(target=geto_test, daemon=True, name="geto").start()
 
 
-def start_auto_raid_test():
-    """F4 / Auto raid: the hour's raids, then the gem farm until xx:00, and again (AUTO_RAID_LOOP)."""
+def start_auto_raid_test(played=None):
+    """F4 / Auto raid: the hour's raids, then the gem farm until xx:00, and again (AUTO_RAID_LOOP). played: see
+    queue_run (only when the raid macro hands over to this loop; F4 itself always uses the Raids & Paths page)."""
     if AUTORAID["on"] or GOTO["on"] or ENABLED or FARMING or GETO["on"] or QUEUE["on"]:
         log("!! Auto raid: stop the raid macro / gem farm / gem trip / queue first")
         return
-    threading.Thread(target=queue_run, kwargs={"auto": True}, daemon=True, name="autoraid").start()
+    threading.Thread(target=queue_run, kwargs={"auto": True, "played": played}, daemon=True, name="autoraid").start()
 
 
 def start_preset(key):
@@ -5574,6 +5952,10 @@ def style(msg):
 
 
 def log(msg):
+    if QUEUE.get("on") and QUEUE.get("auto") and "Queue:" in msg[:10]:
+        # v28 (XinRosa, Dec 6: she pressed F4, read "Queue: step 1/2: Raid at xx:00" and took it for the Queue
+        # (F5)): Auto raid and the panel's presets run on the queue's loop, and their lines carry their own name
+        msg = msg.replace("Queue:", queue_label() + ":", 1)
     msg = key_words(msg)
     now = time.time()
     stamp = f"[{time.strftime('%H:%M:%S', time.localtime(now))}]"
@@ -5822,8 +6204,11 @@ REC_KEYS = ("w", "a", "s", "d", "q", "e", "t", "space", "shift")
 REC = {"armed": None, "on": False, "t0": 0.0, "count": 0, "last": ""}    # armed: (path, stage or "boss", part index)
 PTEST = {"on": False}
 PATH_CODE = "XRPATH2:"
-BUILTIN_PATHS = {"new": ("Default (Fast)", "curse_new"), "fixed": ("Default (Stage 3 fixed)", "curse_fixed"),
-                 "1": ("Default (Stable) Improved", "curse_path1")}     # (v24: were Default (New) and Default (Stable))
+# v28 (XinRosa, Dec 6): this order in the window's list, and these names. The keys stay (saved settings use them).
+# (v24 names: Default (Stable) Improved, Default (Stage 3 fixed), Default (Fast); before: Default (Stable), Default (New))
+BUILTIN_PATHS = {"1": ("Default", "curse_path1"), "fixed": ("Default (Stairs Stage 3)", "curse_fixed"),
+                 "new": ("Default (Fast - if it works it works)", "curse_new")}
+DEFAULT_PATH = "1"       # the path for anyone who never picked one
 
 
 EXE_ICON_VERSION = "2"        # (ChampionsBot.exe with the XinRosa X icon, v22)
@@ -5890,7 +6275,9 @@ def builtin_names_upgrade(user):
     if not isinstance(mine, dict):
         return {}
     names = {v[0]: k for k, v in BUILTIN_PATHS.items()}
-    clash = [n for n in mine if n in names]
+    low = {v[0].lower(): k for k, v in BUILTIN_PATHS.items()}
+    clash = [n for n in mine if n.lower() in low]           # (v28: any case: "default" and "Default" are one name)
+    names.update({n: low[n.lower()] for n in clash})
     if not clash:
         return {}
     mine, path, changes = dict(mine), user.get("path"), {}
@@ -5906,7 +6293,7 @@ def builtin_names_upgrade(user):
         else:
             new = n + " - my copy"
             k = 2
-            while new in mine or new in names:
+            while new in mine or new.lower() in low:
                 new, k = f"{n} - my copy {k}", k + 1
             mine[new] = p
             if path == "my:" + n:
@@ -5938,9 +6325,9 @@ def clean_keys(keys):
             at, key, held = float(item[0]), str(item[1]).lower(), float(item[2])
         except (TypeError, ValueError, IndexError):
             raise ValueError("a key press needs: starts at, key, holds for") from None
-        if key not in REC_KEYS and key not in CAM_KEYS:
+        if key not in REC_KEYS and key not in CAM_KEYS and key not in ARROW_SCANS:
             raise ValueError(f"key {key!r}: only " + ", ".join(k.upper() if len(k) == 1 else k.title() for k in REC_KEYS)
-                             + " (and the camera moves " + ", ".join(CAM_KEYS) + ")")
+                             + ", the Left / Right arrows (and the camera moves " + ", ".join(CAM_KEYS) + ")")
         if not (0 <= at <= 300 and 0.02 <= held <= 120):
             raise ValueError("times: start 0 to 300 s, hold 0.02 to 120 s")
         out.append([round(at, 3), key, round(held, 3)])
@@ -5959,8 +6346,8 @@ def clean_path(p):
         stages[st] = []
         for part in parts:
             gate = part.get("gate")
-            if gate not in (None, 2, 3):
-                raise ValueError("a part waits for area 2, area 3, or nothing")
+            if gate not in (None, 2, 3, 4):
+                raise ValueError("a part waits for area 2, 3 or 4, or nothing")
             gap = float(part.get("gap", 0) or 0)
             cp = part.get("checkpoint")
             if not 0 <= gap <= 300 or (cp is not None and not 0 <= float(cp) <= 300):
@@ -5978,24 +6365,30 @@ def clean_path(p):
             "stuck": {"after": round(after, 1), "then": then, "then2": then2}}
 
 
-FIRE_PATH = "new"      # Fire Clan has one path, and it belongs to Default (Fast): the only one shown for that raid
+FIRE_PATH = "new"      # Fire Clan has one path (kept under the key "new"): the only one shown for that raid
+FIRE_PATH_NAME = "Default"   # v28 (XinRosa: "It is a different Raid... Just Default"): its name, wherever it is shown
 
 
 def builtin_path(key, raid="curse"):
-    """A built-in path in the same shape (a copy: changing it changes nothing). Curse City's, or with raid "fire"
-    Default (Fast)'s Fire Clan side."""
+    """A built-in path in the same shape (a copy: changing it changes nothing). Curse City's, or with raid "fire" /
+    "ant" / "marines" that raid's one path."""
     sp = (SHARED.get("cfg") or {}).get("speedrun") or logic.DEFAULT_CONFIG["speedrun"]
-    sec = sp.get("fire") or logic.DEFAULT_CONFIG["speedrun"]["fire"] if raid == "fire" else sp[BUILTIN_PATHS[key][1]]
+    own = logic.RAID_SECTIONS.get(raid)
+    if raid == "ant":                     # (Ant Hive: two built-in paths, keys "new" and "ant_old")
+        own = logic.ANT_PATHS.get(key, logic.ANT_PATHS["new"])[1]
+    sec = (sp.get(own) or logic.DEFAULT_CONFIG["speedrun"][own]) if own else sp[BUILTIN_PATHS[key][1]]
     return dict(clean_path({"stages": json.loads(json.dumps(sec.get("timeline") or {})),
                             "boss": json.loads(json.dumps(sec.get("boss_timeline") or []))}),
-                raid="fire" if raid == "fire" else "curse")
+                raid=raid if own else "curse")
 
 
 def path_get(key, raid="curse"):
     """The path for a "path" setting: "new", "1" or "my:<name>" (None if there is no such path). With raid "fire":
     Fire Clan's path, which only Default (Fast) has (None for any other key)."""
-    if raid == "fire":
-        return builtin_path(FIRE_PATH, "fire") if key == FIRE_PATH else None
+    if raid == "ant":                     # (Ant Hive: "Default" and "Default - Untested")
+        return builtin_path(key, raid) if key in logic.ANT_PATHS else None
+    if raid in logic.RAID_SECTIONS:       # (Fire Clan / Marines: one path each, shown under the key "new")
+        return builtin_path(FIRE_PATH, raid) if key == FIRE_PATH else None
     if key in BUILTIN_PATHS:
         return builtin_path(key)
     p = my_paths().get(key[3:]) if isinstance(key, str) and key.startswith("my:") else None
@@ -6006,10 +6399,12 @@ def path_name_ok(name):
     name = " ".join(str(name or "").split())[:30]
     if len(name) < 2 or any(c in name for c in '\\/:*?"<>|'):
         raise ValueError("a name of 2 to 30 letters (no \\ / : * ? \" < > |)")
+    if name.lower() in {v[0].lower() for v in BUILTIN_PATHS.values()}:
+        raise ValueError("that is the name of a built-in path: pick another one")
     return name
 
 
-def path_new(name, copy_of="new"):
+def path_new(name, copy_of=DEFAULT_PATH):
     name, paths = path_name_ok(name), dict(my_paths())
     if any(name.lower() == n.lower() for n in paths) or len(paths) >= 30:
         raise ValueError("there is already a path with that name" if len(paths) < 30 else "30 paths at most")
@@ -6049,9 +6444,9 @@ def path_delete(name):
         raise ValueError("no such path")
     save_my_paths(paths)
     cfg = SHARED.get("cfg") or {}
-    if cfg.get("path") == "my:" + name:              # it was the one in use: back to Default (New)
-        cfg["path"] = "new"
-        save_user_config({"path": "new"})
+    if cfg.get("path") == "my:" + name:              # it was the one in use: back to the default path
+        cfg["path"] = DEFAULT_PATH
+        save_user_config({"path": DEFAULT_PATH})
     log(f"Paths: '{name}' deleted.")
 
 
@@ -6078,7 +6473,10 @@ def path_import(text):
             raise ValueError
     except Exception:
         raise ValueError(not_a_code) from None
-    path, name = clean_path(data["path"]), path_name_ok(data.get("name") or "Shared path")
+    raw_name = " ".join(str(data.get("name") or "Shared path").split())[:30]
+    if raw_name.lower() in {v[0].lower() for v in BUILTIN_PATHS.values()}:
+        raw_name = (raw_name[:21] + " (shared)")         # (a built-in path's name: the copy gets its own)
+    path, name = clean_path(data["path"]), path_name_ok(raw_name)
     paths = dict(my_paths())
     if len(paths) >= 30:
         raise ValueError("30 paths at most")
@@ -6773,6 +7171,9 @@ def panel_body(owner):
         return {"type": 2, "style": style, "label": label, "custom_id": "xr:" + cid}
     # (Auto gem farm: the farm that is picked, by its name)
     farm_about = f"{GEM_SPOT_NAMES[gem_spot()]}: non-stop, a jump every {AFK_JUMP / 60:g} minutes"[:100]
+    # (15 Raids then gem farm = F4: what it does until xx:00 is the choice on Raids & Paths)
+    auto_about = (f"15 raids, then {WINS_OUT_NAMES[wins_out()]}" + ("" if wins_out() == "stay" else " until xx:00")
+                  + " (set on Raids & Paths)")[:100]
     rows = [
         {"type": 1, "components": [button("start", "\u25b6 Start", 3), button("pause", "\u23f8 Pause / Resume", 1),
                                    button("stop", "\u23f9 Stop", 4)]},
@@ -6782,7 +7183,8 @@ def panel_body(owner):
                                    button("reset", "Reset Character", 2)]},
         {"type": 1, "components": [{"type": 3, "custom_id": "xr:mode", "placeholder": "Switch mode\u2026",
                                     "options": [{"label": label, "value": value,
-                                                 "description": farm_about if value == "gemtrip" else about,
+                                                 "description": (farm_about if value == "gemtrip" else
+                                                                 auto_about if value == "autoraid" else about),
                                                  "default": value == mode} for value, label, about in PANEL_MODES]}]},
     ]
     return {"content": "\n".join(text)[:1900], "components": rows, "allowed_mentions": {"parse": []}}
@@ -6894,6 +7296,7 @@ def remote_stop():
         return False
     log("Discord: stop asked: stopping. The macro is off.")
     QUEUE["stop"] = QUEUE["on"]
+    RESET["cancel"] = RESET["on"]
     STOP.set()
     if ENABLED and not QUEUE["on"]:
         F7_PRESSED.set()
@@ -7968,14 +8371,16 @@ def main():
     if load_user_config() is None:
         CONFIG_FILE.write_text('{\n  "walk_scale": 1.0\n}\n', encoding="utf-8")  # only YOUR settings; the rest is built in
     brain = logic.Brain(cfg)
+    brain.stay_fn = stay_choice          # (v28: "Stay and Retry" when the hour's wins are used: F4 / F7 only)
     runner = Runner()
     runner.cfg = cfg
     stats = load_stats()
     SHARED.update(brain=brain, cfg=cfg, stats=stats)
     if renamed:
-        log("Paths: \"Default (Stage 3 fixed)\" is now a built-in path" + (
-            " (your own copy of it was changed, so it is kept as \"... - my copy\")" if renamed.get("my_paths") and
-            any(n.endswith("- my copy") or " - my copy " in n for n in renamed["my_paths"]) else ""))
+        kept = [n for n in (renamed.get("my_paths") or {}) if n.endswith("- my copy") or " - my copy " in n]
+        log("Paths: one of your own paths had the name of a built-in path"
+            + (f": it is kept as {', '.join(repr(n) for n in kept)}" if kept else
+               ": it was the same as the built-in one, so the built-in one is used"))
     if upgraded.get("farm_mode"):
         log(f"F6's farm is now Camp points: your camp spots became the set '{upgraded['camp_set']}' "
             "(the 3 camps / rooftop choices are gone; Camp points does the same)")
@@ -8241,17 +8646,19 @@ def main():
         rect = client_rect(new)
         if queue:
             REJOIN["last_ok"] = True
-            log("Rejoined: the queue carries on")
+            # (v28: stopped while it was rejoining: it said "the queue carries on" although nothing did)
+            log("Rejoined: the queue carries on" if QUEUE["on"] and not QUEUE["stop"] else
+                "Rejoined (the queue was stopped meanwhile: the macro is off)")
             return
         then = "same" if QUEUE["on"] else cfg.get("rejoin_then", "same")
         # (a farm End / the queue set up goes back to its spot by itself; so does "then the gem farm" after a raid)
         street = STREET["prev"] is not None or cfg.get("farm_mode") == "camps3" or (was_raid and then == "farm")
         if was_raid and then != "farm":
             # back into a raid by itself (like F4): Curse City on your tier, T, then the raid bot carries on
-            raid, tier, raid_name = raid_choice(cfg)
+            raid, tier, raid_name = played_raid(brain) or raid_choice(cfg)   # (v28: the one it was playing)
             rejoin_webhook(cfg, "Rejoined", f"Back in. Going into {raid_name} Tier {tier}.", 0x7EE081, new)
             log(f"Rejoined: going into {raid_name} Tier {tier} (like F4)")
-            ok = enter_raid(new, rect, raid, tier) if rect else False
+            ok = enter_raid(new, rect, raid, tier, others=raid_fallbacks(raid, cfg)) if rect else False
             brain.reset_run()
             brain.run_started = None
             brain.known_at = None
@@ -8298,7 +8705,8 @@ def main():
         while True:
             time.sleep(20)
             try:
-                if not (ENABLED or FARMING):
+                if not (ENABLED or FARMING) or getattr(brain, "stay_until", None) is not None:
+                    # (v28, Stay and Retry: waiting on the results screen for the hour's wins is not being stuck)
                     last_key, last_t, told = None, mono(), False
                     continue
                 afk = FARMING and afk_mode()     # (the Ant Invasion farm has no camps to count: its gems going up)
@@ -9080,7 +9488,9 @@ def main():
                 if mono() < next_tick:
                     time.sleep(0.03)
                     continue
-                next_tick = mono() + (0.1 if getattr(brain, "fast_gate", None) else cfg["tick"])
+                # (v28: 0.03, was 0.1: while a part waits for its area, the top bar is looked at as often as the
+                #  reading allows, so the skull's 0 is caught as early as possible)
+                next_tick = mono() + (0.03 if getattr(brain, "fast_gate", None) else cfg["tick"])
 
                 obs, rect, img, both = look(sct, runner, brain, cfg)
                 if rejoin_on():
@@ -9106,9 +9516,16 @@ def main():
                         back = time.strftime("%H:%M", time.localtime(brain.raids_back or logic.next_hour()))
                         log(f"The hour's {logic.RAID_WINS} raid wins are used up: Return, then the gem farm until "
                             f"{back}, then raids again by itself (like Auto raid). F7 or F4 stops it.")
+                        p, page = played_raid(brain), raid_choice()
+                        if p and p[:2] != page[:2]:
+                            log(f"Auto raid's raids will go into {p[2]} Tier {p[1]}, the one you were playing "
+                                f"(Raids & Paths is set to {page[2]} Tier {page[1]})")
+                        elif not p:
+                            log(f"(the tier you were playing couldn't be read: Auto raid uses Raids & Paths: "
+                                f"{page[2]} Tier {page[1]})")
                         leave_results(sct, rect, who="Raid macro")
                         switch(False)
-                        start_auto_raid_test()
+                        start_auto_raid_test(played=p[:2] if p else None)
                         continue
                 if getattr(brain, "chests_switched", False):
                     brain.chests_switched = False

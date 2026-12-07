@@ -204,6 +204,145 @@ def is_uncovered(hwnd, rect):
     return True
 
 
+# --- v32: one Roblox window size for everyone ---------------------------------------------------------------------
+# (XinRosa, Dec 7: "when you open the macro your resolution changes to a fixed resolution". The Roblox WINDOW is
+#  resized, never the monitor: with one size every button is at the same place and looks the same for everyone, so
+#  the picture clicks that come next match exactly. 16:9 like a 1920x1080 screen, so the game's 3D picture and the
+#  camp points saved as shares of the window stay where they were for fullscreen players.)
+FIXED_SIZE = (1280, 720)        # the inside of the Roblox window (no title bar, no borders), in real pixels
+FIXED = {"tried": -1e9, "told": None, "checked": -1e9}
+WS_CAPTION = 0x00C00000
+
+
+class MONITORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                ("dwFlags", wintypes.DWORD)]
+
+
+def fixed_wanted():
+    return bool((SHARED.get("cfg") or {}).get("fixed_window", True))
+
+
+def fixed_place(outer, client, work, want=FIXED_SIZE):
+    """Where to put the Roblox window so its inside is `want` and all of the inside is on the screen.
+    outer: (x, y, w, h) of the whole window now; client: (w, h) of its inside now; work: (left, top, right, bottom)
+    of its screen without the taskbar. Returns (x, y, w, h) for the whole window, or None when that screen is too
+    small for it. The window stays where it is when it fits there; the title bar may go above the top of a small
+    screen (the inside never does)."""
+    ox, oy, ow, oh = outer
+    cw, ch = client
+    wl, wt, wr, wb = work
+    if wr - wl < want[0] or wb - wt < want[1]:
+        return None
+    dw, dh = max(0, ow - cw), max(0, oh - ch)        # the frame: side borders; title bar + bottom border
+    side = dw // 2                                   # (one border; the bottom one is as thick)
+    x = min(max(ox, wl - side), wr - want[0] - side)
+    y = min(max(oy, wt), wb - want[1] - dh + side)
+    return int(x), int(y), int(want[0] + dw), int(want[1] + dh)
+
+
+def _window_frame(hwnd):
+    """((x, y, w, h) of the whole window, (w, h) of its inside, its screen's work area, its whole screen), or None."""
+    r, c = wintypes.RECT(), wintypes.RECT()
+    if not hwnd or not user32.GetWindowRect(hwnd, ctypes.byref(r)) or not user32.GetClientRect(hwnd, ctypes.byref(c)):
+        return None
+    user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+    user32.MonitorFromWindow.restype = wintypes.HMONITOR
+    user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(MONITORINFO)]
+    info = MONITORINFO()
+    info.cbSize = ctypes.sizeof(MONITORINFO)
+    mon = user32.MonitorFromWindow(hwnd, 2)          # MONITOR_DEFAULTTONEAREST
+    if not mon or not user32.GetMonitorInfoW(mon, ctypes.byref(info)):
+        return None
+    w_, m_ = info.rcWork, info.rcMonitor
+    return ((r.left, r.top, r.right - r.left, r.bottom - r.top), (c.right - c.left, c.bottom - c.top),
+            (w_.left, w_.top, w_.right, w_.bottom), (m_.left, m_.top, m_.right, m_.bottom))
+
+
+def fixed_window(hwnd, force=False):
+    """Put the Roblox window at FIXED_SIZE (its inside). True when it is that size afterwards. Fullscreen is left
+    first (F11, Roblox's own key), a maximized window is un-maximized. Nothing is done when the setting is off, the
+    window is minimized, or it already has the size. A failure is told once and tried again a minute later at the
+    earliest; the macro then goes on as before (reading the text works at any size)."""
+    if not hwnd or not fixed_wanted():
+        return False
+    try:
+        if user32.IsIconic(hwnd):
+            return False
+        fr = _window_frame(hwnd)
+        if fr is None:
+            return False
+        outer, client, work, screen = fr
+        if tuple(client) == FIXED_SIZE:
+            return True
+        now = mono()
+        if not force and now - FIXED["tried"] < 60:
+            return False
+        FIXED["tried"] = now
+        was = f"{client[0]}x{client[1]}"
+        if fixed_place(outer, client, work) is None:
+            if FIXED["told"] != "small":
+                FIXED["told"] = "small"
+                log(f"!! Roblox window: this screen is too small for the macro's {FIXED_SIZE[0]}x{FIXED_SIZE[1]} "
+                    f"window (free space {work[2] - work[0]}x{work[3] - work[1]}): left at {was}, the macro goes on "
+                    "as before")
+            return False
+        user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+        user32.GetWindowLongW.restype = ctypes.c_long
+        style = int(user32.GetWindowLongW(hwnd, -16))        # GWL_STYLE
+        full = (not style & WS_CAPTION and outer[0] <= screen[0] and outer[1] <= screen[1]
+                and outer[0] + outer[2] >= screen[2] and outer[1] + outer[3] >= screen[3])
+        if full:
+            was += ", fullscreen"
+            if focus(hwnd):
+                _send(_key_input(0x57, 0))                   # F11: Roblox's fullscreen key
+                time.sleep(0.08)
+                _send(_key_input(0x57, KEYEVENTF_KEYUP))
+                for _ in range(25):
+                    time.sleep(0.1)
+                    if int(user32.GetWindowLongW(hwnd, -16)) & WS_CAPTION:
+                        break
+                time.sleep(0.4)
+        if user32.IsZoomed(hwnd):
+            was += ", maximized" if "fullscreen" not in was else ""
+            user32.ShowWindow(hwnd, SW_RESTORE)
+            time.sleep(0.4)
+        got = None
+        for _ in range(4):
+            fr = _window_frame(hwnd)
+            if fr is None:
+                break
+            outer, client, work, screen = fr
+            got = tuple(client)
+            if got == FIXED_SIZE:
+                break
+            place = fixed_place(outer, client, work)
+            if place is None:
+                break
+            user32.MoveWindow(hwnd, place[0], place[1], place[2], place[3], True)
+            time.sleep(0.35)
+        fr = _window_frame(hwnd)
+        got = tuple(fr[1]) if fr else got
+        if got == FIXED_SIZE:
+            log(f"Roblox window: set to {FIXED_SIZE[0]}x{FIXED_SIZE[1]} (it was {was}). The macro uses this one size "
+                "for everyone now, so every button is at the same place.")
+            FIXED["told"] = None
+            return True
+        if FIXED["told"] != "failed":
+            FIXED["told"] = "failed"
+            log(f"!! Roblox window: couldn't set it to {FIXED_SIZE[0]}x{FIXED_SIZE[1]} (it was {was}, it is "
+                + (f"{got[0]}x{got[1]}" if got else "not readable") + "): the macro goes on as before. If Roblox "
+                "is in fullscreen, press F11 once and start the macro again.")
+        return False
+    except Stopped:
+        raise
+    except Exception as exc:
+        if FIXED["told"] != "error":
+            FIXED["told"] = "error"
+            log(f"(Roblox window size: {type(exc).__name__}: {exc}: left as it is)")
+        return False
+
+
 # --- stopping (F7) -----------------------------------------------------------------------------------------------
 
 class Stopped(BaseException):
@@ -1127,6 +1266,34 @@ def click_quick(x, y):
     _mouse(0, 0, MOUSEEVENTF_LEFTDOWN)
     time.sleep(0.08)
     _mouse(0, 0, MOUSEEVENTF_LEFTUP)
+    time.sleep(0.08)
+    _mouse_to(saved.x, saved.y)
+
+
+def click_card(x, y, times=3):
+    """v32 (XinRosa's clip, Dec 7: "it hovers over the card ... make it click faster"): the picked card. click_at
+    rests on the spot for 0.8 s before its first click; here the first click comes after 0.17 s and the others
+    0.2 s apart (still `times` clicks, each one its own: a card's first click doesn't always take). About 0.7 s
+    in all, was 1.5 s."""
+    check_stop()
+    saved = wintypes.POINT()
+    user32.GetCursorPos(ctypes.byref(saved))
+    _mouse_to(x - 12, y + 8)
+    time.sleep(0.03)
+    _mouse_to(x, y)
+    time.sleep(0.09)
+    _mouse(2, 0, MOUSEEVENTF_MOVE)
+    time.sleep(0.02)
+    _mouse(-2, 0, MOUSEEVENTF_MOVE)
+    time.sleep(0.03)
+    for i in range(max(1, int(times))):
+        if i:
+            time.sleep(0.12)
+            _mouse(1, 0, MOUSEEVENTF_MOVE)        # (a nudge, so each one is a click of its own and not a double click)
+            _mouse(-1, 0, MOUSEEVENTF_MOVE)
+        _mouse(0, 0, MOUSEEVENTF_LEFTDOWN)
+        time.sleep(0.06)
+        _mouse(0, 0, MOUSEEVENTF_LEFTUP)
     time.sleep(0.08)
     _mouse_to(saved.x, saved.y)
 
@@ -3511,6 +3678,9 @@ def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot")
     return True
 
 
+TRAVEL_QUICK = {"on": False}    # v32: set by Auto raid's way in (enter_raid) for its two trips, see travel_fast / travel_wait
+
+
 def travel_wait(sct, rect, town, who, first=8.0):
     """After the click on a town's Travel button: the loading screen (plain dark blue with the game's logo; measured
     brightness ~32) seen, then gone, then the landing (the camera flies in with the game's buttons hidden: landed =
@@ -3536,7 +3706,10 @@ def travel_wait(sct, rect, town, who, first=8.0):
                 and not travel_menu_open(sct, rect)):
             break
         pause(0.15)
-    pause(0.6)                          # (was 1.5; a first click the game ignores is caught: the menu is opened again)
+    # (was 1.5; a first click the game ignores is caught: the menu is opened again. v32, Auto raid's way in: 0.2:
+    #  what follows there, the M key or the turn to the Raids sign, is checked and done again if it didn't take.
+    #  The other trips keep 0.6: a recorded walk starts right after them.)
+    pause(0.2 if TRAVEL_QUICK["on"] else 0.6)
     log(f"{who}: in {town}, landed after {mono() - t0:.1f}s")
     return True
 
@@ -3552,8 +3725,29 @@ def travel_fast(sct, rect, town, key, who):
     if not all(pts):
         return None
     chat_close(sct, rect, who)
-    click_snap(*pts[0])
-    pause(0.55)                         # (the menu's list slides in: 0.5 s in XinRosa's video)
+    opened = False
+    if TRAVEL_QUICK["on"]:
+        # v32 (XinRosa, Dec 7: "can also press M to open it instantly without clicking"): the Travel button's own
+        # key. That the menu came up is seen by the whole picture changing (it covers the window); if it doesn't
+        # within half a second, the button is clicked as before.
+        try:
+            before = scene_now(sct, rect)
+            hold_key("m", 0.05)
+            t_m = mono()
+            while mono() - t_m < 0.5:
+                pause(0.05)
+                if scene_change(sct, rect, before) > 40:
+                    opened = True
+                    break
+        except Stopped:
+            raise
+        except Exception:
+            opened = False
+    if opened:
+        pause(0.4)                      # (the list slides in)
+    else:
+        click_snap(*pts[0])
+        pause(0.55)                     # (the menu's list slides in: 0.5 s in XinRosa's video)
     click_snap(*pts[1])
     pause(0.45)                         # (the town's panel flies in)
     click_snap(*pts[2])
@@ -3762,6 +3956,17 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
     def mark(label):
         marks.append((label, mono()))
     with mss.MSS() as sct:
+        def shot(name):
+            """Test builds (the "shots" folder exists): one screenshot of this step of the way in, kept once, for
+            cutting its button pictures out of (see keep_shot)."""
+            try:
+                if SHOTS_DIR.is_dir() and not (SHOTS_DIR / f"{name}.png").exists():
+                    keep_shot(name, grab(sct, rect))
+            except Stopped:
+                raise
+            except Exception:
+                pass
+
         def dropped():
             """Roblox's Disconnected box is up: stop here (auto rejoin takes over if it's on)."""
             why = screen_disconnect(sct, rect)
@@ -3793,10 +3998,14 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
             pause(1.5)
             log(f"{who}: in Champion City (after Return), landed after {mono() - t0:.1f}s")
         else:
-            if not town_travel(sct, rect, "Blue Planet", "blue", who=who):
-                return False
-            if not town_travel(sct, rect, "Champion City", "champion", who=who):
-                return False
+            TRAVEL_QUICK["on"] = True
+            try:
+                if not town_travel(sct, rect, "Blue Planet", "blue", who=who):
+                    return False
+                if not town_travel(sct, rect, "Champion City", "champion", who=who):
+                    return False
+            finally:
+                TRAVEL_QUICK["on"] = False
         if not focus(hwnd):
             return False
         mark("trips")
@@ -3828,12 +4037,11 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
 
         # v25: three taps to the left before the first look (after the trip the sign always needs 2 or 3, and it
         # stays in view for many more: it can't be turned past)
-        taps = 0
-        for _ in range(3):              # (3: in XinRosa's runs it was found after 2 or 3, never fewer)
-            arrow_tap("left", 0.05)
-            taps += 1
-            pause(0.12)
-        pause(0.1)
+        # v32 (XinRosa: "it does 3 taps, try making it hold instead equal to those 3 taps"): the Left arrow held
+        # for as long as the three taps were down together (3 x 0.05 s): the same turn without the rests between
+        taps = 3
+        arrow_tap("left", 0.15)
+        pause(0.12)
         spot = find_raids_sign(sct, rect) or find_raids_sign(sct, rect, strong=True)
         while spot is None and taps < 60:
             if try_guess():
@@ -3852,6 +4060,7 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
             return False
         if not warped:
             log(f"{who}: Raids sign found ({taps} taps), warping")
+            shot("city_raids_sign")
             for attempt in range(4):
                 before = scene_now(sct, rect)
                 click_quick(*spot)
@@ -3864,7 +4073,17 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
                         jumped = True
                         break
                 if jumped:
-                    pause(max(0.3, 1.7 - (mono() - t_w)))   # (the warp takes about 1.5 s before you can move)
+                    # v32 (XinRosa: "it should dash faster instead of standing still"): the dashes 0.3 s after the
+                    # warp's loading screen is gone. If no loading screen is seen: as before (the warp takes about
+                    # 1.5 s before you can move: 1.7 s after the click).
+                    dark_seen = False
+                    while mono() - t_w < 6.0:
+                        if loading_now(sct, rect):
+                            dark_seen = True
+                        elif dark_seen or mono() - t_w >= 1.7:
+                            break
+                        pause(0.05)
+                    pause(0.3)
                     break                       # (the whole picture changed: warped)
                 again = find_raids_sign(sct, rect) or find_raids_sign(sct, rect, strong=True)
                 if not again:
@@ -3985,6 +4204,7 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
                 SHARED.get("cfg") or {}, f"✅ {raid_name} is back in the raid menu",
                 "Raiding again.", 0x7EE081)).start()
         mark("dash, E, raid menu read")
+        shot("raid_menu")
         click_quick(*card)
         pause(0.3)
         # the tier: scroll the list all the way DOWN (mouse on it), then up step by step until your tier shows,
@@ -4048,6 +4268,7 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
             log(f"!! {who}: couldn't find Tier {tier} in the list")
             return False
         mark("tier list")
+        shot("tier_list")
         click_quick(*chosen)
         pause(0.25)
 
@@ -4061,14 +4282,48 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
 
         # Select Raid: at its remembered place when there is one (v25); that it worked shows in the Start button
         # coming up. If it doesn't: found by reading, as before.
-        start, sel = None, spot_get("select-raid", rect)
+        def loading_soon(wait):
+            """The raid's loading screen comes up within `wait` seconds: the window's upper and lower bands go
+            dark. (In XinRosa's clip, Dec 7: 15 to 18 of 255 while a raid loads, 120 and more with the party
+            panel up. The line is at 40 here, wider than loading_now's: missing a raid that IS loading would
+            send the way in looking for a Start button that is gone.)"""
+            w_, h_ = rect["width"], rect["height"]
+            t_s = mono()
+            while mono() - t_s < wait:
+                dark = True
+                for y0, y1 in ((0.08, 0.22), (0.72, 0.86)):
+                    box = {"left": rect["left"] + int(0.2 * w_), "top": rect["top"] + int(y0 * h_),
+                           "width": max(8, int(0.6 * w_)), "height": max(4, int((y1 - y0) * h_))}
+                    band = grab(sct, box)[::3, ::3]
+                    if float(cv2.cvtColor(np.ascontiguousarray(band[..., :3]), cv2.COLOR_BGR2GRAY).mean()) >= 40:
+                        dark = False
+                        break
+                if dark:
+                    return True
+                pause(0.05)
+            return False
+
+        start, sel, started = None, spot_get("select-raid", rect), False
+        st = spot_get("raid-start", rect) if sel else None
         if sel:
             click_snap(*sel)
-            pause(0.3)
-            start = find_start(5)
-            if not start:
-                spot_forget(rect, "select-raid")
-        if not start:
+            if st:
+                # v32 (XinRosa: "faster to click Start"): Start is always at the same place in the party panel.
+                # Clicked there 0.6 s after Select Raid (the panel takes half a second to show); that it took is
+                # seen by the raid's loading screen. If that doesn't come: found by reading, as before.
+                pause(0.6)
+                shot("party_panel")
+                click_snap(*st)
+                started = loading_soon(2.5)
+                if not started:
+                    spot_forget(rect, "raid-start")
+            if not started:
+                if not st:
+                    pause(0.3)
+                start = find_start(5)
+                if not start:
+                    spot_forget(rect, "select-raid")
+        if not start and not started:
             if not goto_click(sct, rect, "select raid", ["select raid"], quick=True):
                 log(f"!! {who}: no Select Raid button")
                 return False
@@ -4077,10 +4332,13 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
             start = find_start(10)
             if start:
                 spot_set("select-raid", rect, sel)
-        if not start:
+        if not start and not started:
             log(f"!! {who}: no Start button in the party panel")
             return False
-        click_quick(*start)
+        if not started:
+            shot("party_panel")
+            click_quick(*start)
+            spot_set("raid-start", rect, start)       # (v32: clicked straight there the next time)
         mark("tier, Select Raid, Start")
         log(f"{who}: timing: " + ", ".join(f"{label} {t - marks[i][1]:.1f}s" for i, (label, t) in enumerate(marks[1:]))
             + f" (in all {marks[-1][1] - marks[0][1]:.1f}s)")
@@ -4101,19 +4359,35 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
             if (logic.has_phrase(lines, "starting in", 0.8) or logic.has_phrase(lines, "raid stage", 0.8)
                     or logic.has_phrase(lines, "stage 1", 0.85)):
                 break
-            pause(0.5)
+            pause(0.1)                              # (v32: was 0.5: the countdown is seen sooner)
         else:
             log(f"!! {who}: the raid didn't start within 90s")
             return False
         focus(hwnd)
-        pause(1.0)
-        on, _ = auto_attack_on(sct, rect)
+        # v32 (XinRosa, Dec 7: "part 1 no matter what at the same time as my video"): you can move, and T works,
+        # the moment the countdown banner shows. This used to wait a second, read the Auto button, press T, wait and
+        # read it again before the raid macro got its first look: in her friend's clip the first key came 2.7 s
+        # after GO. Now: the Auto button is read once, T if it is grey, and straight on; whether that T took is
+        # looked at after part 1 (AUTO_VERIFY, in the main loop).
+        on, blue = None, 0.0
+        for _ in range(4):
+            on, blue = auto_attack_on(sct, rect)
+            if on is not None:
+                break
+            pause(0.25)
         if on is None:
             play_timed([[0.0, "t", 0.12]])          # (button not read: T, as before)
             log(f"{who}: in the raid, auto attack on (T)")
-        else:
-            set_auto_attack(sct, rect, True, who)   # (only T if it's off: after Geto it's already on)
+        elif on:                                    # (after Geto it's already on: no T)
+            log(f"{who}: auto attack is on (Auto button blue, {blue:.2f})")
             log(f"{who}: in the raid")
+        else:
+            log(f"{who}: auto attack is off ({blue:.2f}): T")
+            play_timed([[0.0, "t", 0.12]])
+            AUTO_VERIFY.update(at=mono() + 1.0, who=who)
+            log(f"{who}: in the raid")
+        FAST_START["until"] = mono() + 20.0         # (the raid macro's first looks: the banner, read quickly)
+        LAST_FULL_READ[0] = mono()                  # (...its very first one too: the whole window 2.5 s from now)
         return True
 
 
@@ -4260,10 +4534,31 @@ def auto_attack_on(sct, rect):
     return blue > AUTO_BLUE, blue
 
 
+AUTO_UNSURE = (0.05, 0.11)    # v32: a reading between "off" (0.02 to 0.04) and "on" (0.11 and up, in a 1280x720 window)
+
+
+def auto_attack_sure(sct, rect):
+    """auto_attack_on, and when the reading falls between off and on it is taken twice more, 0.2 s apart, and the
+    middle one of the three counts. (XinRosa's test, Dec 7 06:23: the check after part 1, in the middle of the
+    fight, read 0.08 with the button on: T was pressed, which switched it off, and T again a second later. In her
+    whole log off is 0.02 to 0.04 and on in the 1280x720 window is 0.11 to 0.16.)"""
+    on, blue = auto_attack_on(sct, rect)
+    if on is None or not AUTO_UNSURE[0] <= blue < AUTO_UNSURE[1]:
+        return on, blue
+    got = [blue]
+    for _ in range(2):
+        pause(0.2)
+        again, blue2 = auto_attack_on(sct, rect)
+        if again is not None:
+            got.append(blue2)
+    blue = sorted(got)[len(got) // 2]
+    return blue > AUTO_BLUE, blue
+
+
 def set_auto_attack(sct, rect, want, who):
     """Press T until the Auto button shows what you want (2 tries). True when it does."""
     for _ in range(2):
-        on, blue = auto_attack_on(sct, rect)
+        on, blue = auto_attack_sure(sct, rect)
         if on is None:
             log(f"!! {who}: can't see the Auto button (bottom right)")
             return False
@@ -4274,7 +4569,7 @@ def set_auto_attack(sct, rect, want, who):
         log(f"{who}: auto attack is {'on' if on else 'off'} ({blue:.2f}): T")
         play_timed([[0.0, "t", 0.12]])
         pause(0.8)
-    on, blue = auto_attack_on(sct, rect)
+    on, blue = auto_attack_sure(sct, rect)
     if on != want:
         log(f"!! {who}: auto attack still {'on' if on else 'off'} after T ({blue:.2f})")
     return on == want
@@ -4955,6 +5250,7 @@ def queue_run(auto=False, preset=None, played=None):
     QUEUE.update(on=True, stop=False, auto=bool(auto), steps=steps if auto else None, label=label,
                  force_geto=bool(force_geto))
     STOP.clear()
+    fixed_window(foreground_roblox() or find_roblox_window(), force=True)      # (v32: the one window size)
     if preset:
         log(f"{label} is ON (F5 or Stop ends it): " + " > ".join(step_name(x) for x in steps) + " > (again). It runs "
             f"like a queue of these steps: its lines in the log start with \"{label}:\". Your own queue isn't changed.")
@@ -7645,6 +7941,13 @@ def startup_checks():
     """What the window's Health card shows about this PC: [(name, "ok" | "warn" | "bad" | "off", text), ...]
     ("off": nothing to check yet)."""
     out = []
+    try:        # v32: what the update check did at this start (it used to be said only in a console nobody sees)
+        import updater as _upd
+        upd = _upd.note()
+        if upd and upd[0] != "off":
+            out.append(("Update", upd[0], upd[1]))
+    except Exception:
+        pass
     hwnd = find_roblox_window()
     try:
         dpi = (user32.GetDpiForWindow(hwnd) if hwnd else 0) or user32.GetDpiForSystem()
@@ -7670,9 +7973,15 @@ def startup_checks():
         rw, rh = rect["width"], rect["height"]
         good = rw >= 1280 and rh >= 700
         best = abs(rw - 1920) <= 16 and 1000 <= rh <= 1080
-        out.append(("Roblox window", "ok" if best else "warn" if good else "bad",
-                    f"{rw}x{rh}" if best else f"{rw}x{rh}: 1920x1080 (fullscreen or maximized) works best" if good
-                    else f"{rw}x{rh}: too small, make the Roblox window bigger"))
+        if fixed_wanted():
+            # v32: the macro sets the window to its one size itself (fixed_window) when it starts working
+            fw, fh = FIXED_SIZE
+            out.append(("Roblox window", "ok", f"{rw}x{rh}" if (rw, rh) == FIXED_SIZE else
+                        f"{rw}x{rh}: the macro sets it to {fw}x{fh} when you start it"))
+        else:
+            out.append(("Roblox window", "ok" if best else "warn" if good else "bad",
+                        f"{rw}x{rh}" if best else f"{rw}x{rh}: 1920x1080 (fullscreen or maximized) works best" if good
+                        else f"{rw}x{rh}: too small, make the Roblox window bigger"))
     return out
 
 
@@ -8200,8 +8509,10 @@ class Runner:
                         log(f"Retry Raid? question: its green Retry clicked {n}x, {took:.1f}s after Retry")
                 elif action[2] in QUICK_CLICKS:
                     click_quick(rect["left"] + x, rect["top"] + y)
+                elif action[2] == "card":
+                    click_card(rect["left"] + x, rect["top"] + y, CARD_CLICKS)
                 else:
-                    click_at(rect["left"] + x, rect["top"] + y, times=CARD_CLICKS if action[2] == "card" else 1)
+                    click_at(rect["left"] + x, rect["top"] + y)
             elif kind == "fastpick":
                 job = action[1]
                 took, n, how = fast_pick(rect, (rect["left"] + job["card"][0], rect["top"] + job["card"][1]),
@@ -8249,7 +8560,640 @@ def save_shot(img, obs, lines, hud_lines):
     return f"debug/shot_{stamp}.png"
 
 
+# --- v32: pictures of buttons that never change ----------------------------------------------------------------------
+# (XinRosa, Dec 7: "the window reader where it needs an image and it would click right away". With the Roblox window
+#  at its one size (FIXED_SIZE) a button looks the same, pixel for pixel, every time, so finding it is a comparison
+#  with a small picture: a few thousandths of a second, against the better part of a second to read the window's
+#  text. Cut from her own 1280x720 screenshots (the macro took them: keep_shot). Each picture is looked for only
+#  around the place it has in that window. If the pictures turn out not to match on a PC (pic_audit), they are
+#  switched off there and the text is read as before.)
+PIC_PNG = {
+    "results": (       # the purple "Results" button at the left edge, after VICTORY
+    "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"
+    "AAAAAElFTkSuQmCC"
+    ),
+    "return": (        # the red "Return" button of the results window (the same on a won and a lost raid)
+    "iVBORw0KGgoAAAANSUhEUgAAANYAAAAgCAIAAADhShF9AAAXm0lEQVR4Ae3Be9jnhYA3/tf7vu85dTdKiSIq0WHMNMrYdQghpINpF3kcOghrcdnHQ5jJ"
+    "qdRkhkRZK+xurUd2XdZhV/SgE7+1i2FJbAmVyqFNTZM7HWbmfj/T/f24Lnvt17+/fezV65U++BPuda//Oumu5xFqjFBjhBoj1Bihxgg1RqgxQo0RaoxQ"
+    "Y4QaI9QYocYINUaoMUKNEWqMUGOEGiPUGKHGCDVGqDFCjRFqjFBjhPqNdNdz1Rihxgg1RqgxQo0RaoxQY4QaI9QYocYINUaoMUKNEWqMUGOEGiPUGKHG"
+    "CDVGqDFCjRFqjFBjhBoj1Bihxgj129IHfsi97vVfJ93lz22VaI0kWiOJ1kiiNZJojSRaI4nWSKI1kmiNJFojidZIojWSaI0kWiOJ1kiiNZJojSRaI4nW"
+    "SKI1kmiNJFojidZIojWSaI0kWiOJ1kiiNZJojSRaI4nWSKI1kmiNJLfP3nXl5l98bfKGbzzo1rsftOjZ63c8MkunMqk1kmiNJFojidZIojWSaI0kWiOJ"
+    "1kiiNZJojSRaI4nWSKI1kmiNJFojidZIojWSaM1Jdz7Dvf7fcHe33Nzbr+hN31x446alO+5+8AF7PWrpdg/Y8cOHnvBnMwdMZQKRCdk+i+Zn0n8L6QPW"
+    "UkIJJZRQQgkllFBCCSWUUEIJJZRQQgkllFBCCSWUUEIJJZRQQgkllFBCCSWUUEIJJZRQQgkllFBCCSWUUEIJJZRQQgkllFBCCSWUUEIJJZTQmW6a6Z03"
+    "5o5Pzr9qw9L7PP3YZx/w+D/c4X47Llq0CK866Ln3veaOiSbusWh28pC7dn/4xA7TWUAJJZRQQgkllFBCCSWUUEIJJZRQQgkllFBCCSWUUEIJJZRQQgkl"
+    "lFBC051OklCilVCilVCilVCilVCilVCilVCilVCilVCilVCilVCilVCilVCilVCilVCi/fHdP7jyzstmZm/b0tm4R5g3sfD+UzvvtXDpA6YepJVQopVQ"
+    "opVQopXc3Ts3bL757t6149T9t5mYJloJJVoJJVoJJVoJJVoJJVoJJVoJJVoJJVoJJVrJJZuu+eKON+VpDz/8+c9eut9+2y7eNnPM+eFVP7zjjl+bMzs7"
+    "u+GXt1zwmve+9MaH7jWxg4QSrYQSrYQSrYQSrYQSrYQSrYQSrYQSrYQSrYQSrYQSrYQSrYQSrYQSrYQSrYQSrSTd6UStxEgrMdJKjLQSI63ESCsx0kqM"
+    "tBIjrcRIKzHSSoy0EiOtxEgrMdJKcOVd3//8bf/gd3vYgr0P3vaQbbKNxEgrMdJKzPnOHd/8yu0Xb+5mRA5Y9AdP2vaptmolRlqJkVZipJUYaSVGWomR"
+    "VmKklRhpJUbaV+3y7Wee8OIVBz9hu+23n79g/uTkpN9yzTXX3HzzzZiYmNhuu+3uu932Jz3vT4/99n0eNbWzVmKklRhpJUZaiZFWYqSVGGklRlqJkVZi"
+    "pJUYaSVGWomRVmKklRhpJUZaiZE23fG17lFiUGJQYlBiUGJQYlBiUGJQYlBiUGJQYlBiUGJQcs6tf7Nh8lfP/dKXHvTYx07Mm+c37tyw4bpLLvn62rW/"
+    "WL/+vpPb/4/7HLXtxDQxKDEouXnLLX9967mL7n//R7zwhRPz5v3wU5+65Uc/etbiw/aZv7d7lBiUGJQYlBiUGJQYlBiUGJSYc+xjfrL6HSfvs+wRxnnV"
+    "IUctuPqWyeZH29xx3Ntf/7SnHvyGZx/3oq/Pe8zULu5RYlBiUGJQYlBiUGJQYlBiUGJQYlBiUGJQYlBiUGJQYk66wyv9vnnnLWffb/my47/zHeN0dvbi"
+    "E05Y/5737D5v1/+x+Fl+t8vuuuKC2y85+L3vXfE//yeu/8pXznvSkx61cNnTtnmC/38d/8Rfrlpz0l5L9jXOaXsd+r9++eD5mTzx7m/s8a6XHvOio9/w"
+    "x8c+7+uzB0zuhKlkvsn4fZVufxyxVWiJrUJLbBVaYqvQEluFltgqtMRWoSW2Ci2xVWiJrUJLbBVaYqvQEluFltgqtMRWceqGc3ZZseIl69f73T761Kde"
+    "e/HFL9r2kIfMe8CVd1979aaf3To7U912YtEeUw/cd94eiT/f+Pe/7p1HnHPO8uOOw03f+94Hly0Lj5y/18Pm7XrVputvmd04z9TD5u366AVLkvx8803f"
+    "uOuKDbO/WpB5e0496MFTD/jmXVfeMrtxURZsm23wy9lbJ008cGqn3Sd3+d6mH988u3GeqftNbh9u2nJr5AGTOy5f8LD7TWxHbBVacvxBt69ac9JeS/Y1"
+    "zjse/vTX/nKXBSZXbf727u96+TFHH/2GPzrmcV+75cvzN/xqm8mX3LbzY7PjQhMTJmwVWmKr0BJbhZbYKrTEVqEltgotsVVoia1CS2wVWmKr0BJbhZbY"
+    "KrTEVqEltgotsVVoSbrd89wj1CDUINQg1CDUINQg1CDUINQg1CDUINQg1CDUIPTkjR9/4IoVL1u/3pxrLrrothtukOy8fPkDli835+oLL/zfT3vaw6Z2"
+    "uWl248bZXyPUYHEWbjcxfcOWm3HkuecuP/ZY3PT9739g6dIahBosnfeQxy7Y+69mLpo1G+oeE1KtQahBqEGoQWyVJyzY98kLlxFqzvFPnl215uS9luxr"
+    "nHc8/Cmvu+l+802+adPl933L0Ycefvh7XnHC8u/e8q2Dd3/OUc/91if/zwMuuuJZm3faIfMXmKQGoQahBqEGoQahBqEGoQahBqEGoQahBqEGoQah5qSL"
+    "D7dViUGJQYlBiUGJQYlBiUGJQYlBiUGJQYlBiUGJQYm3/ur8B61Y8fL1680574gjrjz//JDkhZ/97F6HHYbNd9319oULy+TU1KNe8pLlxxzzgKVLJ+bN"
+    "2/DjH1923nlfffe7Zzdt2vmRjzz+0kvnbbPN5Lx5mN2yZXbz5kxMfPnUUy99+9sPPeusA44//q6NG//2j//4+q9/fdfJ7X66ZePKD394vxe8YObGGz+2"
+    "cuWNl19+6FlnHfDiF9+5ceNnXvKSpUcdtfR5z9t8xx1ff//7Lz7ppMPf9779X/ziuzZu/Lujjlr6nOfs/+IXd8uWqy644MLVqzdef/0T5u/5tPn7ipHj"
+    "n7pw1Zq377VkX+Os3ucJL/vpgnkmzpn8xfkPzi677+a7Pz74jm1/cswT3vCGN8xsuPUj7/vAlo9f8rI7d9rJvEWZNFJiUGJQYlBiUGJQYlBiUGJQYlBi"
+    "UGJQYlBiUGIknT6IEkoo0UoooYQSrYQSSijRSiihhBKthBJKKNFKKKGEEq2EEkoo0UoooW+6/csPXLHiVevXm/ORI474wfnnl/Dkt7714JNPNudt22wz"
+    "OW/eMZ/73O4HHug/+vGFF57zzGc+5pWvPPzMM/0nP7/ssvc98pFvvfXWhdtth4tPOeWit761hFM2bZqYmsIFJ5zw/7373W/dsGHh9ttjdsuWiclJc2Y3"
+    "b37LvHlvufXWhdtth7t+9asFixf7jdt+9rMPPf7xG6699uUL93/IxH0k9Pin7bRqzdv3WrKvcZ524BMnZ7tkv2VbJmJqcmJiYnbT5oWLFh7w6Ecfdthh"
+    "ixYtmrntV5/46HlXv+8jf3TDlkdPbEso0UoooYQSrYQSSijRSiihhBKthBJKKNFKKKGEEq2EEkoo0UoooYSmC5f7ffPGOy/bdcWKV69fb865Rxxxxfnn"
+    "Y+dly479zGd2eOhDcfsvf/n2nXZ60Sc+sew5zzHOp1/xitktW579oQ/5T675ylfOftKTTpmZmT89jUvXrbtg1Spz1rXmXLB69aVr154yMzN/etp/9PPL"
+    "LnvvIx95yszM/Olp4/zwS1/6y6c/fd+J+xw3fw9zjj9kz1VrTtlryRLjHHbooQcd9OSjjznab5mcnJw/f/709PTU1NSWLVtu3bDhnz792YveedZZN9Tv"
+    "lXRqJ61EK9FKtBKtRCvRSrQSrUQr0Uq0Eq1EK9FKtBKtRCvRSrQSrUQr0Uq0Eq1EK9FKtBKtRHvCll/uumLFa9av97t9/cMfvvSMM954xRXm3Llx4+dP"
+    "PHHjT3965Jln3ne33fDjSy89Z+XKJ772tcv+6I922W8/3H7zzd8899zNd9/97Y997Off+947ZmbmT0/j4nXrPr9qVQmnt+Z8fvXqi9aufcfMzPzpacxu"
+    "3vzld7/7rttv32XZsi+fccZ1X/vaaTMz86enzbnhX//1piuvXHLEEQsWLzZn3T773PKDH6yZ3HEqE9rjDz9w1Wlr9lqyxDiHHXroQQc9+ehjjvZbJicn"
+    "58+fPz09PTU1tWXLlls3bPinT3/m4nXvPvPaX0q0Eq1EK9FKtBKtRCvRSrQSrUQr0Uq0Eq1EK9FKtBKtRCvRSrQSrUQr0Uq0Eq1EK9FKtNlEKKGEEkoo"
+    "oYQSSiihhBJKKKGEEkoooYQSSiihhBJKKKGEEkoo4bU8ZMWK161f73e47ec/f9ejHrXsWc866uyzzfnfL3rRN887b3Jy8sV///fLjjwSN15xxWlLloQX"
+    "nHvuHxx7LH7x/e+/Y+nSUMI7Z2bmT0/jonXr/nHVqlDObM357OrVF61d+86ZmfnT0/jaX/7l377sZaGE8q6ZmfnT07j2X/7lzAMPnJ2d3espT3nVRReZ"
+    "87fHH/+1c855HQ8kvGzlylWnnbbXkiXGedqBB07Ozu67fPmWJPPmTUxMzG7evHDhwgNWrDjssMMWLVo0c9ttn/joR3/8nvccec01KyihhBJKKKGEEkoo"
+    "oYQSSiihhBJKKKGEEkoooYQSSiihhBJKKCF3UoNQg1CDUINQg1CDUINQg1CDUINQg1CDUINQg1CDE3jIihVvWL/e73D1P//zGY9//DNOPPGINWv8Dt/6"
+    "u7875/nPx9HnnvuHxx6Ln3//+2uWLsVu/ITTN25ceJ/74KLTT//061+PicnJszZvNucfV6/+4tq1Z8zMzJ+expfWrfuHVasezQ58hxs5Y2Zm/vQ0vrh2"
+    "7T+uXo2pBQvee+ed5nzmDW+48F3v+lMeTnnFypWrTjtt7yVLjPPGPfc87pprppKPLFz4hYc+9IEPfeiWb33roJmZn7/0pW984xtnNmz4mzPPvOu8846/"
+    "7bb7tYsINQg1CDUINQg1CDUINQg1CDUINQg1CDUINQg1CCW3EUoooYQSSiihhBJKKKGEEkoooYQSSiihhBJKKKGEEkoooYQSSngdu69YsXr9enP+7Ytf"
+    "3HD99XjIAQc8eP/9zTll+fKHPvaxLzz7bHNu/elPN915p5H2F1de+bFXvOKWG24Ix55zzmOPOw6/uOKKk5YswQLu4tSrr77fHnvgR//0T6c/4Ql4+EEH"
+    "ve6SS8z59OrVX1i79syZmQXT0/jCunWfXrXqGJZxNj/mzJmZBdPTuGDNmn9485vL5NTUX2zaZM5nVq/+P2vXvpyHEV69cuWq007be8kS45y8226vvu66"
+    "ebx9cvL+p5562OGHn/Hyly9Zv/7yI4547vOet/4Tn9j+858/7Ne/vi/zCSWUUEIJJZRQQgkllFBCCSWUUEIJJZRQQgkllFBCCSWUUEIJJeQW9wg1CDUI"
+    "NQg1CDUINQg1CDUINQg1CDUINQg1CDUI5fXstmLFW9avN+esI4747vnnY8/HPW71V79qzqVnn/2lM8449Qc/SILLPvvZz69dO3PTTffddddHPOMZt1x3"
+    "3SV/8RcoLzjzzKf+2Z9h8113ffx1r/v5FVdcefHF5U/OO+8PX/ACc67+2tdu/OEP9z/yyIWLF5vzydWrL1i79v0zMwump3HBunWfXLXqaPbjA1zN+2dm"
+    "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"
+    "AABJRU5ErkJggg=="
+    ),
+    "completed": (     # the results window's title on a won raid, "Raid Completed"
+    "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"
+    "/M4E9uO3DVvb9h6FNOCMYyfePCgzPZV/V1UTvfjuZ976bCESNtJdl59395U9+YNoLJ4SCZOwdktx4QUj1HBY7x3z0rMz00tnP0tS10F3LVy6GoNIjUR+"
+    "ffWh1gc0JuGuSW/dO+Xtc7sdOfPhoZLYv0ZnXlddHSv97FmSDrno5mVrN+dkpX837d62LZqyf4PunzTt3S9DKT5+8maJLV9k/jolD7Ng6t1HHdqahKff"
+    "+vS6h59HND+lvO1Fu8Op3vZt5orpuZXFYUx6w3jVjjCi2xEHf/z4zWkpEf6b3WUVf7vm/sUrN2RnppfOfpb9CwKHQuLffbjg5zNvGosYd2O/ov5nsX93"
+    "TXrr3ilvI8bd2K+o/1kkTP9kQd87nsQg2rVoOn/KXfVzstiPi+96eu6Py9e+/Sj7sXZLcWHP4b1PPmr6/ddL4r+prK7pePFtKzdsQ1zb8+SnRw1k/9Zu"
+    "KS48f7ga3NRr59dp2RnppXMmk3T92GnL120BcjLTr+912ildO5B09rCxny38ZeWMRwoa1edP5Z8xuKo6WjpnMkntLxq5dM3msUP6jbj4HP7UoPuenfbu"
+    "F6FIcPzUYsy69zJXTc8GVr/9aGGzfBKufnDKpLc/kzhh0rZQiiUwtco3RUIhlr2Us+Pn1LTUlF9eHdP6gMbs34IlK4+5/K7sjPTSOZP5fxQELjjnhq07"
+    "S8YNubjo4rPZv1g83q7XiNWbto8b0r/o4rNJmP7x/L63P0HCBxNGnXHM4SRV10TXbd3RqiA/Eg6T8MvqjUdcfNvKtx5p2bQh/80zb3066vFXVr71SH79"
+    "XJJ2l1Xs3FPeqiCfpKfe+OT6sdPy6+eunvFoVkYa+7d2S3HheUPVYMiFO+elZmdllM6Zwv9m7ebidr2Gn398l+kPDiHpzdnfPPfO550OKbzzygsi4TBJ"
+    "+adfW1VTUzpnKknt+4z4bd3W4k8m1svOJGH1pu2jn54eBL7/2j5tWjQhadC9E6e9+3ko4uOmbJfY+H7mqleyMcvfeqRti6YkXPX3yZNnzpb468TtkXRj"
+    "EA6o2hqJleuHB/KCqC44+ag3xwwl6ctFS5964+PUSGRY/7P/0u5AkrpedvvStZtK50wladHytQ9Om3XBSV0uOu1YklZt3Db6qelHH9Z2aL8zSTrrpjEf"
+    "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"
+    ),
+    "leave": (         # the red "Leave Run" button, bottom left: it is there while a stage's cards are up
+    "iVBORw0KGgoAAAANSUhEUgAAAGoAAAAWCAIAAACno556AAALBUlEQVRYCe3BfbQXBH0H4OcDF7iAIogKIp4pmsrQFK3VIvBkejCdegHfprGlntRz0hXm"
+    "a1N+NwRShy+Z6fAYI82XKb7cIubLcTZnLWJTSUhTTxpCJycoyGt47/3u0Pm52Lh/jbP9tedJjZjrPxXRgyJ6UEQPiuhBET0oogdF9KCIHhTRgyJ6UEQP"
+    "iuhBEdtL7X2r7RXRgyJ6UEQPiuhBET0oogdF9KCIHhTRgyJ6UEQPiuhBEf8pNewGoQhFKE2hCEUoTaEIRShNoQhFKE2hCEUoTaEIRShNoQhFKE2hCEUo"
+    "TaEIRShNoQhFKE2hCEUoTaEIRShNoQhFKE2RGnatKjtKVNlRosqOElV2lKiyo0SVHSWq7ChRZUeJKjtKVNlRosqOElV2lKiyo0RVao+rhCJRJRSJKqFI"
+    "VAlFokooElViU9fG97pX75rdBrUMViSqhCJRJRSJKqFIVAlFokooElVCkagSikSVUCSqNtXGNZ3vdOlS1ZKWob336t97oCqhSFQJRaJKKBJVQpGoEopE"
+    "lVAkqoQiUSUUiSqhSFSJ1NCv2Alvbn1j4fqFXbowfuCEI1uP9L/vza1vLFy/sEuXD0XGtI6ZMODoPunj/1BqyPm2KaKpiKYimopoKoIFGxa1Th43cd68"
+    "JTfc8MKM6780eCrRVERTEU1FNBXRVERTEU1FNBVZsGFR6+Rxn7v77t59+2Lr++//atGiZ6ZNG7q69+m7nkgRTUU0FdFURFMRTUU0FdFURFMRv5cafLYi"
+    "VEkUoUqiCFUSRaiSKEKVZP76xw+4+qLx7e2vPvbYo5MmXzH4LFUSRazuWru+Ng/QulfL4BSJ8u/dazd1b96996D3uja09uo7JAPf7l67R6/B/Xv1VbWx"
+    "trzbtX54y+599Jas7lq3vjYN0G+vliGpCFXzNzxxwNUXjW9vt501r7zyncMPH9/rj0e27Dmi99De6b2ua+Pa2rBHr0FY3fX+oN4DP+jeusUHw3rt3q9X"
+    "H1USRaiSKEKVRBGqJIpQJVGEKomS2vUkQhGKUIQiFKEIRShCEerOTf988DVfObrR+GVHx9+3TZq+658R6s2uNYu2vLS6e33ZZnCvAae0HrFbWhdsef43"
+    "XWtDaWrRq1N3//Q9f8D4zdU5f/OPt1bnwPT7TN+DF3/wxjvd6xF26zXglNYj9us9lNy56Z8Ovmba0Y3Gqp/97LlvfGOX4cMn3nRTS//+C844Y/mDD2L3"
+    "XgMP77PvM797Bb2l6FYIRYvex/Yb/Ym+oyhCEYpQhCIUoQhFKEIRiqQGTlAkqoQiFKFIVAlFKEKRqBK3b37+kOmXHtNovNzRcX/bpBkDJ6h6s3vd3235"
+    "+UdOPumY6dP3HD16w9tv/2jmzKXz5remZei4Pzll7txB++zz0gMPHHraaSuXLFm+YMFxs2fffcIJu7345oburf0/N37Kd7/bceGFyxcsOOTkk4+ZPn3P"
+    "0aM3vP32j2bOXDpv/oX9jxyeAbdvef6Q6Zce02i83NFxb1sbzn700dFtbf/49a+PmTJlwO6733rooZvfe+8z11wz4aqrOi64oLq7J91110sPPjhi7NjB"
+    "++33/Lx5//DVr07qfeDYPsMUoQhFokooQhGKRJVQhCKUVL/R/psqiR1VSfxXt259Y3TjyuMajeUdHfe0tV3XbzRu3vqrwScce87ChbZzx4QJa15//dJX"
+    "XmkdNMiH1q1cuWLx4sOmTHn1ySfvmjgxybSlS4cfdthPbrvtl48/fs7ChbZzx4QJQ3/y0ukte9+69Y3RjSuPazSWd3R8t61tl732unjx4iH77ffwBRdM"
+    "mTsXNx566NvLl591//1HnHnm0zNndnd2Htfebjs/uOSSpbd862t9P9ILVRI7qpLYUZXE76XbTrmJMe3txzcayzo65rW13ch7XMvFzz47avz4Fx966PuX"
+    "XTb13nv3HzfuiRkzMHH69PdWrPjBFVd85tJL9z3qqHWrVt11yimXLFmS5JZPfWq3ESPOWbCg83e/m33wwZ+/555R48e/+NBD37/ssqn33rv/uHFPzJix"
+    "rNG4hJsY095+fKNhO1s3bfrGIYc0VqzA9Ycd9ttly/7igQfGnnHGU7NmdXd2Tmw0tqxb9/DFF48+/vgjzzrrnddem3XQQV9lpJ2SLZpCaQqlKZSmUJpC"
+    "cSOHt7ef2Ggs7ei4s63tr3ib+7lu1ardRoywnTsnTx576qkfP+usJ667btFVV338vPM+f9dda1et+trIkX95992fmDr15aeeGjRs2D4f/eiT11//6JVX"
+    "Xrdq1W4jRtjO3MmTP3j00fOZw+Ht7Sc2Grbzy6efvuXYY7/9wQe9WlpmH3HEW0uXnr9gwdgpUx6fNaurs/PERmNpR8fctrZ9jjjir194obur6+K+fc/r"
+    "7h5jm1CaQmkKpSmUplC2yXo7ZQ5Htref3Gi80NFxW1ubD1313HMHjhu3/Mknfzh7dr+BA/sPHrz4vvvaZsw46ZprVr/55sNXXnn8ZZf90VFHvbdq1aUj"
+    "Rw4ZOXL2q6/27d8fG1avvvLAAzevW3fVc88dOG7c8ief/OHs2f0GDuw/ePDi++6byseYw5Ht7Sc3Gr/66U8Xzpo1/OCDT58zp7ur64pRoy596qlhBx30"
+    "L9/73vInnjjrW98aMHjwwlmzujs7T240/u3hh28/9dR9Dj10xksv4Yt9+pzb2XmYnZI1hCIUoQhFKEIRilCEIhR/w8cajSnt7Z1bt25Zv97vrfrFLxbd"
+    "fPO0Rx7xoeru/vL++3d3ds555ZXWXXf1oXdXrrx4331bOenaa9uuvhrzL7rohW9/uy8jJk2a9sgjPlTd3V/ef//xK1Ycyw18rNGY0t7+r489dvOkSUlu"
+    "fO21YQcc8MiMGZvff//sOXNs57GZM7s6O6e0t/9swYJvnnbayDFjrl+2DFNbWs7r6jqcIhShCEUoQhGKUIQiFCG/tVNuZcipp375nnv6tLb60Iply6Yd"
+    "dtgx55476fLLh40atWXjxmXPPHPL2We3bN68/9FHXzh37uDhw3/84IOfPvPM15csaf/sZ0/k6V12mfXcc+vXrLl24sRzOjsH8U2OPvfcSZdfPmzUqC0b"
+    "Ny575plbzj77zzdv/gTfZOhpp100f/7Cm2/+/tVXD2DshRee3mjccf75zy9a9IWbbjrmnHPWrFz52uLFnz7zzNu/+MXq7v7Sd77zyHXXPfj1r+8yZMjN"
+    "y5ZtWb/+4kMOmcZH7JT8mmgqQhGKaCpCEYpoKpZzB12UplDsRbGask34U45lHisJpelwzuc2XiZ8ki/Y5hfcxzu2iW0+yVR683Pm0kmYzDD+lmIIY3mW"
+    "TkpTL9t02+YElvCObQ5kGi0UoYimIhShiKYiFKEIed3O2sBbbPUH/TmAXvyGtfRjbwbapniLDezBavqzH6F4g17s5w+K37CWfuzNQH+wgVXszp62eYd3"
+    "OYAWNvNr+tPKu+xN8VuGshedvEXYl952VpYTilCEIhShCEUoQhGKUIQiFKEIRShCEYpQhCIUoQhFKEIRilCEIhShCEUoQhGKUIQiFKEIRShCEYpQhCIU"
+    "oQhFKEIRilCEIhQhL1KEIhShCEUoQhGKUIQiFKEIRShCEYpQhCIUoQhFKEIRilCEIhShCEUoQhGKUIQiFKEIRShCEYpQhCIUoQhFKEIRilCEIhShCEV+"
+    "SihCEU1FKEIRTUUoQhFNRShCEU1FKEIRTUUoQhFNRShCEU1FKEIRTUUoQhFNRShCEU1FKEIRTUUoQhFNRShCEU1FyLP+3//cfwBJ0AphunbSFQAAAABJ"
+    "RU5ErkJggg=="
+    ),
+}
+PIC_AT = {"results": (22, 330), "return": (222, 551), "completed": (222, 66), "leave": (24, 676)}   # top-left corner in a 1280x720 window
+PIC_ROOM = {"results": (60, 140), "return": (80, 60), "completed": (60, 40), "leave": (30, 24)}     # how far from there it is looked for (x, y)
+RESULTS_FILL = 1.0       # seconds from the results window showing to its rewards and numbers being filled in (as logic's wait)
+PIC_NEED = 0.85          # how alike it must be (1 = the same picture; on her screenshots: 1.00 there, under 0.45 elsewhere)
+PICS = {"img": {}, "off": False, "missed": 0, "since": None, "told": None}
+
+
+def pic_there(img, name):
+    """The window point rectangle (x0, y0, x1, y1) of that button if its picture is in the window picture `img`
+    (only looked for near its place), else None. None too when the window isn't the macro's size."""
+    if PICS["off"] or img is None or (img.shape[1], img.shape[0]) != FIXED_SIZE:
+        return None
+    t = PICS["img"].get(name)
+    if t is None:
+        t = cv2.imdecode(np.frombuffer(base64.b64decode("".join(PIC_PNG[name])), np.uint8), cv2.IMREAD_COLOR)
+        PICS["img"][name] = t
+    th, tw = t.shape[:2]
+    (ax, ay), (rx, ry) = PIC_AT[name], PIC_ROOM[name]
+    h, w = img.shape[:2]
+    x0, y0 = max(0, ax - rx), max(0, ay - ry)
+    x1, y1 = min(w, ax + tw + rx), min(h, ay + th + ry)
+    if x1 - x0 < tw or y1 - y0 < th:
+        return None
+    res = cv2.matchTemplate(img[y0:y1, x0:x1], t, cv2.TM_CCOEFF_NORMED)
+    _lo, score, _p, (bx, by) = cv2.minMaxLoc(res)
+    if score < PIC_NEED:
+        return None
+    return (x0 + bx, y0 + by, x0 + bx + tw, y0 + by + th)
+
+
+def results_soon(brain, size):
+    """v32: Small chest (and Fire Clan): VICTORY was read and Retry isn't clicked yet. Nothing has to be read in
+    that time: the macro waits for two pictures, the Results button and then the results window (see look)."""
+    if PICS["off"] or tuple(size) != FIXED_SIZE:
+        return False
+    v = getattr(brain, "victory_at", None)
+    if brain.stage != "boss" or v is None or brain.chests() != "small":
+        return False
+    r = getattr(brain, "retry_at", None)
+    if (r is not None and r >= v) or getattr(brain, "left_at", None) is not None or brain.stay_until is not None:
+        return False
+    return 0.0 <= mono() - v < 45.0
+
+
+def pic_audit(img, lines):
+    """A whole read while the pictures are being used: if the text shows the Results button or the results window
+    and its picture isn't found, the pictures don't fit this PC (another look of the game's buttons): after two
+    such reads they are switched off until the macro is restarted, and everything is read as before."""
+    h, w = img.shape[:2]
+    miss = None
+    if any(logic.phrase_score("results", logic.normalize(t)) >= 0.85 and len(logic.normalize(t)) <= 9
+           and logic.center(r)[0] < 0.12 * w and 0.3 * h < logic.center(r)[1] < 0.7 * h for t, r in lines):
+        if pic_there(img, "results") is None:
+            miss = "Results button"
+    if miss is None and logic.has_phrase(lines, "return", 0.9) and logic.has_phrase(lines, "obtained rewards", 0.8):
+        if pic_there(img, "return") is None:
+            miss = "results window"
+    if miss is None:
+        return
+    PICS["missed"] += 1
+    if PICS["missed"] >= 2 and not PICS["off"]:
+        PICS["off"] = True
+        log(f"(button pictures: the {miss} is on the screen but its picture doesn't match on this PC: the pictures "
+            "are off until the macro is restarted, the text is read as before. Send me this line.)")
+
+
+# --- v32: the cards, known by their pictures -------------------------------------------------------------------------
+# (XinRosa, Dec 7: "picking cards should be near instant too". Reading a card screen takes two looks of about a
+#  second each. A card's art never changes, so: the first time a card is read, a picture of its art is kept
+#  together with the text that was read off it (card_learn; in the folder card_pics next to the macro, per PC,
+#  like spots.json). From then on, while a stage's last area is being fought, the macro looks many times a second
+#  whether known cards have landed in their places (card_see: no reading), and hands the brain the remembered text
+#  of exactly those cards: it picks from your list as always, only at once. A card it doesn't know yet is read
+#  the usual way that time, and learned.)
+CARD_DIR = ROOT / "card_pics"
+CARD_BOX = (92, 172, 14)       # the art above a card's title, in a 1280x720 window: half its width; from / to above the
+#                                title's top (measured on XinRosa's own card screen, Dec 7: the whole art is in it)
+CARD_NEED = 0.90
+CARD_NAME = (125, 4, 52)       # the card's name under its art: half the strip's width; from above / to below the title's top
+CARD_NAME_NEED = 0.85          # (XinRosa, Dec 7: Showdown and Overload have the same art. Different names are 0.2 to
+#                                0.5 alike on her card screens, the same name is 1.0: the game draws it the same every time)
+CARD_CUT = list(CARD_BOX) + list(CARD_NAME)     # how the kept pictures were cut (kept in the index)
+CARD_SLACK = 10                # a card's art is looked for this far around its learned place (the title's box, which the
+#                                place is taken from, is read a few pixels differently each time)
+CARDS_MEM = {"loaded": False, "cards": [], "layouts": [], "told": None, "last": None}
+
+
+def card_mem_load():
+    if CARDS_MEM["loaded"]:
+        return
+    CARDS_MEM["loaded"] = True
+    try:
+        data = json.loads((CARD_DIR / "index.json").read_text(encoding="utf-8"))
+        if list(data.get("box") or []) != CARD_CUT:
+            return                  # (pictures kept by a build that cut them differently, or without the name: learned afresh)
+        for e in data.get("cards", []):
+            im = cv2.imread(str(CARD_DIR / e["file"]), cv2.IMREAD_GRAYSCALE)
+            nm = cv2.imread(str(CARD_DIR / e["name"]), cv2.IMREAD_GRAYSCALE)
+            if (im is not None and im.shape == (CARD_BOX[1] - CARD_BOX[2], 2 * CARD_BOX[0])
+                    and nm is not None and nm.shape == (CARD_NAME[1] + CARD_NAME[2], 2 * CARD_NAME[0])):
+                CARDS_MEM["cards"].append({"file": e["file"], "name": e["name"], "img": im, "nimg": nm,
+                                           "lines": [(str(t), tuple(int(v) for v in r)) for t, r in e["lines"]]})
+        CARDS_MEM["layouts"] = [[tuple(int(v) for v in p) for p in lay] for lay in data.get("layouts", [])
+                                if 2 <= len(lay) <= 3]
+    except Exception:
+        CARDS_MEM["cards"], CARDS_MEM["layouts"] = [], []
+
+
+def card_mem_save():
+    try:
+        CARD_DIR.mkdir(exist_ok=True)
+        data = {"size": list(FIXED_SIZE), "box": CARD_CUT,
+                "cards": [{"file": c["file"], "name": c["name"], "lines": [[t, list(r)] for t, r in c["lines"]]}
+                          for c in CARDS_MEM["cards"]],
+                "layouts": [[list(p) for p in lay] for lay in CARDS_MEM["layouts"]]}
+        tmp = CARD_DIR / "index.json.new"
+        tmp.write_text(json.dumps(data), encoding="utf-8")
+        os.replace(tmp, CARD_DIR / "index.json")
+    except Exception:
+        pass
+
+
+def card_at(gray, ax0, ay0, ax1, ay1):
+    """The known card in this part of the grey window picture: its art must be there AND, right under it, its name
+    (two cards can share one art: Showdown and Overload do). (index, (x, y) of the art, how alike), or
+    (None, (0, 0), the best art score) when no known card is there."""
+    h, w = gray.shape[:2]
+    region = gray[ay0:ay1, ax0:ax1]
+    half, up0, _up1 = CARD_BOX
+    nhalf, nup, ndown = CARD_NAME
+    dx, dy = half - nhalf, up0 - nup            # (the name strip's corner, from the art's corner)
+    best, who, at, top = 0.0, None, (0, 0), 0.0
+    for i, c in enumerate(CARDS_MEM["cards"]):
+        t = c["img"]
+        if region.shape[0] < t.shape[0] or region.shape[1] < t.shape[1]:
+            continue
+        _lo, s_, _p, loc = cv2.minMaxLoc(cv2.matchTemplate(region, t, cv2.TM_CCOEFF_NORMED))
+        top = max(top, float(s_))
+        if s_ < CARD_NEED:
+            continue
+        px, py = ax0 + loc[0], ay0 + loc[1]
+        nx0, ny0 = px + dx - 2, py + dy - 2
+        nx1, ny1 = nx0 + 2 * nhalf + 4, ny0 + nup + ndown + 4
+        if nx0 < 0 or ny0 < 0 or nx1 > w or ny1 > h:
+            continue
+        n_ = float(cv2.minMaxLoc(cv2.matchTemplate(gray[ny0:ny1, nx0:nx1], c["nimg"], cv2.TM_CCOEFF_NORMED))[1])
+        if n_ < CARD_NAME_NEED:
+            continue
+        if s_ + n_ > best:
+            best, who, at = float(s_ + n_), i, (px, py)
+    return who, at, (best / 2.0 if who is not None else top)
+
+
+def card_learn(img, lines, size, cfg):
+    """The brain just picked from a card screen it READ (not one known by pictures): keep each card's art and its
+    text. Only in the macro's window size, only when 2 or 3 cards were read cleanly. Returns how many were new."""
+    try:
+        if (img.shape[1], img.shape[0]) != FIXED_SIZE or PICS["off"]:
+            return 0
+        card_mem_load()
+        found = [c for c in logic.find_cards(lines, size) if c["card"] or logic.card_rank(c, cfg["cards"]) is not None]
+        if not 2 <= len(found) <= 3 or any("chosen" in logic.normalize(c["text"]) for c in found):
+            return 0
+        half, up0, up1 = CARD_BOX
+        nhalf, nup, ndown = CARD_NAME
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        gh, gw = gray.shape[:2]
+        boxes = []
+        for c in found:
+            a, b, cc, d = c["title"]
+            cx = (a + cc) // 2
+            x0, y0, x1, y1 = cx - half, b - up0, cx + half, b - up1
+            if x0 < 0 or y0 < 0 or x1 > gw or y1 > gh or cx - nhalf < 0 or cx + nhalf > gw or b + ndown > gh:
+                return 0
+            boxes.append((x0, y0, x1, y1))
+        new = 0
+        for c, (x0, y0, x1, y1) in zip(found, boxes):
+            who, _at, _score = card_at(gray, max(0, x0 - CARD_SLACK), max(0, y0 - CARD_SLACK),
+                                       min(gw, x1 + CARD_SLACK), min(gh, y1 + CARD_SLACK))
+            if who is not None or len(CARDS_MEM["cards"]) >= 120:
+                continue
+            name = re.sub(r"[^a-z0-9]+", "_", logic.normalize(c["lines"][0][0]))[:30].strip("_") or "card"
+            file = f"{name}_{len(CARDS_MEM['cards']) + 1}.png"
+            nfile = file[:-4] + "_name.png"
+            nx0, ny0 = x0 + half - nhalf, y0 + up0 - nup       # (the name strip, cut from the same corner as the art)
+            strip = gray[ny0:ny0 + nup + ndown, nx0:nx0 + 2 * nhalf]
+            CARD_DIR.mkdir(exist_ok=True)
+            cv2.imwrite(str(CARD_DIR / file), gray[y0:y1, x0:x1])
+            cv2.imwrite(str(CARD_DIR / nfile), strip)
+            CARDS_MEM["cards"].append({"file": file, "name": nfile, "img": gray[y0:y1, x0:x1].copy(), "nimg": strip.copy(),
+                                       "lines": [(t, (r[0] - x0, r[1] - y0, r[2] - x0, r[3] - y0)) for t, r in c["lines"]]})
+            new += 1
+        lay = sorted((x0, y0) for x0, y0, _x1, _y1 in boxes)
+        if not any(len(k) == len(lay) and all(abs(p[0] - q[0]) <= 8 and abs(p[1] - q[1]) <= 8 for p, q in zip(k, lay))
+                   for k in CARDS_MEM["layouts"]) and len(CARDS_MEM["layouts"]) < 12:
+            CARDS_MEM["layouts"].append(lay)
+            new += 1
+        if new:
+            card_mem_save()
+            log(f"(card pictures: {len(CARDS_MEM['cards'])} cards known now; a screen of known cards is picked "
+                "without reading from here on)")
+        return new
+    except Exception as exc:
+        log(f"(card pictures: couldn't keep this one: {type(exc).__name__}: {exc})")
+        return 0
+
+
+def card_see(img):
+    """The text lines of the card screen if it is up and every card on it is known by its picture (the remembered
+    text of those cards, at their places, plus the "Choose a card" title), else None. No reading.
+    A card counts as known only when its art and, under it, its name are both there (XinRosa, Dec 7: Showdown and
+    Overload have the same art; her 05:24 screen "Showdown | Showdown" was those two). Two more safeguards: the
+    same card can't be in two places, and the cards must be found the same, in the same places, on two looks in a
+    row (they fly in)."""
+    if PICS["off"] or (img.shape[1], img.shape[0]) != FIXED_SIZE:
+        return None
+    card_mem_load()
+    if not CARDS_MEM["cards"] or not CARDS_MEM["layouts"]:
+        return None
+    half, up0, up1 = CARD_BOX
+    tw, th = 2 * half, up0 - up1
+    h, w = img.shape[:2]
+    gray = None
+    for lay in sorted(CARDS_MEM["layouts"], key=len, reverse=True):
+        out, sig = [], []
+        for x0, y0 in lay:
+            ax0, ay0 = max(0, x0 - CARD_SLACK), max(0, y0 - CARD_SLACK)
+            ax1, ay1 = min(w, x0 + tw + CARD_SLACK), min(h, y0 + th + CARD_SLACK)
+            if gray is None:
+                gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+            who, (px, py), _score = card_at(gray, ax0, ay0, ax1, ay1)
+            if who is None or any(who == k for k, _x, _y in sig):
+                out = None
+                break
+            sig.append((who, px, py))
+            out += [(t, (r[0] + px, r[1] + py, r[2] + px, r[3] + py)) for t, r in CARDS_MEM["cards"][who]["lines"]]
+        if out:
+            last, now = CARDS_MEM["last"], mono()
+            CARDS_MEM["last"] = (sig, now)
+            steady = (last is not None and 0.02 <= now - last[1] <= 0.6 and len(last[0]) == len(sig)
+                      and all(a[0] == b[0] and abs(a[1] - b[1]) <= 1 and abs(a[2] - b[2]) <= 1
+                              for a, b in zip(last[0], sig)))
+            if not steady:
+                return None
+            return [("Choose a card", (int(0.40 * w), int(0.17 * h), int(0.60 * w), int(0.22 * h)))] + out
+    CARDS_MEM["last"] = None
+    return None
+
+
+def cards_soon(brain, size):
+    """v32: a stage's parts are all played and its card isn't picked yet (the last area is being fought, or the
+    cards are coming up): the time in which card_see looks for known cards many times a second. Not with Fast
+    Cards Pick (that clicks without looking), and not before a first card screen was learned."""
+    if PICS["off"] or tuple(size) != FIXED_SIZE or brain.cfg.get("fast_cards"):
+        return False
+    tl = getattr(brain, "timeline", None)
+    if brain.stage not in (1, 2, 3) or not tl or brain.tl_i < len(tl) or brain.tl_end is None:
+        return False
+    if getattr(brain, "picked_at", None) is not None or mono() < brain.tl_end:
+        return False
+    card_mem_load()
+    return bool(CARDS_MEM["cards"] and CARDS_MEM["layouts"])
+
+
 LAST_FULL_READ = [0.0]
+FAST_START = {"until": 0.0}     # v32: Auto raid / the queue just went into a raid: the countdown banner is watched quickly
+AUTO_VERIFY = {"at": None, "who": ""}   # v32: T was pressed on the way in: the Auto button is checked after part 1
+SHOTS_DIR = ROOT / "shots"      # v32 (test builds): if this folder exists, a few screenshots are kept in it (keep_shot)
+
+
+def banner_lines(img):
+    """v32: only the middle of the window's upper part, where "<raid> / Raid - Tier N / Starting in 3" shows before
+    a raid's first stage: read on its own it takes a fraction of the time of the whole window. (Not as wide as the
+    results window's "Raid Completed" title on the left, so that is never read here.) Rects are window points."""
+    h, w = img.shape[:2]
+    x0, y0, x1, y1 = int(0.34 * w), int(0.14 * h), int(0.66 * w), int(0.40 * h)
+    strip = img[y0:y1, x0:x1]
+    up = 2 if h < 900 else 1         # ("Starting in 3" is small print in a 1280x720 window: enlarged first, like the top bar)
+    if up > 1:
+        strip = cv2.resize(strip, None, fx=up, fy=up, interpolation=cv2.INTER_CUBIC)
+    return [(t, (a // up + x0, b // up + y0, c // up + x0, d // up + y0)) for t, (a, b, c, d) in read_lines(strip)]
+
+
+def starting_soon(brain):
+    """v32: a raid's first stage is about to show: the looks are quick ones (see Brain.waiting_start), also right
+    after Auto raid / the queue went into a raid (FAST_START)."""
+    now = mono()
+    return bool((brain.stage is None and now < FAST_START["until"]) or brain.waiting_start(now))
+
+
+def keep_shot(name, img):
+    """Test builds: keep one screenshot of this moment (shots\\<name>.png) for cutting the button pictures out of.
+    Only when the "shots" folder exists next to the macro, the window has the macro's size and that picture isn't
+    there yet. Never sent anywhere."""
+    try:
+        if img is None or not SHOTS_DIR.is_dir() or (img.shape[1], img.shape[0]) != FIXED_SIZE:
+            return
+        path = SHOTS_DIR / f"{name}.png"
+        if path.exists():
+            return
+        cv2.imwrite(str(path), img)
+        log(f"(test build: kept a screenshot for the button pictures: shots\\{name}.png)")
+    except Exception:
+        pass
 
 
 def wins_boxes(img, rect):
@@ -8359,6 +9303,10 @@ def look(sct, runner, brain, cfg, shot=False):
     rect = client_rect(hwnd)
     if rect is None:
         return None, None, None, None
+    if (rect["width"], rect["height"]) != FIXED_SIZE and mono() - FIXED["checked"] > 5 and fixed_wanted():
+        FIXED["checked"] = mono()        # (v32: a new Roblox window after a rejoin, or it was resized: back to the size)
+        if fixed_window(hwnd):
+            rect = client_rect(hwnd) or rect
     t_look = time.perf_counter()
     if not is_uncovered(hwnd, rect):
         SPEED["front"] += 1
@@ -8367,14 +9315,93 @@ def look(sct, runner, brain, cfg, shot=False):
     time.sleep(0.02)
     img = grab(sct, rect)
     t_read, cpu0 = time.perf_counter(), time.process_time()
-    full = not (getattr(brain, "fast_gate", None) and mono() - LAST_FULL_READ[0] < 1.5)
+    gate = getattr(brain, "fast_gate", None)
+    soon = not gate and starting_soon(brain)
+    # v32, Small chest after VICTORY: nothing to read until two pictures show (results_soon): the Results button
+    # (clicked the moment it is there) and then the results window (read once, a second after it opened, when its
+    # rewards and numbers are filled in; then Retry). The whole window is still read every 1.5 s, as a net.
+    after = not gate and not soon and results_soon(brain, (img.shape[1], img.shape[0]))
+    window_up = None
+    if after:
+        window_up = pic_there(img, "return")
+        if window_up is None:
+            PICS["since"] = None
+        elif PICS["since"] is None:
+            PICS["since"] = mono()
+    else:
+        PICS["since"] = None
+    # v32, list picks: while a stage's last area is fought, known cards are looked for by their pictures; the
+    # whole window is read once a second in that time (a card that isn't known yet is read then, as before)
+    cards = not gate and not soon and not after and cards_soon(brain, (img.shape[1], img.shape[0]))
+    cards_hit, seen = False, None
+    full = not ((gate or soon or after) and mono() - LAST_FULL_READ[0] < (2.5 if soon else 1.5))
+    if cards:
+        # (her test, Dec 7 05:27: with the whole window read every second, two thirds of the time went into
+        #  reading and known cards were picked a second late. Now: the cards are looked for first, always. The
+        #  whole window is read only when the stage is over and its cards aren't known (the red Leave Run button
+        #  is up: every 0.4 s then, so a new card is read as quickly as before), or every 2.5 s as a net.)
+        seen = card_see(img)
+        over = seen is None and pic_there(img, "leave") is not None
+        full = seen is None and mono() - LAST_FULL_READ[0] >= (0.4 if over else 2.5)
+    if after and window_up is not None:
+        # (the results window: its text (title, wins left, raid and tier, the buttons) is there from the start, so
+        #  it is read while the rewards and numbers fill in: see below. Again every 0.3 s while it stays up.)
+        full = mono() - PICS["since"] >= 0.3 and mono() - LAST_FULL_READ[0] >= 0.3
     if not full:
         lines = []   # (Speedrun, waiting for the area counter: only the top bar, read quickly; the whole screen
                      #  is still read every 1.5s so a results / defeat screen is never missed)
+        if soon and brain.expect == 1:
+            # v32: stage 1 is coming (Retry, or Auto raid went in): the countdown banner, read on its own, so part 1
+            # starts the moment it shows (XinRosa's video: you can move as soon as "Starting in 3" is up).
+            lines = banner_lines(img)
+        elif after and window_up is None:
+            button = pic_there(img, "results")
+            if button is not None:
+                lines = [("Results", button)]          # (the brain clicks it, as when it is read: Brain.on_boss)
+                if PICS["told"] != brain.victory_at:
+                    PICS["told"] = brain.victory_at
+                    log(f"(picture: the Results button is there, {mono() - brain.victory_at:.1f}s after VICTORY was read)")
+        elif cards:
+            if seen:
+                lines, cards_hit = seen, True
+                if CARDS_MEM["told"] != brain.stage_since:
+                    CARDS_MEM["told"] = brain.stage_since
+                    log("(picture: the cards on the screen are known ones: picked without reading)")
     else:
         lines = read_lines(img)
         LAST_FULL_READ[0] = mono()
-    hud, hud_lines = read_hud(img)
+        if after:
+            pic_audit(img, lines)
+        if after and window_up is not None and PICS["since"] is not None:
+            # the reading took its time: what is left of the second the window needs to fill in is waited here,
+            # then a fresh picture of the (now filled in) window goes on to the key check; Retry follows at once
+            title = pic_there(img, "completed")
+            by_pic = title is not None and not logic.has_phrase(lines, "raid completed", 0.8)
+            if by_pic:
+                # (XinRosa's test, Dec 7 05:23: Retry came 3 s after Results, not 1.3: most likely the title wasn't
+                #  read on this early read and the brain waited for it. A won raid's title is known by its picture.)
+                lines = lines + [("Raid Completed", title)]
+            took = mono() - PICS["since"]
+            left = RESULTS_FILL - took
+            if left > 0:
+                pause(left)
+            fresh = grab(sct, rect)
+            if pic_there(fresh, "return") is not None:
+                img = fresh
+            if PICS.get("told_win") != PICS["since"]:
+                PICS["told_win"] = PICS["since"]
+                log(f"(picture: the results window was read {took:.1f}s after it came up"
+                    + (", its title known by its picture" if by_pic else "")
+                    + f"; {len(lines)} pieces of text; going on {mono() - PICS['since']:.1f}s after it came up)")
+    PICS["live"] = bool(after or cards)       # (for the main loop: these looks follow each other without a pause)
+    if (after or cards) and not full:
+        hud, hud_lines = logic.parse_hud([]), []      # (the top bar isn't needed for this: nothing is read at all)
+        if cards_hit:
+            hud["cards_pic"] = True                   # (the brain: these cards have landed, no waiting for them)
+    else:
+        hud, hud_lines = read_hud(img)
+    if after and window_up is not None and PICS["since"] is not None:
+        hud["results_since"] = PICS["since"]      # (when the results window came up: the brain's 1 s starts there)
     h, w = img.shape[:2]
     obs = logic.Observation(lines, hud, (w, h), mono(),
                             green=lambda: find_green(img), yellow=lambda: find_yellow(img),
@@ -8463,6 +9490,8 @@ def main():
     for name, state, text in startup_checks():
         if state in ("warn", "bad"):
             log(f"{'!! ' if state == 'bad' else ''}Startup check: {name}: {text}")
+        elif name == "Update":
+            log(f"Update check: {text}")
     SHARED["ready"] = True
     set_title()
     threading.Thread(target=watch_f7, daemon=True, name="F7").start()
@@ -8483,6 +9512,7 @@ def main():
             brain.last_results_at = None  # (time spent OFF isn't part of raids per hour)
             brain.known_at = None
             mine = foreground_roblox()
+            fixed_window(mine or find_roblox_window(), force=True)      # (v32: the one window size)
             if mine:
                 runner.hwnd = mine  # the Roblox window you were in when you pressed F7
                 log("Macro is ON, working in the Roblox window you were in. It takes over the keyboard and mouse: "
@@ -8498,6 +9528,8 @@ def main():
             webhook_off()
             ENTERED.update(raid=None, tier=None)
             brain.raid_entered = None           # (the macro is off: the next raid may be one you start yourself)
+            AUTO_VERIFY["at"], FAST_START["until"] = None, 0.0
+            PICS.update(live=False, since=None)
             log("Macro is OFF.")
         set_title()
 
@@ -8558,6 +9590,7 @@ def main():
                         label_tries=0, glow_ok=None, glow_miss=0)
             gems_reset()
             mine = foreground_roblox()
+            fixed_window(mine or find_roblox_window(), force=True)      # (v32: the one window size)
             runner.hwnd = mine or None
             mode = cfg.get("farm_mode", "sway")
             if mode == "points" and len(camp_points()) < 2:
@@ -9550,7 +10583,8 @@ def main():
                     continue
                 # (v28: 0.03, was 0.1: while a part waits for its area, the top bar is looked at as often as the
                 #  reading allows, so the skull's 0 is caught as early as possible)
-                next_tick = mono() + (0.03 if getattr(brain, "fast_gate", None) else cfg["tick"])
+                next_tick = mono() + (0.03 if getattr(brain, "fast_gate", None) or starting_soon(brain)
+                                      or PICS.get("live") else cfg["tick"])
 
                 obs, rect, img, both = look(sct, runner, brain, cfg)
                 if rejoin_on():
@@ -9562,7 +10596,9 @@ def main():
                         runner.told_missing = mono()
                         log("!! Can't see the Roblox window (closed, minimized or can't be brought to the front)")
                     continue
-                SHARED["hud"], SHARED["hud_t"] = obs.hud, mono()
+                if obs.hud.get("title") or not PICS.get("live"):
+                    # (v32: the picture looks don't read the top bar: the window keeps showing the last one read)
+                    SHARED["hud"], SHARED["hud_t"] = obs.hud, mono()
                 raid_gems_tick(obs.lines, brain)
                 before = brain.runs
                 actions = brain.tick(obs)
@@ -9638,8 +10674,29 @@ def main():
                     last_unknown = mono()
                     log("No raid screen seen for 90s (a loading screen, the lobby or a menu?). Waiting. "
                         "'shot' saves what it sees.")
+                if (any(a[0] == "click" and a[2] == "card" for a in actions) and not obs.hud.get("cards_pic")
+                        and getattr(brain, "card_clicks", 0) == 1):
+                    card_learn(img, obs.lines, obs.size, cfg)       # (v32: a card screen that was read: remember it)
+                    keep_shot("cards", img)
+                if SHOTS_DIR.is_dir():           # (test builds only: see keep_shot)
+                    if brain.runs > before:
+                        keep_shot(f"results_window_{brain.last_result or 'unknown'}", img)
+                    if any(a[0] == "click" and a[2] == "Results" for a in actions):
+                        keep_shot("results_button", img)
+                    if (brain.stage == "boss" and brain.victory_at is not None
+                            and 3.0 <= obs.now - brain.victory_at <= 9.0):
+                        keep_shot("after_victory", img)
+                    if getattr(brain, "banner_now", False):
+                        keep_shot("countdown", img)
                 runner.execute(actions, rect)
+                if (AUTO_VERIFY["at"] is not None and not actions and mono() >= AUTO_VERIFY["at"]
+                        and (getattr(brain, "fast_gate", None) or mono() >= AUTO_VERIFY["at"] + 8.0)):
+                    # v32: on the way in T was pressed without waiting to see it take (so part 1 isn't held up):
+                    # now, with part 1 played, the Auto button is looked at again (T once more if it is still grey)
+                    who_, AUTO_VERIFY["at"] = AUTO_VERIFY["who"], None
+                    set_auto_attack(sct, rect, True, who_)
             except Stopped:
+                AUTO_VERIFY["at"] = None
                 STOP.clear()
                 F7_PRESSED.clear()
                 FARM_PRESSED.clear()

@@ -342,6 +342,13 @@ DEFAULT_CONFIG["speedrun"]["ant"] = dict(
 ANT_CHEST = sorted([[0.0, "w", 1.307]] + [[round(0.1 * i, 2), "e", 0.05] for i in range(15)])
 DEFAULT_CONFIG["speedrun"]["ant"]["chest_timeline"] = ANT_CHEST
 DEFAULT_CONFIG["speedrun"]["ant_old"]["chest_timeline"] = ANT_CHEST
+BANNER_DELAY = 0.1     # v32: the first key of stage 1 goes this long after the "Starting in" banner is read. (XinRosa's
+#                        video, Dec 7: "Starting in 3" is readable 0.27 s before she moves. Reading it takes the
+#                        macro about 0.2 s, so with this its first key is never earlier than hers.)
+STAGE_DELAY = 0.3      # v32: the first key of stages 2 and 3 goes this long after their top bar is first read. (XinRosa, Dec 7:
+#                        "they don't have a landing, only a loading screen, so part 1 here could be faster". In her
+#                        clip the first key came 1.0 s after the stage showed. It isn't known how soon the game takes
+#                        keys there, so not at once: a first dash that is swallowed would spoil the path.)
 RAID_NO_SKULL = ("marines",)    # raids where the skull's 0 doesn't start the next part (the area counter does)
 RAID_SMALL_ONLY = ("fire",)     # raids where no chest is opened whatever the Chests setting says
 # (v28, XinRosa Dec 6 22:11: Marines works with Both chests too: its boss part ends in reach of both chests, so the
@@ -676,7 +683,8 @@ def find_cards(lines, size):
         ordered = sorted(g["lines"], key=lambda tr: center(tr[1])[1])
         title_rect = ordered[0][1]
         cards.append({"text": " ".join(t for t, _ in ordered), "point": (int(g["x"]), center(title_rect)[1]),
-                      "card": card_like(ordered)})
+                      "card": card_like(ordered),
+                      "lines": ordered, "title": title_rect})     # (v32: for the card pictures, see champions.card_learn)
     return cards
 
 
@@ -959,6 +967,7 @@ class Brain:
         lines, now = obs.lines, obs.now
         self.now_last = now
         self.fast_gate = None   # (set while a Speedrun part waits for the area counter: then it's watched quickly)
+        self.banner_now = False  # (v32: this look read the "Starting in" banner: stage 1 starts off it, see start_stage)
         job, self.fast_job = self.fast_job, None
         if job and job.get("how") == "loading":
             # Fast Cards Pick clicked until the screen went dark: the card is picked and Next Stage clicked
@@ -1083,6 +1092,7 @@ class Brain:
                 self.note(f"'Starting in' banner: {self.raid_label()} {'boss' if coming == 'boss' else f'stage {coming}'}, "
                           "starting your speedrun recording")
                 title = ("boss",) if coming == "boss" else ("stage", coming)
+                self.banner_now = True
         if (self.expect in (1, 2, 3) and self.stage is None and self.expect_since is not None
                 and now - self.expect_since >= (20.0 if self.expect == 1 else 8.0)):   # (after Retry: loading)
             hud = obs.hud
@@ -1301,7 +1311,9 @@ class Brain:
             # the window opens empty (rewards blank, numbers at 0) and fills in over about a second: wait for that,
             # so the webhook screenshot and the key check see the rewards
             if self.win_seen is None:
-                self.win_seen = now
+                # (v32: when the macro saw the window come up by its picture, the second counts from then)
+                since = obs.hud.get("results_since")
+                self.win_seen = since if since is not None and 0.0 <= now - since <= 10.0 else now
             if now - self.win_seen < 1.0:        # (v24: was 2 s; in XinRosa's video it is filled in after 1 s)
                 return []
         # how did it end? The results panel's title: "Raid Completed", "Raid Lost" (DEFEAT) or "Out of Time"
@@ -1447,7 +1459,10 @@ class Brain:
         best = choose_card(cards, self.cfg["cards"], self.rng) if len(cards) >= 2 else None
         wanted = best is not None and card_rank(best[0], self.cfg["cards"]) is not None
         # let the cards finish appearing (and the floating "+XP" text go away) before choosing
-        if elapsed < 0.6 or (noisy and elapsed < 3.0) or (not wanted and elapsed < 1.2):
+        # (v32: not when the cards were recognised by their pictures: those only match once a card has landed in
+        #  its place, and what is "read" then is what was read off that very card before)
+        sure = bool(obs.hud.get("cards_pic")) and len(cards) >= 2
+        if not sure and (elapsed < 0.6 or (noisy and elapsed < 3.0) or (not wanted and elapsed < 1.2)):
             self._warn_once("cards-wait", "Card screen: waiting for the cards to be fully readable")
             self.last_click.pop("card", None)
             return []
@@ -1651,7 +1666,17 @@ class Brain:
             return self.on_boss(obs)
         return self.on_area(obs, kind)
 
+    def waiting_start(self, now):
+        """v32: True while a stage is about to show (Retry, Next Stage or a card was clicked and it is loading): the
+        macro then looks at the top of the window many times a second (stage 1: the "Starting in" banner; stages 2
+        and 3: their "Raid - Stage N" bar) instead of reading the whole window every time, so the stage's part 1
+        starts with no wait. The whole window is still read every 2.5 s. (Not the boss: its start is fast enough,
+        and it has an intro.)"""
+        return (self.expect in (1, 2, 3) and self.expect_since is not None
+                and 0.0 <= now - self.expect_since < self.expect_for and self.stage != self.expect)
+
     def start_stage(self, obs, kind):
+        quick = kind in (2, 3) and self.waiting_start(obs.now)     # (seen on a quick look: see STAGE_DELAY)
         self.stage, self.stage_since = kind, obs.now
         self.expect = None
         self.walks = 0
@@ -1708,6 +1733,8 @@ class Brain:
             self.timeline, self.tl_i, self.tl_end = ctl, 0, None
             self.tl_tries, self.stuck_rule = 0, curse.get("stuck") or self.cfg.get("stuck")
             self.tl_first = obs.now + curse.get("start_delay", 0.0)
+            self.tl_shift = (BANNER_DELAY if getattr(self, "banner_now", False) and kind == 1 else
+                             STAGE_DELAY if quick else 0.0)
             self.script_on = True
             self.note(f"{self.raid_label()}: your speedrun recording")
         elif kind != "boss" and not self.walks and self.raid_total == 3 and str(kind) in curse.get("scripts", {}):
@@ -1817,6 +1844,12 @@ class Brain:
         if now < ready:
             return []
         keys = part["keys"]
+        shift = getattr(self, "tl_shift", 0.0) if self.tl_i == 0 else 0.0
+        self.tl_shift = 0.0
+        if shift and not part.get("click"):
+            # v32: started off the "Starting in" banner (or, stages 2 and 3, their bar on a quick look): the keys
+            # go BANNER_DELAY (STAGE_DELAY) later, timed inside the part
+            keys = [[round(t + shift, 3), k, held] for t, k, held in keys]
         self.tl_end = now + max(t + held for t, _, held in keys) + (1.5 if part.get("click") else 0)
         self.tl_i += 1
         self.gate_wait = self.gate_open = self.gate_seen = None

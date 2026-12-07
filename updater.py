@@ -18,6 +18,25 @@ FILES = ["champions.py", "logic.py", "gui.py", "updater.py", "webui.py"]    # Py
 ASSETS = ["ui.html"]                                                        # the new window's page
 EXTRAS = ["Launcher.cs", "icons/icon.ico"]   # (ChampionsBot.exe's source and icon: nice to have, never block an update)
 VERSION_FILE = ROOT / "version.txt"
+NOTE_ENV = "CHAMPIONS_UPDATE_NOTE"   # v32: what the update check did at this start, for the log and the window (see note)
+
+
+def _note(state, text):
+    """Keep what the check did ("ok" / "bad" / "off", one line). It goes in the environment so the macro started
+    after an update (a new process) has it too."""
+    try:
+        os.environ[NOTE_ENV] = json.dumps([state, text])
+    except Exception:
+        pass
+
+
+def note():
+    """(state, text) of this start's update check, or None when none ran (or it was an older updater's)."""
+    try:
+        state, text = json.loads(os.environ.get(NOTE_ENV, ""))
+        return (state, text) if state in ("ok", "bad", "off") and isinstance(text, str) else None
+    except Exception:
+        return None
 
 
 def local_version():
@@ -129,20 +148,34 @@ def check(say=print):
     try:  # a test folder: "auto_update": false in config.json, so your own experiments never get replaced
         if json.loads((ROOT / "config.json").read_text(encoding="utf-8")).get("auto_update") is False:
             say("Updates are off in this folder (test folder).")
+            _note("off", "updates are off in this folder")
             return False
     except (OSError, ValueError):
         pass
     url = base_url()
     if not url:
         return False
-    try:
-        remote = int(_get(url + "/version.txt").decode("utf-8").strip())
-    except Exception as exc:  # no internet, wrong address, bad file: just carry on with what we have
-        say(f"Update check skipped ({type(exc).__name__}).")
-        return False
     have = local_version()
+    remote = None
+    for attempt in (1, 2):      # (v32: a second try a moment later: one failed connection isn't "no update")
+        try:
+            remote = int(_get(url + "/version.txt").decode("utf-8").strip())
+            break
+        except Exception as exc:  # no internet, wrong address, bad file: just carry on with what we have
+            if attempt == 1:
+                try:
+                    import time
+                    time.sleep(2)
+                except Exception:
+                    pass
+                continue
+            say(f"Update check skipped ({type(exc).__name__}).")
+            _note("bad", f"couldn't check for a new version ({type(exc).__name__}): this is version {have} and may be "
+                         "old. If it stays like this, open run_gui.bat in the macro folder once.")
+            return False
     if remote <= have:
         say(f"Macro is up to date (version {have}).")
+        _note("ok", f"up to date (version {have})")
         return False
     say(f"New version {remote} found (you have {have}): downloading...")
     try:
@@ -153,6 +186,8 @@ def check(say=print):
             raise ValueError("downloaded files don't look right")
     except Exception as exc:
         say(f"Update not installed ({type(exc).__name__}: {exc}). Carrying on with the current version.")
+        _note("bad", f"version {remote} is out but couldn't be downloaded ({type(exc).__name__}): still on version "
+                     f"{have}. Open run_gui.bat in the macro folder once.")
         return False
     backup = ROOT / "backup" / f"v{have}"
     try:
@@ -171,6 +206,9 @@ def check(say=print):
         for name in FILES + ASSETS:
             if (backup / name).exists():
                 shutil.copy2(backup / name, ROOT / name)
+        _note("bad", f"version {remote} couldn't be installed ({type(exc).__name__}): still on version {have}. Is the "
+                     "macro folder unzipped and not in a protected place?")
         return False
     say(f"Updated to version {remote}. Restarting the macro...")
+    _note("ok", f"updated from version {have} to {remote}")
     return True

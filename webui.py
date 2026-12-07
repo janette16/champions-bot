@@ -86,6 +86,16 @@ NOTES = {22: [
     "Discord & Webhook page: the set-up steps open from a big button now, so it is easy to find.",
     "Pause now has a key: F2 (it shows on the Pause button). It freezes everything exactly where it is — a 5-second walk paused at 2.6s finishes the last 2.4s on resume — and the area-reset, stuck and reconnect timers don't count the paused time. Change or clear F2 on the Hotkeys page.",
     "Discord panel: new \"Reset Character\" button (also !reset). It stops whatever is running and takes your character to Champion City — Forfeit if you're in a raid, Return on a results screen, or Travel there if you're already out in a town.",
+], 32: [
+    "Roblox window: the macro now sets it to one size, 1280x720, when it starts working (F4, F5, F6, F7). It leaves fullscreen or maximized by itself. Only the Roblox window changes, never your screen's resolution. With one size every button is at the same place for everyone.",
+    "Part 1 of a raid now starts the moment the countdown shows (Starting in 3), also on the first raid after Auto raid or the queue goes in. Before, that first raid waited for the Auto button check and started after GO.",
+    "While a raid loads after Retry, the macro watches only the countdown many times a second instead of reading the whole window, so part 1 starts sooner on slower PCs too.",
+    "Stages 2 and 3: part 1 now starts about 0.3 s after the stage shows. Before, it waited for a whole read of the window (about a second, more on slower PCs).",
+    "Small chest (and Fire Clan): after VICTORY the Results button and the results window are now found by their picture instead of by reading. Results is clicked the moment it shows, and Retry one second after the window opens. If the pictures don't match on a PC, the macro notices and reads the text as before.",
+    "Cards from your list: the macro now remembers each card by its picture. The first time a card shows it is read as before; after that a screen of known cards is picked the moment the cards land, without reading. The pictures are kept in the card_pics folder on your PC. Fast Cards Pick is unchanged.",
+    "Card picks click sooner: the first click lands 0.2 s after the mouse moves to the card (it used to rest on the card for almost a second first). Still three clicks.",
+    "Auto raid's way into the raid is a few seconds quicker: the M key opens the Travel menu, the turn to the Raids sign is one hold instead of three taps, the dashes to the gate start as soon as the warp has loaded, and Start is clicked at its remembered place.",
+    "Updates: the log and the Health card now say what the update check did when the macro started (up to date, updated, or why it failed). Before, a failed update was silent and people stayed on an old version without knowing.",
 ], 31: [
     "Marines: the next part now waits for the area counter again, not for the skull. Marines sends reinforcements after the skull has reached 0, so the part could start too early there. The other raids still go by the skull.",
 ], 30: [

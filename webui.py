@@ -86,6 +86,14 @@ NOTES = {22: [
     "Discord & Webhook page: the set-up steps open from a big button now, so it is easy to find.",
     "Pause now has a key: F2 (it shows on the Pause button). It freezes everything exactly where it is — a 5-second walk paused at 2.6s finishes the last 2.4s on resume — and the area-reset, stuck and reconnect timers don't count the paused time. Change or clear F2 on the Hotkeys page.",
     "Discord panel: new \"Reset Character\" button (also !reset). It stops whatever is running and takes your character to Champion City — Forfeit if you're in a raid, Return on a results screen, or Travel there if you're already out in a town.",
+], 34: [
+    "Auto raid, first raid after walking in (Fire Clan, sometimes Ant Hive): the check of the Auto button after part 1 took the button for off although it was on, pressed T (which switched auto attack off) and T again about a second later. The check now compares the button with how it looked before T was pressed on the way in, and leaves it alone when that T took.",
+    "Rejoin page: \"Remove\" on the server link did nothing while \"Rejoin after a disconnect\" was on (it only said: paste your private server link). It now removes the link and switches off what needs it: Rejoin after a disconnect, and the queue's \"rejoin my private server\" switch.",
+    "Way into a raid: when the raid's loading screen hung for more than 90 seconds, the macro gave up and started the whole way in again while the raid was loading, and ended up clicking the Store button inside the raid. Now it keeps waiting while the loading screen is up (up to 5 minutes), and before it tries the way in again it checks whether a raid is already running: if so, it plays it.",
+    "Trips (Travel menu): the macro never starts a trip from inside a raid any more. When the left buttons show Forfeit and no Travel, nothing is clicked (Store sits where Travel is in a town).",
+    "Queue page: the switch \"In a Gem farm step, go to Geto every time he is back\" now follows your steps. It switches on when you add a Geto step and off when your queue has none; you can still change it by hand. It used to stay on after the \"Geto and Gem farm\" preset, so a queue of only raids and gem farm kept leaving for Geto. With this update it is switched off once for every queue that has no Geto step.",
+    "Settings rows: after a search (Ctrl+F) or a jump to a setting, that setting's row turned into a tall, centred box (the big Options box on the Queue page). Fixed.",
+    "Gems this session (window, Discord, webhook) could show far too many gems during raids: the gem total was picked out of everything read off the screen, and in a fight other long numbers are up. During raids it is now read only from the currency bar at the bottom, only in stages 1 to 3, and not during the Geto fight. A rise that turns out to be a misread is taken out of the count again, and the log says so.",
 ], 33: [
     "Auto raid's way into the raid is quicker again. The Raids sign, your raid's card and your tier's row are each remembered where they were the last time, and only that small piece of the window is read (a large part of the window used to be read for each of them: up to a second each). They are still read there before anything is clicked. If one of them isn't where it was, that step is done the old way. The first way in after this update is as before: that's when the places are learned.",
     "The raid menu: after the dash to the gate the macro presses E and looks at your raid's remembered place straight away, so the card is clicked as soon as the menu is open (it used to press E five times, wait, and then read the whole menu).",
@@ -733,6 +741,11 @@ def save_group(name, v):
         account = str(v.get("rejoin_ram_account", "")).strip()
         if via not in ("browser", "app", "ram") or v.get("rejoin_then", "same") not in ("same", "farm"):
             raise ValueError("unknown choice")
+        removed = v.get("rejoin_link") == "" and bool(cfg.get("rejoin_link"))
+        if removed:
+            # v34 (XinRosa: "Remove" on the server link didn't remove it while "Rejoin after a disconnect" was on, it
+            # only said "paste your private server link"): the link goes, and what needs it is switched off with it
+            on = False
         if on and not C.rejoin_uri(link):
             raise ValueError("paste your private server link")
         if on and via == "ram":
@@ -743,6 +756,11 @@ def save_group(name, v):
         cfg_set({"rejoin_on": on, "rejoin_wait": wsec, "rejoin_link": link, "rejoin_then": v.get("rejoin_then", "same"),
                  "rejoin_every_min": every, "rejoin_via": via, "rejoin_ram_account": account,
                  "rejoin_ram_password": pw, "watchdog_min": dog})
+        if removed:
+            if cfg.get("queue_private"):
+                cfg_set({"queue_private": False})
+            say("Server link removed. Auto rejoin is off, and so is the queue's \"rejoin my private server\" switch")
+            return
         say(f"Auto rejoin: on, {wsec}s after a disconnect, {C.REJOIN_VIA.get(via, '')}" if on else "Auto rejoin: off")
     elif name == "clicker":
         h, m, sec, ms = (num(v.get(k) or 0, 0, 10 ** 6, "interval") for k in

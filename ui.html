@@ -394,7 +394,7 @@ select.in option{background:var(--deep)}
 .hero{position:relative;overflow:hidden;display:flex;align-items:center;gap:28px;padding:24px 26px;border-color:rgba(var(--acc-rgb),.3)}
 .hplanet{position:absolute;right:-80px;top:-170px;width:440px;height:440px;border-radius:50%;pointer-events:none;
   background:radial-gradient(circle at 35% 65%,var(--planet-a),var(--planet-b) 55%,transparent 72%);box-shadow:inset 14px -14px 40px rgba(var(--acc-rgb),.3)}
-.hl{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;gap:12px}
+.hero>.hl{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;gap:12px}   /* (v34: only the dashboard's left block. As plain ".hl" it also hit a setting's row after a search or a jump to it, ".row.hl", and turned that row into a tall centred column) */
 .hero h1{margin:0;font:700 32px/1.1 var(--head);letter-spacing:-.02em}
 .hero h1 small{font:500 32px/1.1 var(--head);color:var(--muted)}
 .hchip{display:inline-flex;align-items:center;gap:8px;height:26px;padding:0 10px;border-radius:999px;font:600 12px var(--body);background:rgba(154,160,208,.13);color:var(--soft)}
@@ -765,7 +765,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
       <h2>Options</h2>
       <div class="row" data-search="geto dead wait back within seconds"><label for="geto_wait">Geto is dead: wait for him if he's back within</label><input class="in num" id="geto_wait" data-g="queue_opts" data-k="geto_wait" inputmode="numeric"><span class="unit">seconds</span></div>
       <div class="row" data-search="private server rejoin after raid public"><label for="queue_private">After a raid, rejoin my private server before Geto / gem farm<br><small class="unit">Uses the link and the way set in Rejoin. After a raid you land in a public server.</small></label><span class="sw"><input type="checkbox" id="queue_private" data-g="queue_opts" data-k="queue_private"><span></span></span></div>
-      <div class="row" data-search="gem farm geto queue step go to him when he is back alive"><label for="gem_geto">In a Gem farm step, go to Geto every time he is back<br><small class="unit">Only for the Queue (F5) and its presets. F4 and F7 have their own choice on Raids &amp; Paths.</small></label><span class="sw"><input type="checkbox" id="gem_geto" data-g="gem_geto" data-k="gem_geto"><span></span></span></div>
+      <div class="row" data-search="gem farm geto queue step go to him when he is back alive"><label for="gem_geto">In a Gem farm step, go to Geto every time he is back<br><small class="unit">It follows your steps: on when you add a Geto step, off when the queue has none. You can still switch it by hand. Only for the Queue (F5) and its presets. F4 and F7 have their own choice on Raids &amp; Paths.</small></label><span class="sw"><input type="checkbox" id="gem_geto" data-g="gem_geto" data-k="gem_geto"><span></span></span></div>
       <div class="note" data-note="gem_geto"></div>
       <div class="note" data-note="queue_opts"></div>
     </div>
@@ -1315,7 +1315,8 @@ $("#accent-reset").onclick = () => { looks.ui_accent = ""; applyLooks(); saveLoo
 for (const id of ["ui_effect", "ui_reduce"]) document.getElementById(id).addEventListener("change", e => { looks[id] = e.target.checked; applyLooks(); });
 
 /* ---- queue page ---- */
-let qsteps = [], qdirty = false, qInit = false;
+let qsteps = [], qdirty = false, qInit = false, qGeto = null;   // (qGeto, v34: did the saved steps have a Geto step?)
+const hasGeto = steps => steps.some(x => x.type === "geto");
 function stepName(s) {
   if (s.type === "geto") return "Geto";
   if (s.type === "gem") return s.until === "hour" ? "Gem farm until xx:00" : s.minutes === 0 ? "Gem farm · non-stop" : "Gem farm · " + (s.minutes || 15) + " min";
@@ -1348,7 +1349,18 @@ function qmove(a, b) { if (b < 0 || b >= qsteps.length) return; const [s] = qste
 async function qsave(msg) {
   drawQueue(); qdirty = true;
   const r = await post({ a: "queue", steps: qsteps });
-  if (r.ok) { qsteps = r.steps.map(s => { const c = Object.assign({}, s); delete c.name; return c; }); drawQueue(); note("queue", msg || "Saved", "ok"); }
+  if (r.ok) {
+    qsteps = r.steps.map(s => { const c = Object.assign({}, s); delete c.name; return c; }); drawQueue();
+    // v34 (XinRosa: "it's confusing people"): the Geto switch in Options follows the steps. A Geto step comes in: on.
+    // The last Geto step goes: off. Steps changed without that: the switch stays as you set it.
+    const has = hasGeto(qsteps), g = $("#gem_geto"); let told = "";
+    if (qGeto !== null && has !== qGeto && g && g.checked !== has) {
+      g.checked = has; g.dispatchEvent(new Event("change", { bubbles: true }));
+      told = has ? " \u00b7 Geto switch (Options) is on now: your queue has a Geto step" : " \u00b7 Geto switch (Options) is off now: no Geto step in your queue";
+    }
+    qGeto = has;
+    note("queue", (msg || "Saved") + told, "ok");
+  }
   else note("queue", r.error || "not saved", "bad");
   qdirty = false;
 }
@@ -1369,7 +1381,7 @@ document.addEventListener("click", e => {
   qsave("Added: " + stepName(s)).then(() => { if ($("#n-queue").classList.contains("bad")) { qsteps = before; drawQueue(); } });
 });
 
-/* ---- queue presets (v26): ready-made step lists. Two of them also set the Geto switch (Options below) ---- */
+/* ---- queue presets (v26): ready-made step lists. Three of them also set the Geto switch (Options below); "1 Raid and Geto" leaves it to the steps (v34: a Geto step coming in switches it on, see qsave) ---- */
 const QPRESETS = {
   gem: { name: "Gem farm only", steps: [{ type: "gem", minutes: 0 }], geto: false,
          about: "Gem farm only: the farm picked on the Gem Farm page, non-stop. It never leaves for Geto (the Geto switch in Options is off now)." },
@@ -1377,8 +1389,8 @@ const QPRESETS = {
               about: "Geto and Gem farm: Geto first, then the gem farm, and back to Geto every time he is alive again, about every 5 minutes (the Geto switch in Options is on now)." },
   raid_geto: { name: "1 Raid and Geto", steps: [{ type: "raid", until: "raids", n: 1 }, { type: "geto" }],
                about: "1 Raid and Geto: one raid, then Geto, again and again. When the hour's 15 wins are used up it farms gems until xx:00 and still goes to Geto." },
-  raids_gem: { name: "15 Raids then gem farm until Raid reset", steps: [{ type: "raid", until: "wins" }, { type: "gem", until: "hour" }],
-               about: "15 Raids then gem farm until Raid reset: raids until the hour's 15 wins are used, then the gem farm until xx:00 when the wins are back, again and again (the same loop as F4)." },
+  raids_gem: { name: "15 Raids then gem farm until Raid reset", steps: [{ type: "raid", until: "wins" }, { type: "gem", until: "hour" }], geto: false,
+               about: "15 Raids then gem farm until Raid reset: raids until the hour's 15 wins are used, then the gem farm until xx:00 when the wins are back, again and again (the same loop as F4). It never leaves for Geto (the Geto switch in Options is off now)." },
 };
 let qArmed = null, qArmTimer = 0;
 function qDisarm() { clearTimeout(qArmTimer); if (qArmed) { const b = $('[data-qpreset="' + qArmed + '"]'); b.textContent = QPRESETS[qArmed].name; b.classList.remove("armed"); } qArmed = null; }
@@ -1989,7 +2001,9 @@ $("#discord-panel").onclick = async () => { const r = await post({ a: "discord_p
 $("#whtest").onclick = async () => { await saveGroup("webhook"); const r = await post({ a: "webhook_test" }); note("webhook", r.ok ? "Test sent: check your Discord channel" : r.error, r.ok ? "ok" : "bad"); };
 document.addEventListener("click", e => {   // "Remove": the only way a saved link / URL / password is wiped
   const b = e.target.closest("[data-remove]"); if (!b) return;
-  const i = document.getElementById(b.dataset.remove); i.value = ""; i.dataset.clear = "1"; saveGroup(i.dataset.g);
+  const i = document.getElementById(b.dataset.remove); i.value = ""; i.dataset.clear = "1";
+  if (b.dataset.remove === "rejoin_link") { for (const id of ["rejoin_on", "queue_private"]) { const c = document.getElementById(id); if (c) c.checked = false; } }   // (v34: no link, so what needs it goes off with it; the macro does the same when it saves)
+  saveGroup(i.dataset.g);
 });
 function arm(btn, action, label) {
   let t = 0;
@@ -2084,7 +2098,7 @@ function render(s) {
     });
     if (!s.queue.steps.length) dq.append(el("div", "note", "No steps yet: press Edit to add some."));
   }
-  if (!qdirty && (page !== "queue" || !qInit)) { qInit = true; const fresh = s.queue.steps.map(q => { const c = Object.assign({}, q); delete c.name; return c; }); if (JSON.stringify(fresh) !== JSON.stringify(qsteps)) { qsteps = fresh; drawQueue(); } }
+  if (!qdirty && (page !== "queue" || !qInit)) { qInit = true; const fresh = s.queue.steps.map(q => { const c = Object.assign({}, q); delete c.name; return c; }); qGeto = hasGeto(fresh); if (JSON.stringify(fresh) !== JSON.stringify(qsteps)) { qsteps = fresh; drawQueue(); } }
   if (!filled) { fillSettings(s.cfg); looks = { ui_theme: s.cfg.ui_theme, ui_accent: s.cfg.ui_accent, ui_effect: s.cfg.ui_effect, ui_reduce: s.cfg.ui_reduce }; applyLooks(); }
   else for (const i of $$("[data-secret]")) if (!i.dataset.touched) i.placeholder = s.cfg[i.dataset.secret] ? "Saved. Type here to replace it" : "Not set";
   setText("tipright", s.ready ? "" : "Loading the screen reader…");

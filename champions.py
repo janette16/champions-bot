@@ -2674,6 +2674,32 @@ def fast_cards_upgrade(user):
     return changes
 
 
+GETO_SWITCH_KEY = "gem_geto_v34"
+
+
+def geto_switch_upgrade(user):
+    """v34 (XinRosa, Dec 7: people's queues went to Geto in their gem step although they had no Geto step: the
+    "Geto and Gem farm" preset had switched "In a Gem farm step, go to Geto every time he is back" on, and it stayed
+    on for the queue they built afterwards). From v34 the Queue page keeps that switch in step with the steps; this
+    is the same for what is saved already, once per PC: a queue without a Geto step gets the switch off, also inside
+    saved profiles. It is never switched ON here. Returns the changes to save ({} if this was done before)."""
+    if user.get(GETO_SWITCH_KEY) is True:
+        return {}
+
+    def off(d):
+        q = d.get("queue")
+        q = q if isinstance(q, list) else DEFAULT_QUEUE
+        return bool(d.get("gem_geto")) and not any(isinstance(x, dict) and x.get("type") == "geto" for x in q)
+    changes = {GETO_SWITCH_KEY: True}
+    if off(user):
+        changes["gem_geto"] = False
+    profs = user.get("profiles")
+    if isinstance(profs, dict) and any(isinstance(p, dict) and off(p) for p in profs.values()):
+        changes["profiles"] = {name: (dict(p, gem_geto=False) if isinstance(p, dict) and off(p) else p)
+                               for name, p in profs.items()}
+    return changes
+
+
 def start_camp_setup():
     """Window button / command: save the street's 3 camp spots one by one (mouse over the camp, F8): the ones End
     and the queue's gem step click at the Curse City street spot, whatever farm is picked for F6."""
@@ -2810,15 +2836,26 @@ def read_gems(sct, rect):
 # something is started (F4, F5, F6, F7, a button) and is back at 0 once everything is stopped; and a higher total
 # only counts once the NEXT reading agrees with it, so one misread digit (312,289 read as 342,289) never shows.
 SGEMS = {"last": None, "last_t": 0.0, "pend": None, "gained": 0, "secs": 0.0, "odd": None, "odd_n": 0,
-         "looked": 0.0, "idle": False}
+         "looked": 0.0, "idle": False, "rises": [], "odd_told": -1e9}
 SGEMS_STEP = 50000      # (more than this between two readings isn't farming: a misread, or gems bought / traded)
 SGEMS_GAP = 600.0       # (no reading for this long: that time and its gems don't count)
+SGEMS_UNDO = 600.0      # v34: a drop of the total takes the rises counted in the last this-many seconds out again
 SGEMS_LOCK = threading.Lock()       # (the raid loop and the queue's Geto both hand in readings)
+# v34 (Rin's webhook, Dec 7: "+1,979,296 Gems this session (190,445 per hour)" after 8.5 hours of Fire Clan Tier 12;
+# his log: the total went from 17,000 to 49,000 that whole day). Two changes:
+#  - during raids the gem total used to be picked out of ALL the text read off the window ("the number right of the
+#    longest number"): in a fight other long numbers are up. Now only the currency bar's strip counts (GEM_STRIP,
+#    the gem farm's own box), and only in stages 1 to 3 (not at the boss: chests, rewards, the results window).
+#  - a rise that was counted and then turns out wrong (the total reads lower again, three readings in a row) is
+#    taken out of the count again. Gems only go down by spending them (summons), which nobody does while the macro
+#    has the keyboard and mouse; if it does happen, the count loses the last SGEMS_UNDO seconds' rises at most.
+GEM_STRIP = (0.15, 0.78, 0.85, 0.95)    # the currency bar at the bottom, as fractions of the window (x0, y0, x1, y1)
 
 
 def session_gems_reset():
     with SGEMS_LOCK:
-        SGEMS.update(last=None, last_t=0.0, pend=None, gained=0, secs=0.0, odd=None, odd_n=0, looked=0.0, idle=False)
+        SGEMS.update(last=None, last_t=0.0, pend=None, gained=0, secs=0.0, odd=None, odd_n=0, looked=0.0, idle=False,
+                     rises=[], odd_told=-1e9)
 
 
 def session_gems_idle():
@@ -2831,20 +2868,24 @@ def session_gems(v, now=None):
     """A reading of the gem total (None = couldn't read it). What it went up by is added to this run's count, once
     the next reading agrees (it is the same or higher, by no more than SGEMS_STEP). A lower total, or a jump of more
     than SGEMS_STEP, is ignored until three readings in a row agree on it: then the count goes on from that total
-    (gems were spent or bought: what was gained stays as it is)."""
+    (v34: and a lower total takes the rises counted above it in the last SGEMS_UNDO seconds out again; what the
+    count did with such a reading is written to the log)."""
     if v is None:
         return
     with SGEMS_LOCK:
-        _session_gems(v, mono() if now is None else now)
+        told = _session_gems(v, mono() if now is None else now)
+    if told:
+        log(told)
 
 
 def _session_gems(v, now):
+    """Returns a line for the log, or None."""
     g = SGEMS
     if g["idle"]:                    # (everything had been stopped: a new count)
-        g.update(last=None, last_t=0.0, pend=None, gained=0, secs=0.0, odd=None, odd_n=0, idle=False)
+        g.update(last=None, last_t=0.0, pend=None, gained=0, secs=0.0, odd=None, odd_n=0, idle=False, rises=[])
     if g["last"] is None or now - g["last_t"] > SGEMS_GAP:
-        g.update(last=v, last_t=now, pend=None, odd=None, odd_n=0)
-        return
+        g.update(last=v, last_t=now, pend=None, odd=None, odd_n=0, rises=[])
+        return None
     g["secs"] += now - g["last_t"]
     g["last_t"] = now
     d = v - g["last"]
@@ -2852,14 +2893,38 @@ def _session_gems(v, now):
         p = g["pend"]
         if p is not None and p <= v:             # (the higher total read before is confirmed: it counts now)
             g["gained"] += p - g["last"]
+            g["rises"].append((now, g["last"], p))
+            del g["rises"][:-200]
             g["last"] = p
         g["pend"] = v if v > g["last"] else None  # (this reading waits for the next one)
         g.update(odd=None, odd_n=0)
-        return
+        return None
     g["odd_n"] = g["odd_n"] + 1 if g["odd"] is not None and 0 <= v - g["odd"] <= SGEMS_STEP else 1
     g["odd"] = v
-    if g["odd_n"] >= 3:
-        g.update(last=v, pend=None, odd=None, odd_n=0)
+    if g["odd_n"] < 3:
+        if now - g["odd_told"] >= 60:            # (for a log that shows what the count was handed: once a minute)
+            g["odd_told"] = now
+            return (f"(gems: a reading of {v:,} doesn't fit the total of {g['last']:,}: not counted, unless the next "
+                    f"readings agree with it)")
+        return None
+    was, undone = g["last"], 0
+    if v < was:
+        rises = g["rises"]
+        while rises and rises[-1][2] > v and now - rises[-1][0] <= SGEMS_UNDO:
+            _t, low, high = rises.pop()
+            undone += high - max(low, v)
+            if low <= v:
+                break
+        g["gained"] = max(0, g["gained"] - undone)
+    g.update(last=v, pend=None, odd=None, odd_n=0)
+    if v < was and undone:
+        return (f"\U0001F48E Gems: the total reads {v:,} (three readings in a row), not {was:,}: +{undone:,} that was "
+                f"counted in the last {SGEMS_UNDO / 60:g} minutes is taken out of this session's count again")
+    if v < was:
+        return (f"\U0001F48E Gems: the total reads {v:,} (three readings in a row), it was {was:,}: the session's "
+                f"count goes on from here")
+    return (f"\U0001F48E Gems: the total reads {v:,} (three readings in a row), up from {was:,} in one go: that isn't "
+            f"farmed, so it isn't counted; the session's count goes on from here")
 
 
 def session_gems_look(sct, rect):
@@ -2947,12 +3012,24 @@ def raid_gems_reset():
     RGEMS.update(start=None, start_t=0.0, last=None, last_t=0.0, checked=0.0, runs0=0, secs=0.0)
 
 
-def raid_gems_tick(lines, brain):
-    """While raiding: the gem total is in the bottom bar the bot already reads; note it every 20s or so."""
+def strip_lines(lines, size):
+    """The pieces of text whose middle lies in the currency bar's strip (GEM_STRIP) of a window of this size."""
+    w, h = size
+    x0, y0, x1, y1 = GEM_STRIP
+    return [(t, r) for t, r in lines
+            if x0 * w <= (r[0] + r[2]) / 2 <= x1 * w and y0 * h <= (r[1] + r[3]) / 2 <= y1 * h]
+
+
+def raid_gems_tick(lines, brain, size=None):
+    """While raiding: the gem total, from the text the raid macro has read anyway (no extra look). v34: only what
+    stands in the currency bar's strip, only in stages 1 to 3, and every 10 s at most (it was: anything on the
+    window, at any moment, every 6 s; see SGEMS)."""
     now = mono()
-    if not lines or now - RGEMS["checked"] < 6:      # (v25: every 6 s; was 20. It costs nothing: the text is read anyway)
+    if not lines or not size or now - RGEMS["checked"] < 10:
         return
-    v = gems_from_lines(lines)
+    if getattr(brain, "stage", None) not in (1, 2, 3):
+        return
+    v = gems_from_lines(strip_lines(lines, size))
     if v is None:
         return
     session_gems(v, now)
@@ -3664,6 +3741,31 @@ def chat_close(sct, rect, who="Go to gem spot"):
     return False
 
 
+IN_RAID = {"t": -1e9}       # v34: when a trip found a raid's buttons where a town's should be (see in_raid_told)
+RAID_PENDING = {"t": -1e9}  # v34: when a way in gave up waiting for its raid to load (the raid may still come up)
+RAID_PENDING_FOR = 600.0
+
+
+def in_raid_told(who):
+    """v34 (XinRosa, Dec 7 20:16: the way in was done again while she stood in the raid, and the click "where Travel
+    normally is" landed on the Store button, which sits there in a raid): the left buttons show Forfeit and no
+    Travel, so this is a raid (or another mode): no trip is started from here, and nothing is clicked."""
+    if mono() - IN_RAID["t"] > 10:
+        log(f"!! {who}: this isn't a town: Forfeit is on the left and there is no Travel button (inside a raid?). "
+            "No trip from here, nothing clicked")
+    IN_RAID["t"] = mono()
+
+
+def in_raid_seen():
+    return mono() - IN_RAID["t"] < 10
+
+
+def raid_buttons(sct, rect):
+    """The left buttons are a raid's: Forfeit is there and Travel isn't."""
+    left = lines_in(sct, rect, (0, 0.1, 0.2, 0.8))
+    return bool(logic.has_phrase(left, "forfeit", 0.85)) and not logic.has_phrase(left, "travel", 0.8)
+
+
 def town_travel(sct, rect, town, key, open_menu=True, who="Go to gem spot"):
     """town_travel_once, up to three times: a trip that didn't happen (the game froze for a moment after the click
     on Travel, so no loading screen came) is tried again from the Travel button. If the first try did get there
@@ -3671,6 +3773,8 @@ def town_travel(sct, rect, town, key, open_menu=True, who="Go to gem spot"):
     for attempt in (1, 2, 3):
         if town_travel_once(sct, rect, town, key, open_menu or attempt > 1, who):
             return True
+        if in_raid_seen():              # (v34: this is a raid: trying the trip again can't work)
+            return False
         if attempt < 3:
             log(f"{who}: the trip to {town} didn't happen: trying again ({attempt + 1}/3)")
             pause(2.0)
@@ -3687,7 +3791,11 @@ def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot")
     def open_travel():
         chat_close(sct, rect, who)      # (an open chat window covers the Travel button)
         # (the Travel button: click the middle of its square (the globe), not the word under it)
-        hit = logic.has_phrase(lines_in(sct, rect, (0, 0.1, 0.2, 0.8)), "travel", 0.8)
+        left = lines_in(sct, rect, (0, 0.1, 0.2, 0.8))
+        hit = logic.has_phrase(left, "travel", 0.8)
+        if not hit and logic.has_phrase(left, "forfeit", 0.85):
+            in_raid_told(who)           # (v34: a raid's buttons: no Travel there, and Store sits in its place)
+            return False
         if hit:
             a, b, c, d = hit[1]
             places["button"] = ((a + c) // 2, int(b - 1.6 * (d - b)))
@@ -3695,11 +3803,13 @@ def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot")
         else:
             goto_click(sct, rect, "travel", ["travel"], region=(0, 0.1, 0.2, 0.8), quick=True)
         pause(0.7)                      # (the menu's list slides in: 0.5 s in his video; was 1.5)
+        return True
 
     if open_menu:
         if travel_fast(sct, rect, town, key, who):
             return True
-        open_travel()
+        if in_raid_seen() or not open_travel():
+            return False
     reopened = 0
     region = (0.3, 0.55, 0.9, 0.95)
     ret, go = None, None
@@ -3716,7 +3826,8 @@ def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot")
                     f"({reopened}/2)")
                 close_travel_menu(sct, rect)
                 pause(2.5)
-                open_travel()
+                if not open_travel():
+                    return False
                 continue
             close_travel_menu(sct, rect)
             return False
@@ -3832,6 +3943,12 @@ def travel_fast(sct, rect, town, key, who):
     if opened:
         pause(0.4)                      # (the list slides in)
     else:
+        if mono() - RAID_PENDING["t"] < RAID_PENDING_FOR and quick_try(raid_buttons, sct, rect):
+            # (v34: in a raid the Store button sits near the Travel button's place: never clicked blind there. Only
+            #  looked at in the ten minutes after a way in gave up waiting for its raid to load: any other trip
+            #  goes as before, without a reading)
+            in_raid_told(who)
+            return False
         click_snap(*pts[0])
         pause(0.55)                     # (the menu's list slides in: 0.5 s in XinRosa's video)
     click_snap(*pts[1])
@@ -4604,8 +4721,22 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
             brain_.raid_seen, brain_.raid_seen_at = raid, mono()   # (the raid macro plays this raid's path: it may not be the picked one)
             brain_.raid_entered = raid          # (v30: and nothing read off the screen changes that, see Brain.section)
         # wait for the raid (countdown / Raid - Stage), then T for auto attack (once: it stays on after Retry)
-        t0, looked = mono(), mono()
-        while mono() - t0 < 90:
+        # v34 (XinRosa, Dec 7 20:14: "my loading screen got stuck when loading into a raid", for longer than the 90 s
+        # this waited: it gave up, did the way in again while she was standing in the raid, and clicked the Store
+        # button where Travel is in a town): while the loading screen is still up at 90 s the wait goes on, for up
+        # to RAID_LOAD_MOST seconds in all.
+        t0, looked, told, entered, load_seen = mono(), mono(), False, False, None
+        while True:
+            waited = mono() - t0
+            if waited >= 90:
+                if waited < RAID_LOAD_MOST and still_loading(sct, rect):
+                    load_seen = mono()
+                    if not told:
+                        told = True
+                        log(f"{who}: the raid is still loading after 90s: waiting on (for up to "
+                            f"{RAID_LOAD_MOST / 60:g} minutes in all)")
+                elif load_seen is None or waited >= RAID_LOAD_MOST or mono() - load_seen > RAID_AFTER_LOAD:
+                    break               # (no loading screen at 90 s: as before. Or: it is gone and still no raid)
             if mono() - looked > 10:
                 looked = mono()
                 if dropped():
@@ -4613,37 +4744,69 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
             lines = lines_in(sct, rect, (0.25, 0.0, 0.75, 0.35))
             if (logic.has_phrase(lines, "starting in", 0.8) or logic.has_phrase(lines, "raid stage", 0.8)
                     or logic.has_phrase(lines, "stage 1", 0.85)):
+                entered = True
                 break
             pause(0.1)                              # (v32: was 0.5: the countdown is seen sooner)
-        else:
-            log(f"!! {who}: the raid didn't start within 90s")
+        if not entered:
+            RAID_PENDING["t"] = mono()      # (it may still load: see raid_late and travel_fast)
+            log(f"!! {who}: the raid didn't start within {mono() - t0:.0f}s")
             return False
-        focus(hwnd)
-        # v32 (XinRosa, Dec 7: "part 1 no matter what at the same time as my video"): you can move, and T works,
-        # the moment the countdown banner shows. This used to wait a second, read the Auto button, press T, wait and
-        # read it again before the raid macro got its first look: in her friend's clip the first key came 2.7 s
-        # after GO. Now: the Auto button is read once, T if it is grey, and straight on; whether that T took is
-        # looked at after part 1 (AUTO_VERIFY, in the main loop).
-        on, blue = None, 0.0
-        for _ in range(4):
-            on, blue = auto_attack_on(sct, rect)
-            if on is not None:
-                break
-            pause(0.25)
-        if on is None:
-            play_timed([[0.0, "t", 0.12]])          # (button not read: T, as before)
-            log(f"{who}: in the raid, auto attack on (T)")
-        elif on:                                    # (after Geto it's already on: no T)
-            log(f"{who}: auto attack is on (Auto button blue, {blue:.2f})")
-            log(f"{who}: in the raid")
-        else:
-            log(f"{who}: auto attack is off ({blue:.2f}): T")
-            play_timed([[0.0, "t", 0.12]])
-            AUTO_VERIFY.update(at=mono() + 1.0, who=who)
-            log(f"{who}: in the raid")
-        FAST_START["until"] = mono() + 20.0         # (the raid macro's first looks: the banner, read quickly)
-        LAST_FULL_READ[0] = mono()                  # (...its very first one too: the whole window 2.5 s from now)
+        if told:
+            log(f"{who}: the raid loaded after {mono() - t0:.0f}s")
+        return raid_in(sct, hwnd, rect, who)
+
+
+RAID_LOAD_MOST = 300.0    # v34: the longest the way in waits for a raid whose loading screen is still showing
+RAID_AFTER_LOAD = 15.0    # ...and once that loading screen is gone, the raid's countdown / top bar has this long to be read
+
+
+def still_loading(sct, rect):
+    """A loading screen is up right now: a stage's (loading_now: dark above and below the middle) or a trip's
+    (travel_wait's measure: the middle of the window dark and plain)."""
+    if loading_now(sct, rect):
         return True
+    mid = {"left": rect["left"] + rect["width"] // 4, "top": rect["top"] + rect["height"] // 4,
+           "width": rect["width"] // 2, "height": rect["height"] // 2}
+    gray = cv2.cvtColor(grab(sct, mid), cv2.COLOR_BGR2GRAY)
+    return float(gray.mean()) < 45 and float(gray.std()) < 42
+
+
+def raid_running(sct, rect):
+    """A raid is on the screen right now: its top bar reads "Raid - Stage 1", or the countdown is up (the same two
+    readings the way in's own wait goes by)."""
+    lines = lines_in(sct, rect, (0.25, 0.0, 0.75, 0.35))
+    return bool(logic.has_phrase(lines, "raid stage", 0.8) or logic.has_phrase(lines, "starting in", 0.8))
+
+
+def raid_in(sct, hwnd, rect, who):
+    """The raid is there (the end of the way in): auto attack on with T, and the raid macro's first looks are the
+    quick ones. Always True."""
+    focus(hwnd)
+    # v32 (XinRosa, Dec 7: "part 1 no matter what at the same time as my video"): you can move, and T works,
+    # the moment the countdown banner shows. This used to wait a second, read the Auto button, press T, wait and
+    # read it again before the raid macro got its first look: in her friend's clip the first key came 2.7 s
+    # after GO. Now: the Auto button is read once, T if it is grey, and straight on; whether that T took is
+    # looked at after part 1 (AUTO_VERIFY, in the main loop).
+    on, blue = None, 0.0
+    for _ in range(4):
+        on, blue = auto_attack_on(sct, rect)
+        if on is not None:
+            break
+        pause(0.25)
+    if on is None:
+        play_timed([[0.0, "t", 0.12]])          # (button not read: T, as before)
+        log(f"{who}: in the raid, auto attack on (T)")
+    elif on:                                    # (after Geto it's already on: no T)
+        log(f"{who}: auto attack is on (Auto button blue, {blue:.2f})")
+        log(f"{who}: in the raid")
+    else:
+        log(f"{who}: auto attack is off ({blue:.2f}): T")
+        play_timed([[0.0, "t", 0.12]])
+        AUTO_VERIFY.update(at=mono() + 1.0, who=who, blue=blue)
+        log(f"{who}: in the raid")
+    FAST_START["until"] = mono() + 20.0         # (the raid macro's first looks: the banner, read quickly)
+    LAST_FULL_READ[0] = mono()                  # (...its very first one too: the whole window 2.5 s from now)
+    return True
 
 
 AUTORAID = {"on": False}
@@ -4810,13 +4973,27 @@ def auto_attack_sure(sct, rect):
     return blue > AUTO_BLUE, blue
 
 
-def set_auto_attack(sct, rect, want, who):
-    """Press T until the Auto button shows what you want (2 tries). True when it does."""
-    for _ in range(2):
+AUTO_ROSE = 0.03      # v34: the Auto button got at least this much bluer since the reading before T (see set_auto_attack)
+
+
+def set_auto_attack(sct, rect, want, who, was=None):
+    """Press T until the Auto button shows what you want (2 tries). True when it does.
+    was (v34, only given by the check after part 1): how blue the button read on the way in, just before T was
+    pressed there. XinRosa's log, Dec 7: in Fire Clan (17:00, 17:03, 17:32) and once in Ant Hive (06:23) the button,
+    switched on by that T, read 0.08 in stage 1: just under the line (0.085), three readings in a row. It was taken
+    for off, T switched it off, and a second T a second later switched it on again ("still off after T (0.08)"
+    twice: 0.08 is what on reads there). Off read 0.01 to 0.03 in all 26 of that day's readings. So: a reading
+    between off and on that is clearly bluer than the one before T means that T took: nothing is pressed."""
+    for n in range(2):
         on, blue = auto_attack_sure(sct, rect)
         if on is None:
             log(f"!! {who}: can't see the Auto button (bottom right)")
             return False
+        if (n == 0 and want and not on and was is not None and AUTO_UNSURE[0] <= blue < AUTO_UNSURE[1]
+                and blue - was >= AUTO_ROSE):
+            log(f"{who}: auto attack is on (Auto button {blue:.2f}; it was {was:.2f} before T on the way in: "
+                f"that T switched it on)")
+            return True
         if on == want:
             log(f"{who}: auto attack is {'on' if on else 'off'} (Auto button {'blue' if on else 'grey'}, "
                 f"{blue:.2f})")
@@ -5025,8 +5202,8 @@ def geto_run(hwnd, rect, who="Geto", in_champion=False, give_up_at=None):
                     told1 = mono()
                     b2 = geto_bar(sct, rect)
                     log(f"{who}: still fighting" + (f" ({b2[0]:,}/{b2[1]:,})" if b2 else ""))
-                session_gems_look(sct, rect)
-                pause(0.7)
+                pause(0.7)              # (v34: no gem reading during the fight: before it, while waiting for him, and
+                #                          after it by whatever runs next: the gem farm, a raid's stage 1, the next wait)
         if just_died is None:
             log(f"{who}: dead after {mono() - t1:.0f}s: E, then waiting for the rewards")
             GETO_INFO["due"] = mono() + GETO_RESPAWN      # (the "Respawns in" timer below is more exact)
@@ -5224,6 +5401,23 @@ RAID_TRIES = 3            # the queue's raid step: this many tries at the way in
 RAID_RETRY_MIN = 10       # ...and when they all fail, the "until xx:00" gem farm after it only runs this long
 
 
+def raid_late(hwnd, rect):
+    """v34: the way in failed, but is a raid on the screen (it loaded late, see enter_raid's wait)? Then it is taken
+    as entered: T for auto attack, and the raid macro plays it from where it is. True when that was done."""
+    try:
+        with mss.MSS() as sct:
+            now_rect = client_rect(hwnd) or rect
+            if not raid_running(sct, now_rect):
+                return False
+            log("Auto raid: a raid is running in the game after all (it loaded late): playing it, no second way in")
+            return raid_in(sct, hwnd, now_rect, "Auto raid")
+    except Stopped:
+        raise
+    except Exception as exc:
+        log(f"(couldn't look for a running raid: {type(exc).__name__})")
+        return False
+
+
 def queue_raid(hwnd, rect, step):
     brain = SHARED.get("brain")
     raid, tier, _name = raid_choice()
@@ -5236,6 +5430,8 @@ def queue_raid(hwnd, rect, step):
             break
         if STOP.is_set() or QUEUE["stop"]:
             return False
+        if raid_late(hwnd, rect):       # (v34: the raid is running after all: it is played, no second way in)
+            break
         raid_menu_close(hwnd, rect)
         if brain.raids_out():
             return False
@@ -9517,7 +9713,8 @@ def card_park(brain, rect):
 
 LAST_FULL_READ = [0.0]
 FAST_START = {"until": 0.0}     # v32: Auto raid / the queue just went into a raid: the countdown banner is watched quickly
-AUTO_VERIFY = {"at": None, "who": ""}   # v32: T was pressed on the way in: the Auto button is checked after part 1
+AUTO_VERIFY = {"at": None, "who": "", "blue": None}   # v32: T was pressed on the way in: the Auto button is checked
+#                                 after part 1 (blue, v34: what the button read just before that T)
 SHOTS_DIR = ROOT / "shots"      # v32 (test builds): if this folder exists, a few screenshots are kept in it (keep_shot)
 
 
@@ -9893,6 +10090,12 @@ def main():
         if was_fast:
             log("V33: Fast Cards Pick was switched off once for everyone (cards are picked from your list). You can "
                 "tick it again on Raids & Paths; it is never used in Marines.")
+    ungeto = geto_switch_upgrade(load_user_config() or {})
+    if ungeto:
+        save_user_config(ungeto)
+        if ungeto.get("gem_geto") is False:
+            log("V34: the Queue page's switch \"In a Gem farm step, go to Geto every time he is back\" was switched "
+                "off: your queue has no Geto step. From now on it follows your steps (on when you add a Geto step).")
     threading.Thread(target=exe_refresh, daemon=True, name="exe-icon").start()
     cfg = logic.merged_config(load_user_config())
     if load_user_config() is None:
@@ -11040,7 +11243,7 @@ def main():
                 if obs.hud.get("title") or not PICS.get("live"):
                     # (v32: the picture looks don't read the top bar: the window keeps showing the last one read)
                     SHARED["hud"], SHARED["hud_t"] = obs.hud, mono()
-                raid_gems_tick(obs.lines, brain)
+                raid_gems_tick(obs.lines, brain, obs.size)
                 before = brain.runs
                 actions = brain.tick(obs)
                 for note in brain.take_notes():
@@ -11136,7 +11339,7 @@ def main():
                     # v32: on the way in T was pressed without waiting to see it take (so part 1 isn't held up):
                     # now, with part 1 played, the Auto button is looked at again (T once more if it is still grey)
                     who_, AUTO_VERIFY["at"] = AUTO_VERIFY["who"], None
-                    set_auto_attack(sct, rect, True, who_)
+                    set_auto_attack(sct, rect, True, who_, was=AUTO_VERIFY.get("blue"))
             except Stopped:
                 AUTO_VERIFY["at"] = None
                 STOP.clear()

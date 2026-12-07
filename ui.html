@@ -635,6 +635,10 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
 .page:not(:has(input[name="auto_raid"][value="fire"]:checked)) .raid-fire,.page:not(:has(input[name="auto_raid"][value="ant"]:checked)) .raid-ant,.page:not(:has(input[name="auto_raid"][value="marines"]:checked)) .raid-marines{display:none}
 .page:has(input[name="auto_raid"][value="fire"]:checked) label.opt:has(input[name="chests"][value="both"]){opacity:.38;pointer-events:none;border-color:var(--line);background:rgba(255,255,255,.022);box-shadow:none;color:var(--soft)}
 .page:has(input[name="auto_raid"][value="fire"]:checked) label.opt:has(input[name="chests"][value="both"])>input{border-color:var(--dim);background:rgba(0,0,0,.4);box-shadow:inset 0 1px 3px rgba(0,0,0,.5)}
+/* (v33: Fast Cards Pick is never used in Marines: greyed out and shown as off while Marines is picked; what is saved for the other raids stays) */
+.page:has(input[name="auto_raid"][value="marines"]:checked) .row:has(#fast_cards){opacity:.38;pointer-events:none}
+.page:has(input[name="auto_raid"][value="marines"]:checked) .row:has(#fast_cards) .sw input+span{background:rgba(0,0,0,.32);border-color:var(--line2)}
+.page:has(input[name="auto_raid"][value="marines"]:checked) .row:has(#fast_cards) .sw input+span::after{transform:none;background:var(--muted)}
 /* (Fire Clan: Small chest shows as the one in use whatever is saved for Curse City; a click here changes nothing) */
 .page:has(input[name="auto_raid"][value="fire"]:checked) label.opt:has(input[name="chests"][value="small"]){pointer-events:none;color:var(--text);border-color:rgba(var(--acc-rgb),.6);background:linear-gradient(100deg,rgba(var(--acc-rgb),.2),rgba(var(--acc2-rgb),.07));box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 0 14px rgba(var(--acc-rgb),.1)}
 .page:has(input[name="auto_raid"][value="fire"]:checked) label.opt:has(input[name="chests"][value="small"])>input{border-color:var(--acc);background:var(--acc);box-shadow:inset 0 0 0 4px var(--deep),0 0 10px rgba(var(--acc-rgb),.5)}
@@ -781,7 +785,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
         <div class="row" data-search="auto raid tier fire clan f4"><label for="fire_tier">Fire Clan tier</label><input class="in num" id="fire_tier" data-g="tier" data-k="fire_tier" inputmode="numeric"></div>
         <div class="row" data-search="auto raid tier marines f4"><label for="marines_tier">Marines tier</label><input class="in num" id="marines_tier" data-g="tier" data-k="marines_tier" inputmode="numeric"></div>
         <div class="row" data-search="auto raid tier ant hive f4"><label for="ant_tier">Ant Hive tier</label><input class="in num" id="ant_tier" data-g="tier" data-k="ant_tier" inputmode="numeric"></div>
-        <div class="row" data-search="fast cards pick random card fast runs next stage spam click"><label for="fast_cards">Fast Cards Pick - Random card, for fast runs<br><small class="unit">Once a stage's path is played, it clicks very fast on the right card's place and on Next Stage's place, until the next stage loads. Your card list and the heal wait aren't used with it.</small></label><span class="sw"><input type="checkbox" id="fast_cards" data-g="tier" data-k="fast_cards"><span></span></span></div>
+        <div class="row" data-search="fast cards pick random card fast runs next stage spam click"><label for="fast_cards">Fast Cards Pick - Random card, for fast runs<br><small class="unit">Once a stage's path is played, it clicks very fast on the right card's place and on Next Stage's place, until the next stage loads. Your card list and the heal wait aren't used with it. Not for Marines: there the cards are always picked from your list.</small></label><span class="sw"><input type="checkbox" id="fast_cards" data-g="tier" data-k="fast_cards"><span></span></span></div>
         <div class="note" data-note="tier"></div>
         <h3 class="sub" data-search="raid priority rotate rotation raid menu not in list order curse city fire clan marines ant hive">Raid priority <small>when your raid isn't in the raid menu</small></h3>
         <div class="list" id="rplist"></div>
@@ -958,7 +962,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
     </div>
     <div class="card">
       <h2>After rejoining</h2>
-      <label class="opt" data-search="after rejoin carry on same"><input type="radio" name="rejoin_then" value="same" data-g="rejoin" data-k="rejoin_then"><span>Carry on<small>Gem farm: back to the spot and farm. Raid macro: back into Curse City on your auto raid tier.</small></span></label>
+      <label class="opt" data-search="after rejoin carry on same"><input type="radio" name="rejoin_then" value="same" data-g="rejoin" data-k="rejoin_then"><span>Carry on<small>Gem farm: back to the spot and farm. Raid macro: back into the raid it was playing, on its tier (if that raid has left the raid menu: the next one on your raid priority list).</small></span></label>
       <label class="opt" data-search="after rejoin gem farm street"><input type="radio" name="rejoin_then" value="farm" data-g="rejoin" data-k="rejoin_then"><span>Auto gem farm<small>The farm picked on the Gem Farm page. Also if the raid macro was on.</small></span></label>
     </div>
   </section>
@@ -1690,6 +1694,8 @@ function paintPaths(s) {
   // Fire Clan / Marines / Ant Hive picked (Auto raid card): only its one path is listed ("Default"). The Curse City
   // pick (s.cfg.path) isn't touched: it is back the moment Curse City is picked again.
   const own = !!OWN_RAIDS[s.cfg.auto_raid], raid = own ? s.cfg.auto_raid : "curse";
+  const fastBox = document.getElementById("fast_cards");                    // (v33: no Fast Cards Pick in Marines)
+  if (fastBox) fastBox.disabled = s.cfg.auto_raid === "marines";
   const list = own ? ((s.raid_paths || {})[raid] || []) : s.paths;          // (v30: every raid has its own list)
   const want = own ? (s.cfg[raid + "_path"] || "new") : s.cfg.path;
   paintRaidPriority(s);

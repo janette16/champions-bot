@@ -293,15 +293,19 @@ DEFAULT_CONFIG["speedrun"]["curse_path1"] = dict(
                   {"gate": 2, "gap": 0, "keys": copy.deepcopy(_STB_P34)}]
               for n in ("1", "2", "3")})
 
-# FIRE CLAN (a second raid, v24; in the window it is Default (Fast)'s Fire Clan side, the only path it has):
-# XinRosa's "New Raid Fire Clan" recording (Dec 5), its stage 3 for all three stages:
-# W 5.55 s from the stage's start (to area 2, while the champions clear area 1), then, when area 2 opens, W 3.71 s
-# (towards area 3). The jumps in his recording were marks for me, not part of the path. Everything else as
-# Default (Fast). After the boss: no chest (see Brain.chests): Results, then Retry.
+# FIRE CLAN (a second raid, v24; its one built-in path, "Default").
+# v33 (XinRosa, Dec 7 17:12): her "Fire camp entire raid excluding boss" recording replaces the path of Dec 5 (W
+# 5.55 s from the stage's start, then W 3.71 s when area 2 opened). Three parts, cut at her three jumps (the jumps
+# are her marks, not played; Ctrl and R, her record keys, left out), each part's keys timed from its first key, the
+# same parts for stages 1, 2 and 3: part 1 the moment the stage starts (two dashes), part 2 when area 2 opens (W
+# 2.113 s and a dash), part 3 when area 3 opens (three dashes). Areas open by the skull at 0, as in every raid but
+# Marines. The boss recording is untouched. Everything else as Default (Fast). After the boss: no chest (see
+# Brain.chests): Results, then Retry.
 DEFAULT_CONFIG["speedrun"]["fire"] = dict(
     copy.deepcopy(DEFAULT_CONFIG["speedrun"]["curse_new"]),
-    timeline={n: [{"gate": None, "gap": 0, "keys": [[0.0, "w", 5.55]]},
-                  {"gate": 2, "gap": 0, "keys": [[0.0, "w", 3.71]]}]
+    timeline={n: [{"gate": None, "gap": 0, "keys": [[0.0, "q", 0.113], [0.379, "q", 0.082]]},
+                  {"gate": 2, "gap": 0, "keys": [[0.0, "w", 2.113], [2.084, "q", 0.135]]},
+                  {"gate": 3, "gap": 0, "keys": [[0.0, "q", 0.13], [0.326, "q", 0.195], [0.818, "q", 0.117]]}]
               for n in ("1", "2", "3")},
     # boss: his "new fire clan boss path" recording (Dec 5 09:12): six dashes, nothing else
     boss_timeline=[[0.0, "q", 0.13], [0.462, "q", 0.132], [0.905, "q", 0.142], [1.344, "q", 0.124],
@@ -350,6 +354,14 @@ STAGE_DELAY = 0.3      # v32: the first key of stages 2 and 3 goes this long aft
 #                        clip the first key came 1.0 s after the stage showed. It isn't known how soon the game takes
 #                        keys there, so not at once: a first dash that is swallowed would spoil the path.)
 RAID_NO_SKULL = ("marines",)    # raids where the skull's 0 doesn't start the next part (the area counter does)
+RAID_NO_FAST = ("marines",)     # v33 (XinRosa, Dec 7): raids where Fast Cards Pick is never used, whatever is ticked
+# v33 (XinRosa, Dec 7: "to pick up both chests you need at least 6 fast Es in less than 0.5 seconds"; her test of
+# 16:57: the fast Es of the chest part came before the chests were there, and the chest opened 9 s after VICTORY
+# as before, at the one burst of 8 Es. The Es before that burst came 4 at a look, the ones after it 2 at a look:
+# never 6 within half a second, which is why 6 of her 104 raids opened no chest when that one burst missed).
+# In these raids every E press after the boss is a burst of ten Es in 0.57 s:
+RAID_FAST_E = ("marines",)
+E_BURST = [[round(0.06 * i, 2), "e", 0.03] for i in range(10)]
 RAID_SMALL_ONLY = ("fire",)     # raids where no chest is opened whatever the Chests setting says
 # (v28, XinRosa Dec 6 22:11: Marines works with Both chests too: its boss part ends in reach of both chests, so the
 #  usual E from VICTORY on opens them; no chest part needed)
@@ -359,8 +371,11 @@ DEFAULT_CONFIG["speedrun"]["marines_tl"] = dict(      # ("marines" is the old ca
     copy.deepcopy(DEFAULT_CONFIG["speedrun"]["curse_new"]),
     # v30 (XinRosa, Dec 6 22:59): her "marine path fixed" recording replaces the first one: four parts, cut at her
     # four jumps (the jumps are her marks, not played; T left out). The boss recording is untouched.
+    # v33 (XinRosa, Dec 7 15:54): part 1 gets "a 0.1 W+D between w1.62 and d1.99": W and D held together for the
+    # 0.1 s before the D hold began (inside the pause her recording had there, so nothing after it moves in time):
+    # W again from 2.806 to 2.906, and D starts at 2.806 instead of 2.906 (2.09 s instead of 1.99).
     timeline={n: [{"gate": None, "gap": 0, "keys": [[0.0, "q", 0.138], [0.507, "q", 0.146], [1.05, "w", 1.62],
-                                                    [2.906, "d", 1.99], [3.263, "w", 0.217]]},
+                                                    [2.806, "w", 0.1], [2.806, "d", 2.09], [3.263, "w", 0.217]]},
                   {"gate": 2, "gap": 0, "keys": [[0.0, "w", 0.436], [0.39, "a", 0.234], [0.618, "w", 2.289],
                                                  [1.299, "q", 0.108]]},
                   {"gate": 3, "gap": 0, "keys": [[0.0, "d", 3.302], [0.519, "q", 0.133], [1.085, "q", 0.118],
@@ -373,7 +388,11 @@ DEFAULT_CONFIG["speedrun"]["marines_tl"] = dict(      # ("marines" is the old ca
                    [3.25, "q", 0.094], [4.376, "left", 0.563]])
 # Marines' chest part (XinRosa, Dec 6 23:10, only with Both chests): the boss part ends a little short of the chests:
 # when VICTORY shows, D for 0.3 s, then E (five quick ones here; the usual E from VICTORY on follows).
-MARINES_CHEST = [[0.0, "d", 0.3]] + [[round(0.32 + 0.1 * i, 2), "e", 0.05] for i in range(5)]
+# v33 (XinRosa, Dec 7 15:54; in her 8 hours on v32, 6 of 104 raids opened no chest): "to pick up both chests you
+# need at least 6 fast Es in less than 0.5 seconds, so spam E as fast as you can, before and even after it stops
+# holding D". E every 0.06 s (16 a second) for 2.4 s, from VICTORY on; D for 0.3 s after the first 0.3 s of it.
+# (It was: D 0.3 s, then five Es 0.1 s apart.)
+MARINES_CHEST = sorted([[0.3, "d", 0.3]] + [[round(0.06 * i, 2), "e", 0.03] for i in range(41)])
 DEFAULT_CONFIG["speedrun"]["marines_tl"]["chest_timeline"] = MARINES_CHEST
 # F4 / F7 once the hour's wins are used, until xx:00: "gems" / "geto" (v28), or "stay": stay on the results screen
 # and click Retry when the wins are back (v28: that keeps a raid that has rotated out of the raid menu)
@@ -1510,6 +1529,16 @@ class Brain:
         self.note("Next Stage: waiting on its place to click it the moment it shows")
         return [("click", (int(self.next_spot[0] * w), int(self.next_spot[1] * h)), "Next Stage now")]
 
+    def e_taps(self, n, what="open the chest"):
+        """E after the boss: n single presses, or (RAID_FAST_E) one burst of ten fast ones."""
+        if self.raid_kind in RAID_FAST_E:
+            return [("timed", E_BURST, what)]
+        return [("press", "e", what)] * n
+
+    def fast_on(self):
+        """Fast Cards Pick is ticked AND the raid being played allows it (v33: never in Marines)."""
+        return bool(self.cfg.get("fast_cards")) and self.raid_kind not in RAID_NO_FAST
+
     def fast_cards(self, obs, where, next_at=None):
         """Fast Cards Pick (Raids page, off unless ticked; XinRosa, Dec 5): once a stage's path is played to its
         end, click very fast on two fixed places, the right card and the Next Stage button, three clicks each, again
@@ -1519,7 +1548,7 @@ class Brain:
         where: "fight" (path done, the champions still fight), "cards" (the card screen is up), "next" (Next Stage
         is up). Returns the actions, or None when the usual way should do it: the setting is off, or the fast clicks
         don't seem to land (cards still up after 6 s, Next Stage still up after 3 s)."""
-        if not self.cfg.get("fast_cards"):
+        if not self.fast_on():
             return None
         now, (w, h) = obs.now, obs.size
         if where == "cards":
@@ -1626,6 +1655,14 @@ class Brain:
                 kind = self.stage
         else:
             self.kind_seen = None
+        if (self.expect in (2, 3) and kind == self.expect and self.stage != kind and obs.hud.get("loaded") is False):
+            # v33 (XinRosa, Dec 7: "stage 3 part 1 started waay too early"): the next stage's number was read
+            # while the old stage is still on the screen, or on the loading screen: a misread of the old bar. The
+            # number only counts once the loading screen has been seen and is gone (champions.stage_loaded).
+            if getattr(self, "early_told", None) != self.expect_since:
+                self.early_told = self.expect_since
+                self.note(f"(the top bar read 'Stage {kind}' before the loading screen was over: not believed yet)")
+            return []
         if self.expect is not None and kind != self.expect:
             area = obs.hud.get("area")
             if (self.expect in (1, 2, 3) and title[0] == "stage" and self.expect_since is not None
@@ -1735,6 +1772,7 @@ class Brain:
             self.tl_first = obs.now + curse.get("start_delay", 0.0)
             self.tl_shift = (BANNER_DELAY if getattr(self, "banner_now", False) and kind == 1 else
                              STAGE_DELAY if quick else 0.0)
+            self.start_shift = self.tl_shift       # (kept for the log: tl_shift is used up by part 1)
             self.script_on = True
             self.note(f"{self.raid_label()}: your speedrun recording")
         elif kind != "boss" and not self.walks and self.raid_total == 3 and str(kind) in curse.get("scripts", {}):
@@ -2249,7 +2287,7 @@ class Brain:
             # with no chest there does nothing: E at every look from VICTORY on, so the chest is opened the moment
             # it is there (it used to wait 6 s, or for its prompt to be read)
             self._warn_once("early-e", "Chests: tapping E from VICTORY on, so the chest opens the moment it is there")
-            return [("press", "e", "open the chest")] * 4
+            return self.e_taps(4)
         if (start is not None and now - start < chest_wait and self.chests() == "small" and self.no_keys is None
                 and not marines):
             # no chest to open (Small chest, or Fire Clan): the Results button comes up on the left about 2.5 s
@@ -2302,7 +2340,7 @@ class Brain:
             self.last_e = now
             self.e_presses += 8
             self.note("At the chests' spot: tapping E several times to open both")
-            return [("press", "e", "open chest") for _ in range(8)]
+            return self.e_taps(8, "open chest")
         # the chests are always in the same place and the recorded walk ends right next to them: no searching,
         # just keep tapping E from this spot (each opened chest brings its own "Click to continue" popup)
         boss_done_at = self.victory_at if self.victory_at is not None else now
@@ -2322,7 +2360,7 @@ class Brain:
             self.e_presses += 2
             if self.e_presses <= 10:
                 self.note("Chests: tapping E from the boss spot")
-            actions += [("press", "e", "open the chest"), ("press", "e", "open the chest")]
+            actions += self.e_taps(2)
         return actions
 
     def marines_boss(self, obs, mv):

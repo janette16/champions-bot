@@ -2656,6 +2656,24 @@ def farm_mode_upgrade(user):
     return changes
 
 
+FAST_RESET_KEY = "fast_cards_v33"
+
+
+def fast_cards_upgrade(user):
+    """v33 (XinRosa, Dec 7: "have Fast Cards unchecked for all raids, even if already checked for people, upon
+    updating to v33 or downloading v33 for the first time"): once per PC, Fast Cards Pick is switched off, also
+    inside every saved profile. After that it is the user's switch again. Returns the changes to save ({} if this
+    was done before)."""
+    if user.get(FAST_RESET_KEY) is True:
+        return {}
+    changes = {"fast_cards": False, FAST_RESET_KEY: True}
+    profs = user.get("profiles")
+    if isinstance(profs, dict) and any(isinstance(p, dict) and p.get("fast_cards") for p in profs.values()):
+        changes["profiles"] = {name: (dict(p, fast_cards=False) if isinstance(p, dict) and p.get("fast_cards") else p)
+                               for name, p in profs.items()}
+    return changes
+
+
 def start_camp_setup():
     """Window button / command: save the street's 3 camp spots one by one (mouse over the camp, F8): the ones End
     and the queue's gem step click at the Curse City street spot, whatever farm is picked for F6."""
@@ -3232,8 +3250,26 @@ def boss_marker(sct, rect, wide=False):
     for text, r in lines_in(sct, rect, (0.03, 0.03, 0.97, 0.75) if wide else (0.2, 0.03, 0.8, 0.6)):
         if logic.normalize(text) == "boss":
             a, b, c, d = r
+            BOSS_SEEN["h"] = max(6, d - b)                # (the word's height: boss_click_point)
             return (a + c) // 2, int(b - 1.6 * (d - b))
     return None
+
+
+# v33 (a user's log and video, Dec 7): on his PC (a 1280x697 Roblox window) a click on the marker warped only about
+# one time in four: of 226 trips, 40 warped on the first click, 70 on the second, 35 on the third, 81 not at all
+# (the whole trip was then made again, and again). On XinRosa's PC (a bigger window then) 200 of 210 warped on the
+# first click. The mouse was on the marker each time ("Click to warp" showed in his video). Why his clicks don't
+# take isn't known: a guess is where on the marker the click lands in a small window. So a click that doesn't warp
+# is followed by one a little lower on the helmet, then one on the word, and round again; the place that warped is
+# remembered for that window size and tried first the next time. The log says which place it was.
+BOSS_SEEN = {"h": 18}
+BOSS_TARGETS = (("the helmet (the usual place)", 0.0), ("the helmet's lower half", 0.8), ("the word Boss", 2.1))
+
+
+def boss_click_point(spot, idx):
+    """Where to click for target idx: `spot` is boss_marker's point (the usual place on the helmet); the others lie
+    under it, by that many heights of the word."""
+    return spot[0], int(spot[1] + BOSS_TARGETS[idx][1] * BOSS_SEEN["h"])
 
 
 ANT_TURNS = 40          # (taps of 0.1 s with the left arrow: more than one full turn of the camera)
@@ -3271,6 +3307,8 @@ def boss_marker_turn(sct, rect, who):
 
 
 ANT_STEP = [[0.0, "w", 1.0], [0.0, "a", 1.0]]      # (after the Boss marker's warp: W and A held together for 1 second)
+ANT_WARP_WAIT = 90.0    # v33: how long the Boss marker is clicked again and again when its clicks don't warp (see ant_trip)
+ANT_SAME_SCENE = 15.0   # v33: the picture changed less than this (0 to 255) after a click on the marker: we didn't move
 
 
 def ant_trip(hwnd, rect, who="Go to gem spot", direct=False):
@@ -3305,17 +3343,65 @@ def ant_trip(hwnd, rect, who="Go to gem spot", direct=False):
             log(f"{who}: what it could read in that part of the screen: " + (" | ".join(seen) if seen else "nothing")
                 + ". If the macro's own window (or anything else) covers the game there, move it away.")
             return False
-        for attempt in range(3):
-            log(f"{who}: clicking the Boss marker (it warps to the boss)" + (f", try {attempt + 1}" if attempt else ""))
-            click_at(*spot)
+        t_click = mono()
+        first = memo_get("boss-target", rect)
+        first = first if isinstance(first, int) and 0 <= first < len(BOSS_TARGETS) else 0
+        tried = {"n": 0, "idx": first}
+
+        def warp_click(spot_):
+            """One click on the marker (the next of BOSS_TARGETS each time). (True, None) when we moved; else
+            (False, where the marker is now, or None when it couldn't be read).
+            v33 (the same user: "it says that I did tp, but I didn't and just stood on the spawn"): the marker not
+            being read after the click used to count as "moved". Its small word isn't read on every look, and then
+            the macro walked and farmed at the landing spot. Now the picture decides in that case: a warp changes
+            nearly all of it; standing still it changes by 4 to 9 (measured in his video)."""
+            tried["idx"] = (first + tried["n"]) % len(BOSS_TARGETS)
+            tried["n"] += 1
+            before = scene_now(sct, rect)
+            click_at(*boss_click_point(spot_, tried["idx"]))
             pause(3.0)
+            change = scene_change(sct, rect, before)
             again = boss_marker(sct, rect, wide=True)
-            if not again or abs(again[0] - spot[0]) + abs(again[1] - spot[1]) > 0.04 * rect["width"]:
-                break                         # (gone, or somewhere else on the screen: we moved)
-            spot = again
-        else:
-            log(f"!! {who}: the Boss marker is still in the same place after 3 clicks: the warp didn't happen")
-            return False
+            if again and abs(again[0] - spot_[0]) + abs(again[1] - spot_[1]) <= 0.04 * rect["width"]:
+                return False, again               # (still there, in the same place)
+            if again or change >= ANT_SAME_SCENE:
+                return True, None                 # (the marker is somewhere else, or the picture changed: we moved)
+            return False, None                    # (not read, and the picture is the same: no warp)
+
+        def where():
+            nxt = (first + tried["n"]) % len(BOSS_TARGETS)
+            return "" if nxt == 0 and tried["n"] == 0 else f": on {BOSS_TARGETS[nxt][0]}"
+
+        warped = False
+        for attempt in range(3):
+            log(f"{who}: clicking the Boss marker (it warps to the boss)" + (f", try {attempt + 1}" if attempt else "")
+                + where())
+            warped, again = warp_click(spot)
+            if warped:
+                break
+            spot = again or spot
+        if not warped:
+            # (it used to give up here and make the whole trip again)
+            log(f"{who}: the Boss marker is still in the same place after 3 clicks: the clicks didn't warp. Clicking "
+                f"it again every few seconds, for up to {ANT_WARP_WAIT:g} seconds")
+            deadline = mono() + ANT_WARP_WAIT
+            while not warped and mono() < deadline:
+                pause(2.0)
+                focus(hwnd)
+                spot = boss_marker(sct, rect, wide=True) or spot
+                warped, again = warp_click(spot)
+                if not warped:
+                    spot = again or spot
+            if not warped:
+                log(f"!! {who}: the Boss marker is still in the same place after {tried['n']} clicks in "
+                    f"{mono() - t_click:.0f} seconds: the warp didn't happen")
+                return False
+        if tried["n"] > 1 or tried["idx"] != 0:
+            log(f"{who}: the warp worked on click {tried['n']}, {mono() - t_click:.0f}s after the first one, with the "
+                f"click on {BOSS_TARGETS[tried['idx']][0]} (the word is {BOSS_SEEN['h']} px high in a "
+                f"{rect['width']}x{rect['height']} window). That place is tried first from now on")
+        if tried["idx"] != first:
+            memo_set("boss-target", rect, tried["idx"])
         log(f"{who}: W + A for 1 second")
         focus(hwnd)
         play_timed(ANT_STEP)
@@ -3938,6 +4024,107 @@ def raid_fallbacks(raid, cfg=None):
 RAID_CARDS = {"curse": "curse city", "fire": "fire clan", "marines": "marines", "ant": "ant hive"}   # (the raid menu)
 
 
+# v33 (XinRosa, Dec 7: "when it rotates camera it needs to find and click Raid faster, and picking the selected Raid
+# faster and the scroll as well"): on the way in, three things are found by reading a large part of the window
+# (0.6 to 1 s each on her PC): the Raids sign, the picked raid's card and the tier's row. Each of them is at the
+# same place every time. So its place is remembered (spots.json, per window size) and the next time only a small
+# piece of the window around that place is read (about a tenth of the time). It is still READ there, never
+# clicked blind: when the small read doesn't show it, the large read does the step exactly as before.
+QUICK_MISS_MAX = 2      # a shortcut that led to a wrong step this many times IN A ROW is switched off on this PC for good
+
+
+def quick_ok(name, rect):
+    """This shortcut hasn't gone wrong QUICK_MISS_MAX times on this PC (for this window size)."""
+    n = memo_get(f"miss-{name}", rect)
+    return not (isinstance(n, int) and n >= QUICK_MISS_MAX)
+
+
+def quick_miss(name, rect, who, what):
+    """A shortcut led to a step that then didn't work: after QUICK_MISS_MAX times in a row it isn't used on this
+    PC any more (the way in is then exactly as before v33 there)."""
+    n = memo_get(f"miss-{name}", rect)
+    n = (n if isinstance(n, int) else 0) + 1
+    memo_set(f"miss-{name}", rect, n)
+    log(f"{who}: {what}" + (" (this shortcut is switched off on this PC now)" if n >= QUICK_MISS_MAX else ""))
+
+
+def quick_fine(name, rect):
+    """A shortcut just worked: its misses so far don't count any more (only misses in a row switch it off)."""
+    n = memo_get(f"miss-{name}", rect)
+    if isinstance(n, int) and 0 < n < QUICK_MISS_MAX:
+        memo_set(f"miss-{name}", rect, 0)
+
+
+def quick_try(fn, *args):
+    """A shortcut's look, never in the way: whatever goes wrong inside it counts as "not seen there" (the step is
+    then done the old way). F7 / a stop still gets through (Stopped is not an Exception)."""
+    try:
+        return fn(*args)
+    except Exception as exc:
+        if not QUICK_TOLD.get(fn.__name__):
+            QUICK_TOLD[fn.__name__] = True
+            log(f"(a shortcut on the way in couldn't look ({fn.__name__}: {type(exc).__name__}): done the usual way)")
+        return None
+
+
+QUICK_TOLD = {}
+
+
+def near_region(rect, pt, dx, dy, bounds=(0.0, 0.0, 1.0, 1.0)):
+    """The part of the window dx / dy (fractions of its width / height) around the screen point pt, kept inside
+    `bounds`: (x0, y0, x1, y1) as fractions, or None when that leaves too little to read."""
+    w, h = rect["width"], rect["height"]
+    fx, fy = (pt[0] - rect["left"]) / w, (pt[1] - rect["top"]) / h
+    x0, y0 = max(bounds[0], fx - dx), max(bounds[1], fy - dy)
+    x1, y1 = min(bounds[2], fx + dx), min(bounds[3], fy + dy)
+    if x1 - x0 < min(0.08, dx) or y1 - y0 < min(0.05, dy):
+        return None
+    return (x0, y0, x1, y1)
+
+
+def raids_sign_near(sct, rect, pt):
+    """The floating Raids sign, read only around the place it had the last time its warp worked: the screen point
+    that takes the click, or None. Its word reads "Raids" (the building's red sign says RAIDS: never taken), and
+    it must be within a tenth of the window's width of that place."""
+    region = near_region(rect, pt, 0.14, 0.14, (0.12, 0.05, 1.0, 0.85))
+    if region is None:
+        return None
+    lines = lines_in(sct, rect, region)
+    hit = logic.has_phrase(lines, "click to warp", 0.8)
+    if hit:                                                # (the mouse happens to be on it: as find_raids_sign)
+        a, b, c, d = hit[1]
+        return (a + c) // 2, int(b - 1.0 * (d - b))
+    best = None
+    for text, (a, b, c, d) in lines:
+        if logic.normalize(text) != "raids" or text.strip().isupper():
+            continue
+        p = ((a + c) // 2, int(b + 0.2 * max(8, d - b)))
+        far = abs(p[0] - pt[0]) + abs(p[1] - pt[1])
+        if far <= 0.10 * rect["width"] and (best is None or far < best[0]):
+            best = (far, p)
+    return best[1] if best else None
+
+
+def tier_row_near(sct, rect, tier, pt):
+    """The tier list's row "Tier <tier>", read only around the place that row had the last time (the list scrolled
+    the same way): its screen point, or None. None too when anything there says the row is locked ("Clear Tier N
+    to open") or another tier's name is in that piece: the whole list is read then, as before."""
+    region = near_region(rect, pt, 0.10, 0.075, (0.40, 0.15, 0.95, 0.90))
+    if region is None:
+        return None
+    found = None
+    for text, (a, b, c, d) in lines_in(sct, rect, region):
+        low = text.lower()
+        if "clear" in low or ("tier" in low and "open" in low):
+            return None
+        lab = re.match(r"\s*tier\s*([0-9oOlI]{1,2})\b", text, re.I)
+        if lab:
+            if found is not None or _tier_num(lab.group(1)) != tier:
+                return None
+            found = ((a + c) // 2, (b + d) // 2)
+    return found
+
+
 def raid_menu_up(sct, rect):
     """The raid menu is open: its own top line shows ("Wins left 13/15 ... Refills in 17:25"). Nothing else on the
     game's screen says that (a quest line can name a raid; it can't say this)."""
@@ -4042,7 +4229,12 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
         taps = 3
         arrow_tap("left", 0.15)
         pause(0.12)
-        spot = find_raids_sign(sct, rect) or find_raids_sign(sct, rect, strong=True)
+        # v33: first only around the place the sign had the last time (see raids_sign_near)
+        sign_was = spot_get("raids-sign", rect) if quick_ok("raids-sign", rect) else None
+        spot = quick_try(raids_sign_near, sct, rect, sign_was) if sign_was else None
+        quick_sign = spot is not None
+        if spot is None:
+            spot = find_raids_sign(sct, rect) or find_raids_sign(sct, rect, strong=True)
         while spot is None and taps < 60:
             if try_guess():
                 warped = True
@@ -4059,7 +4251,9 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
             log(f"!! {who}: couldn't find the Raids sign (Click to warp)")
             return False
         if not warped:
-            log(f"{who}: Raids sign found ({taps} taps), warping")
+            # (v33: this line used to say "(3 taps)" although the turn is one hold since v32)
+            log(f"{who}: Raids sign found (" + ("at its usual place" if quick_sign else "after the turn" if taps == 3
+                                               else f"after the turn and {taps - 3} more taps") + "), warping")
             shot("city_raids_sign")
             for attempt in range(4):
                 before = scene_now(sct, rect)
@@ -4084,8 +4278,18 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
                             break
                         pause(0.05)
                     pause(0.3)
+                    if quick_ok("raids-sign", rect):
+                        spot_set("raids-sign", rect, spot)      # (v33: the warp worked: looked for here first next time)
+                        if quick_sign:
+                            quick_fine("raids-sign", rect)
                     break                       # (the whole picture changed: warped)
                 again = find_raids_sign(sct, rect) or find_raids_sign(sct, rect, strong=True)
+                if quick_sign:                  # (v33: the old way from here on, whatever happened)
+                    quick_sign = False
+                    if again:                   # (the sign is still there: the click at its usual place didn't warp)
+                        spot_forget(rect, "raids-sign")
+                        quick_miss("raids-sign", rect, who, "the click on the Raids sign at its usual place didn't "
+                                                            "warp: found the long way instead")
                 if not again:
                     break                       # (still there: the click didn't take)
                 log(f"{who}: still outside: clicking Raids again")
@@ -4102,9 +4306,27 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
         # times straight after the dashes, then one look for the raid's card. Only if it isn't there: the old way
         # (is "Raids / Play" up? a small step closer if not, then E).
         pause(0.12)
-        play_timed([[round(0.12 * i, 2), "e", 0.07] for i in range(5)])
-        pause(0.15)
-        card = goto_find(sct, rect, [name], (0.15, 0.15, 0.85, 0.90))
+        # v33: this raid's card was read at a place in the raid menu the last time: E, then only that piece of the
+        # window is read, up to five times (five E, as before). The card is clicked the moment its name is read
+        # there. If it never shows there (the game put the raid elsewhere, or the menu didn't open): the place is
+        # forgotten and everything goes on as before, with the look at the whole menu.
+        card, quick_card = None, False
+        card_was = spot_get(f"raid-card-{raid}", rect)
+        card_piece = quick_try(near_region, rect, card_was, 0.15, 0.08, (0.15, 0.15, 0.85, 0.90)) if card_was else None
+        if card_piece:
+            for _ in range(5):
+                play_timed([[0.0, "e", 0.07]])
+                card = goto_find(sct, rect, [name], card_piece)
+                if card:
+                    quick_card = True
+                    break
+            if not card:
+                spot_forget(rect, f"raid-card-{raid}")
+        else:
+            play_timed([[round(0.12 * i, 2), "e", 0.07] for i in range(5)])
+        if not card:
+            pause(0.15)
+            card = goto_find(sct, rect, [name], (0.15, 0.15, 0.85, 0.90))
         if not card:
             for step in range(4):
                 if raids_prompt(sct, rect):
@@ -4205,8 +4427,24 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
                 "Raiding again.", 0x7EE081)).start()
         mark("dash, E, raid menu read")
         shot("raid_menu")
+        if not quick_card:
+            spot_set(f"raid-card-{raid}", rect, card)     # (v33: read only there the next time)
         click_quick(*card)
-        pause(0.3)
+        # v33 ("it takes like a second before it starts scrolling"): the tier page is up when its green Select Raid
+        # button can be read at its remembered place: the list is scrolled from that moment. The wait was a fixed
+        # 0.3 s; it still ends after 0.3 s when the button isn't read (nothing is clicked here either way).
+        sel_was = spot_get("select-raid", rect) if quick_ok("tier-page", rect) else None
+        sel_piece = quick_try(near_region, rect, sel_was, 0.12, 0.06) if sel_was else None
+        quick_page = False
+        if sel_piece:
+            t_page = mono()
+            while mono() - t_page < 0.3:
+                if goto_find(sct, rect, ["select raid"], sel_piece):
+                    quick_page = True
+                    break
+                pause(0.03)
+        else:
+            pause(0.3)
         # the tier: scroll the list all the way DOWN (mouse on it), then up step by step until your tier shows,
         # then click it. (v24, XinRosa: it used to go all the way up and then down; most people raid a high tier,
         # which is near the bottom.)
@@ -4227,6 +4465,8 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
         memo = f"tier-steps-{raid}-{tier}"
         known = memo_get(memo, rect)
         from_bottom, ups, chosen = False, 0, None
+        row_memo = f"tier-row-{raid}-{tier}"
+        quick_row = False
         if isinstance(known, int) and 0 <= known <= 30:
             to_bottom()
             for _ in range(known):
@@ -4234,10 +4474,23 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
                 pause(0.05)
             pause(0.25)
             from_bottom, ups = True, known
-            rows = tier_lines(sct, rect)
+            # v33: the list scrolled the same way puts the row at the same place: only that piece is read first
+            # (it must say "Tier <tier>", and nothing there may say it is locked: see tier_row_near)
+            row_was = spot_get(row_memo, rect)
+            row_pt = quick_try(tier_row_near, sct, rect, tier, row_was) if row_was else None
+            if row_pt:
+                rows, quick_row = {tier: (row_pt, False)}, True
+            else:
+                rows = tier_lines(sct, rect)
             if tier not in rows:         # (not where it was: from the bottom again, step by step)
+                if quick_page:           # (v33: scrolled the moment the page showed, and the row isn't there: the
+                    #                       scroll may have come too early for this PC. Twice in a row: switched off)
+                    quick_miss("tier-page", rect, who, "the tier wasn't where the scroll should have put it: "
+                                                       "scrolling to it step by step")
                 to_bottom()
                 ups = 0
+            elif quick_page:
+                quick_fine("tier-page", rect)
         else:
             rows = tier_lines(sct, rect)
             if tier not in rows:
@@ -4264,6 +4517,8 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
             pause(0.2)
         if chosen is not None and from_bottom:
             memo_set(memo, rect, ups)
+            if not quick_row:
+                spot_set(row_memo, rect, chosen)      # (v33: read only there the next time)
         if chosen is None:
             log(f"!! {who}: couldn't find Tier {tier} in the list")
             return False
@@ -7375,6 +7630,9 @@ PANEL_MODES = (("queue", "Queue", "Your own steps from the Queue page"),
                ("raid_geto", "1 Raid and Geto", "One raid, then Geto, and again. Gems when the hour's wins are used"),
                ("autoraid", "15 Raids then gem farm until Raid reset",
                 "The hour's 15 raids, then the gem farm until xx:00, and again"))
+# v33 (XinRosa, Dec 7: "have it where you can switch between Small chest and Both chests from the panel")
+PANEL_CHESTS = (("small", "Small chest", "After the boss: Results, then Retry. No chest is opened with E"),
+                ("both", "Both chests", "After the boss E opens the chests (the Big chest takes a raid key)"))
 PANEL = {"state": "off", "id": None, "chan": None, "last": "", "sig": None, "edited": 0.0, "ask": False,
          "restart": False, "tried": 0.0}
 LOG_MINUTES = 30     # "Send log" on the panel: this much of the log (the window's Send log makes the long one)
@@ -7513,11 +7771,19 @@ def panel_mode():
     return mode if mode in [m[0] for m in PANEL_MODES] else "queue"
 
 
+def panel_chests():
+    """The Chests choice of Raids & Paths, as the panel shows it: "small" / "both"."""
+    value = str((SHARED.get("cfg") or {}).get("chests") or "small")
+    return value if value in ("small", "both") else "small"
+
+
 def panel_body(owner):
     """The panel as Discord wants it: the text on top (what the macro is doing), then the rows of buttons."""
     mode = panel_mode()
     name = next(m[1] for m in PANEL_MODES if m[0] == mode)
-    text = ["**XinRosa Macro \u00b7 control panel**", discord_status_text(), f"Start runs: **{name}**"]
+    chests = panel_chests()
+    text = ["**XinRosa Macro \u00b7 control panel**", discord_status_text(), f"Start runs: **{name}**",
+            "Chests: **" + next(c[1] for c in PANEL_CHESTS if c[0] == chests) + "**"]
     if PANEL["last"]:
         text.append("> " + PANEL["last"])
     text.append(f"*Only <@{owner}> can use this panel.*")
@@ -7541,6 +7807,9 @@ def panel_body(owner):
                                                  "description": (farm_about if value == "gemtrip" else
                                                                  auto_about if value == "autoraid" else about),
                                                  "default": value == mode} for value, label, about in PANEL_MODES]}]},
+        {"type": 1, "components": [{"type": 3, "custom_id": "xr:chests", "placeholder": "Chests\u2026",
+                                    "options": [{"label": label, "value": value, "description": about[:100],
+                                                 "default": value == chests} for value, label, about in PANEL_CHESTS]}]},
     ]
     return {"content": "\n".join(text)[:1900], "components": rows, "allowed_mentions": {"parse": []}}
 
@@ -7769,6 +8038,16 @@ def panel_action(what, values):
         if SHARED.get("cfg") is not None:
             SHARED["cfg"].update(changes)
         return f"Start now runs: {name}", None
+    if what == "chests":
+        value = str(values[0]) if values else ""
+        name = next((c[1] for c in PANEL_CHESTS if c[0] == value), None)
+        if name is None:
+            return "Unknown chest choice", None
+        changes = {"chests": value}             # (the same setting as Chests on Raids & Paths; a raid that is
+        save_user_config(changes)               #  running takes it from its next boss on)
+        if SHARED.get("cfg") is not None:
+            SHARED["cfg"].update(changes)
+        return f"Chests: {name}" + (" (Fire Clan stays Small chest)" if value == "both" else ""), None
     if what == "shot":
         def job():
             shot = webhook_shot(find_roblox_window())
@@ -8972,6 +9251,14 @@ CARD_NAME = (125, 4, 52)       # the card's name under its art: half the strip's
 CARD_NAME_NEED = 0.85          # (XinRosa, Dec 7: Showdown and Overload have the same art. Different names are 0.2 to
 #                                0.5 alike on her card screens, the same name is 1.0: the game draws it the same every time)
 CARD_CUT = list(CARD_BOX) + list(CARD_NAME)     # how the kept pictures were cut (kept in the index)
+# v33 (XinRosa, Dec 7: "a card grows a little when you hover over it"): the card under the mouse pointer is drawn 4%
+# bigger. Measured on her card_pics (three cards the macro had kept in both sizes): a picture resized by 1.04 (or
+# by 1 / 1.04 when it was kept hovered) is 0.99 like the card's art in the other size and 0.87 to 0.93 like its
+# name; different cards' names stay under 0.55. So a card that isn't found as it was kept is looked for in its
+# other size too, with these two lines:
+CARD_HOVER = 1.04
+CARD_ALT_NEED = 0.95           # the art, resized
+CARD_ALT_NAME_NEED = 0.78      # the name under it, resized
 CARD_SLACK = 10                # a card's art is looked for this far around its learned place (the title's box, which the
 #                                place is taken from, is read a few pixels differently each time)
 CARDS_MEM = {"loaded": False, "cards": [], "layouts": [], "told": None, "last": None}
@@ -9012,13 +9299,30 @@ def card_mem_save():
         pass
 
 
+def _card_alt(c, scale):
+    """This card's art and name as they look in its other size (resized, the middle cut out so it fits inside the
+    part of the window that is searched): kept with the card once made."""
+    alt = c.setdefault("alt", {})
+    if scale not in alt:
+        def mid(pic, cut):
+            big = cv2.resize(pic, None, fx=scale, fy=scale,
+                             interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
+            ch, cw = pic.shape[0] - cut, pic.shape[1] - cut
+            y, x = (big.shape[0] - ch) // 2, (big.shape[1] - cw) // 2
+            return big[y:y + ch, x:x + cw]
+        alt[scale] = (mid(c["img"], 28), mid(c["nimg"], 16))
+    return alt[scale]
+
+
 def card_at(gray, ax0, ay0, ax1, ay1):
     """The known card in this part of the grey window picture: its art must be there AND, right under it, its name
-    (two cards can share one art: Showdown and Overload do). (index, (x, y) of the art, how alike), or
-    (None, (0, 0), the best art score) when no known card is there."""
+    (two cards can share one art: Showdown and Overload do). Returns (index, (x, y) of the art's corner, how
+    alike, size): size is 1.0 when the card is there as it was kept, CARD_HOVER or 1 / CARD_HOVER when it is there
+    in its other size (v33: the card under the mouse pointer is drawn bigger). (None, (0, 0), the best art score,
+    1.0) when no known card is there."""
     h, w = gray.shape[:2]
     region = gray[ay0:ay1, ax0:ax1]
-    half, up0, _up1 = CARD_BOX
+    half, up0, up1 = CARD_BOX
     nhalf, nup, ndown = CARD_NAME
     dx, dy = half - nhalf, up0 - nup            # (the name strip's corner, from the art's corner)
     best, who, at, top = 0.0, None, (0, 0), 0.0
@@ -9040,7 +9344,35 @@ def card_at(gray, ax0, ay0, ax1, ay1):
             continue
         if s_ + n_ > best:
             best, who, at = float(s_ + n_), i, (px, py)
-    return who, at, (best / 2.0 if who is not None else top)
+    if who is not None:
+        return who, at, best / 2.0, 1.0
+    # v33: not there as kept. In its other size? (only when nothing matched as kept, so a card found the plain way
+    # is never second-guessed)
+    aw, ah = 2 * half, up0 - up1
+    size = 1.0
+    for i, c in enumerate(CARDS_MEM["cards"]):
+        for scale in (CARD_HOVER, 1.0 / CARD_HOVER):
+            art, name = _card_alt(c, scale)
+            if region.shape[0] < art.shape[0] or region.shape[1] < art.shape[1]:
+                continue
+            _lo, s_, _p, loc = cv2.minMaxLoc(cv2.matchTemplate(region, art, cv2.TM_CCOEFF_NORMED))
+            if s_ < CARD_ALT_NEED:
+                continue
+            # the middle of the art on the screen; the name's middle is 117 px under it at the kept size
+            mx, my = ax0 + loc[0] + art.shape[1] / 2.0, ay0 + loc[1] + art.shape[0] / 2.0
+            ncx, ncy = mx + scale * (dx + nhalf - half), my + scale * (dy + (nup + ndown) / 2.0 - ah / 2.0)
+            nx0, ny0 = int(ncx - name.shape[1] / 2.0) - 8, int(ncy - name.shape[0] / 2.0) - 8
+            nx1, ny1 = nx0 + name.shape[1] + 16, ny0 + name.shape[0] + 16
+            if nx0 < 0 or ny0 < 0 or nx1 > w or ny1 > h:
+                continue
+            n_ = float(cv2.minMaxLoc(cv2.matchTemplate(gray[ny0:ny1, nx0:nx1], name, cv2.TM_CCOEFF_NORMED))[1])
+            if n_ < CARD_ALT_NAME_NEED:
+                continue
+            if s_ + n_ > best:
+                # (the corner the art would have at the kept size around the same middle: the card's remembered
+                #  text is laid out from it)
+                best, who, at, size = float(s_ + n_), i, (int(round(mx - aw / 2.0)), int(round(my - ah / 2.0))), scale
+    return who, at, (best / 2.0 if who is not None else top), size
 
 
 def card_learn(img, lines, size, cfg):
@@ -9067,8 +9399,8 @@ def card_learn(img, lines, size, cfg):
             boxes.append((x0, y0, x1, y1))
         new = 0
         for c, (x0, y0, x1, y1) in zip(found, boxes):
-            who, _at, _score = card_at(gray, max(0, x0 - CARD_SLACK), max(0, y0 - CARD_SLACK),
-                                       min(gw, x1 + CARD_SLACK), min(gh, y1 + CARD_SLACK))
+            who, _at, _score, _size = card_at(gray, max(0, x0 - CARD_SLACK), max(0, y0 - CARD_SLACK),
+                                              min(gw, x1 + CARD_SLACK), min(gh, y1 + CARD_SLACK))
             if who is not None or len(CARDS_MEM["cards"]) >= 120:
                 continue
             name = re.sub(r"[^a-z0-9]+", "_", logic.normalize(c["lines"][0][0]))[:30].strip("_") or "card"
@@ -9103,7 +9435,7 @@ def card_see(img):
     A card counts as known only when its art and, under it, its name are both there (XinRosa, Dec 7: Showdown and
     Overload have the same art; her 05:24 screen "Showdown | Showdown" was those two). Two more safeguards: the
     same card can't be in two places, and the cards must be found the same, in the same places, on two looks in a
-    row (they fly in)."""
+    row (they fly in). v33: a card under the mouse pointer is drawn bigger: it is known in that size too (card_at)."""
     if PICS["off"] or (img.shape[1], img.shape[0]) != FIXED_SIZE:
         return None
     card_mem_load()
@@ -9120,7 +9452,7 @@ def card_see(img):
             ax1, ay1 = min(w, x0 + tw + CARD_SLACK), min(h, y0 + th + CARD_SLACK)
             if gray is None:
                 gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-            who, (px, py), _score = card_at(gray, ax0, ay0, ax1, ay1)
+            who, (px, py), _score, _size = card_at(gray, ax0, ay0, ax1, ay1)
             if who is None or any(who == k for k, _x, _y in sig):
                 out = None
                 break
@@ -9139,19 +9471,48 @@ def card_see(img):
     return None
 
 
-def cards_soon(brain, size):
-    """v32: a stage's parts are all played and its card isn't picked yet (the last area is being fought, or the
-    cards are coming up): the time in which card_see looks for known cards many times a second. Not with Fast
-    Cards Pick (that clicks without looking), and not before a first card screen was learned."""
-    if PICS["off"] or tuple(size) != FIXED_SIZE or brain.cfg.get("fast_cards"):
+def cards_coming(brain, size):
+    """A stage's parts are all played and its card isn't picked yet (the last area is being fought, or the cards
+    are coming up). Only in the macro's window size, and not with Fast Cards Pick (that clicks without looking)."""
+    if PICS["off"] or tuple(size) != FIXED_SIZE or brain.fast_on():
         return False
     tl = getattr(brain, "timeline", None)
     if brain.stage not in (1, 2, 3) or not tl or brain.tl_i < len(tl) or brain.tl_end is None:
         return False
-    if getattr(brain, "picked_at", None) is not None or mono() < brain.tl_end:
+    return not (getattr(brain, "picked_at", None) is not None or mono() < brain.tl_end)
+
+
+def cards_soon(brain, size):
+    """v32: cards_coming, and a first card screen was learned: the time in which card_see looks for known cards
+    many times a second."""
+    if not cards_coming(brain, size):
         return False
     card_mem_load()
     return bool(CARDS_MEM["cards"] and CARDS_MEM["layouts"])
+
+
+CARD_REST = (0.92, 0.78)        # where the mouse pointer waits for the cards: right of them, above the Dash / Retreat keys
+CARD_PARK = {"key": None}
+
+
+def card_park(brain, rect):
+    """v33 (XinRosa, Dec 7: a card grows when the mouse is on it): once per stage, when its cards are about to come
+    and the mouse pointer is where a card will be, the pointer is moved off to the side. The cards then show in
+    their normal size, the way their pictures were kept. (The pointer goes back there after every click the macro
+    makes, so it stays off the cards.) Nothing is clicked."""
+    try:
+        key = (id(brain), brain.runs, brain.stage)
+        if CARD_PARK["key"] == key:
+            return
+        CARD_PARK["key"] = key
+        pos = wintypes.POINT()
+        user32.GetCursorPos(ctypes.byref(pos))
+        fx = (pos.x - rect["left"]) / rect["width"]
+        fy = (pos.y - rect["top"]) / rect["height"]
+        if 0.10 <= fx <= 0.90 and 0.20 <= fy <= 0.80:
+            _mouse_to(rect["left"] + int(CARD_REST[0] * rect["width"]), rect["top"] + int(CARD_REST[1] * rect["height"]))
+    except Exception:
+        pass
 
 
 LAST_FULL_READ = [0.0]
@@ -9171,6 +9532,72 @@ def banner_lines(img):
     if up > 1:
         strip = cv2.resize(strip, None, fx=up, fy=up, interpolation=cv2.INTER_CUBIC)
     return [(t, (a // up + x0, b // up + y0, c // up + x0, d // up + y0)) for t, (a, b, c, d) in read_lines(strip)]
+
+
+# v33 (XinRosa's test, Dec 7 15:34: "stage 3 part 1 started waay too early, it caused me to lose"). Since v32 the top
+# bar is read many times a second after Next Stage, and the first read that says the next stage's number starts
+# part 1. The old stage's bar is still on the screen for a moment after the click (and is cut in half while the
+# loading screen wipes in): one misread of its number in that moment (2 read as 3) and part 1 was played into the
+# loading screen. Now the next stage's number only counts once the loading screen has been SEEN and is gone again.
+# Her stage-change clip: both bands (see loading_now) are 70 and up in a stage, 10 to 17 while it loads.
+STAGE_DARK = 30          # both bands darker than this: the loading screen between two stages
+# (her test of 16:56: the wait starts when the card is picked, and the loading screen came 3.4 s after that (Next
+#  Stage shows 2.5 s after the card): the nets must lie well behind it)
+STAGE_WAIT_NET = 7.0     # no loading screen seen this long after the card pick: the bar is believed all the same
+STAGE_WAIT_MOST = 10.0   # ...and after this long even when the picture is dark (a stage that is dark itself)
+STAGE_WAIT = {"since": None, "dark_at": None, "clear_at": None, "told": None}
+
+
+def loading_img(img):
+    """loading_now on a picture of the window that is already there (no new grab): both bands dark."""
+    h, w = img.shape[:2]
+    for y0, y1 in ((0.08, 0.22), (0.72, 0.86)):
+        band = img[int(y0 * h):int(y1 * h):3, int(0.2 * w):int(0.8 * w):3]
+        if band.size == 0 or float(cv2.cvtColor(np.ascontiguousarray(band[..., :3]), cv2.COLOR_BGR2GRAY).mean()) >= STAGE_DARK:
+            return False
+    return True
+
+
+def stage_loaded(brain, img):
+    """Between Next Stage and stage 2 / 3: None when no such wait is on. False while the next stage's top bar must
+    not be believed yet (the old stage is still on the screen, or the loading screen is up). True once the loading
+    screen was seen and is gone (or, as a net, STAGE_WAIT_NET seconds went by without one)."""
+    since = brain.expect_since
+    if brain.expect not in (2, 3) or since is None or brain.stage == brain.expect:
+        return None
+    now = mono()
+    if not 0.0 <= now - since < brain.expect_for:
+        return None
+    if STAGE_WAIT["since"] != since:
+        STAGE_WAIT.update(since=since, dark_at=None, clear_at=None)
+    dark = loading_img(img)
+    if dark:
+        if STAGE_WAIT["dark_at"] is None:
+            STAGE_WAIT["dark_at"] = now
+        STAGE_WAIT["clear_at"] = None
+    elif STAGE_WAIT["dark_at"] is not None and STAGE_WAIT["clear_at"] is None:
+        STAGE_WAIT["clear_at"] = now
+    if now - since >= STAGE_WAIT_MOST:
+        return True
+    return not dark and (STAGE_WAIT["dark_at"] is not None or now - since >= STAGE_WAIT_NET)
+
+
+def stage_wait_told(brain):
+    """For the log, once per stage 2 / 3: how the change went (for the next time a start looks too early or late)."""
+    since = STAGE_WAIT["since"]
+    if since is None or STAGE_WAIT["told"] == since or brain.stage not in (2, 3) or brain.stage_since is None:
+        return
+    if brain.stage_since < since:
+        return
+    STAGE_WAIT["told"] = since
+    dark_at, clear_at = STAGE_WAIT["dark_at"], STAGE_WAIT["clear_at"]
+    if dark_at is None or clear_at is None:
+        log(f"(stage {brain.stage}: no loading screen was seen after the card pick; started "
+            f"{brain.stage_since - since:.1f}s after it)")
+    else:
+        log(f"(stage {brain.stage}: the loading screen came {dark_at - since:.1f}s after the card pick and lasted "
+            f"{clear_at - dark_at:.1f}s; the stage's bar was read {brain.stage_since - clear_at:.2f}s after it ended, "
+            f"part 1's first key {getattr(brain, 'start_shift', 0.0):.1f}s after that)")
 
 
 def starting_soon(brain):
@@ -9332,6 +9759,9 @@ def look(sct, runner, brain, cfg, shot=False):
         PICS["since"] = None
     # v32, list picks: while a stage's last area is fought, known cards are looked for by their pictures; the
     # whole window is read once a second in that time (a card that isn't known yet is read then, as before)
+    loaded = stage_loaded(brain, img)    # (v33: None, or whether the next stage's bar can be believed yet)
+    if not gate and not soon and not after and cards_coming(brain, (img.shape[1], img.shape[0])):
+        card_park(brain, rect)           # (v33: the mouse pointer off the cards' places before they come)
     cards = not gate and not soon and not after and cards_soon(brain, (img.shape[1], img.shape[0]))
     cards_hit, seen = False, None
     full = not ((gate or soon or after) and mono() - LAST_FULL_READ[0] < (2.5 if soon else 1.5))
@@ -9398,8 +9828,12 @@ def look(sct, runner, brain, cfg, shot=False):
         hud, hud_lines = logic.parse_hud([]), []      # (the top bar isn't needed for this: nothing is read at all)
         if cards_hit:
             hud["cards_pic"] = True                   # (the brain: these cards have landed, no waiting for them)
+    elif loaded is False and not full:
+        hud, hud_lines = logic.parse_hud([]), []      # (v33: the old stage / the loading screen: no bar to believe)
     else:
         hud, hud_lines = read_hud(img)
+    if loaded is not None:
+        hud["loaded"] = loaded
     if after and window_up is not None and PICS["since"] is not None:
         hud["results_since"] = PICS["since"]      # (when the results window came up: the brain's 1 s starts there)
     h, w = img.shape[:2]
@@ -9452,6 +9886,13 @@ def main():
     renamed = builtin_names_upgrade(load_user_config() or {})
     if renamed:
         save_user_config(renamed)
+    was_fast = bool((load_user_config() or {}).get("fast_cards"))
+    unfast = fast_cards_upgrade(load_user_config() or {})
+    if unfast:
+        save_user_config(unfast)
+        if was_fast:
+            log("V33: Fast Cards Pick was switched off once for everyone (cards are picked from your list). You can "
+                "tick it again on Raids & Paths; it is never used in Marines.")
     threading.Thread(target=exe_refresh, daemon=True, name="exe-icon").start()
     cfg = logic.merged_config(load_user_config())
     if load_user_config() is None:
@@ -10604,6 +11045,7 @@ def main():
                 actions = brain.tick(obs)
                 for note in brain.take_notes():
                     log(note)
+                stage_wait_told(brain)          # (v33: one line on how the change to stage 2 / 3 went)
                 if getattr(brain, "out_at", None) is not None:
                     brain.out_at = None
                     if not QUEUE["on"]:       # (in the queue the raid step just ends and the next step goes on)

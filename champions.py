@@ -2354,6 +2354,27 @@ def key_check(img, lines, stats, brain):
             pass
 
 
+def key_fresh(sct, rect, lines, stats, brain):
+    """v35 (Bresiak, Dec 7: "here I drop one but not showing", on Small chest; the logs: 0 keys counted in 394 raids
+    won on the Small chest path (Rin 320, XinRosa 19, Bresiak 55), 37 in 425 with the chests opened, 9%): on the
+    Small chest path the macro clicks Results itself and the very next look catches the results window the moment
+    it opens: its titles are there, its rewards aren't yet (they pop in a few tenths of a second later). That
+    picture was the only one the key was looked for in: Retry is clicked right after. By the time the window's text
+    has been read the rewards are in (the webhook's own picture, taken at that moment, shows them): so the key is
+    looked for once more, in a picture taken now, at the places the titles were read at. Costs one grab."""
+    if KEY_CHECK["done"] or rect is None or not lines:
+        return
+    try:
+        key_check(grab(sct, rect), lines, stats, brain)
+    except Stopped:
+        raise
+    except Exception as exc:
+        log(f"(couldn't take a second look for the raid key: {type(exc).__name__})")
+        return
+    if KEY_CHECK["done"]:
+        log("(the key was seen on the second picture, taken after the results window was read)")
+
+
 def lantern_then(part, rect):
     """Curse City Speedrun: right-click the red lantern (Click to Move), then play the part's keys timed from the
     click. Not seen in ~3s: right-click where it was in your recording."""
@@ -11303,6 +11324,7 @@ def main():
                         pass
                     KEY_CHECK.update(until=mono() + 15, done=False, used=True)   # (keys used: from the chest popup)
                     key_check(img, obs.lines, stats, brain)   # (before the webhook, so its count has it)
+                    key_fresh(sct, rect, obs.lines, stats, brain)     # (v35: and on a picture taken now)
                     webhook_after_raid(cfg, brain, lambda: runner.hwnd or find_roblox_window())
                 elif not (KEY_CHECK["done"] and KEY_CHECK["used"]) and obs.lines:
                     key_check(img, obs.lines, stats, brain)

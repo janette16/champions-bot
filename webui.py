@@ -86,6 +86,8 @@ NOTES = {22: [
     "Discord & Webhook page: the set-up steps open from a big button now, so it is easy to find.",
     "Pause now has a key: F2 (it shows on the Pause button). It freezes everything exactly where it is — a 5-second walk paused at 2.6s finishes the last 2.4s on resume — and the area-reset, stuck and reconnect timers don't count the paused time. Change or clear F2 on the Hotkeys page.",
     "Discord panel: new \"Reset Character\" button (also !reset). It stops whatever is running and takes your character to Champion City — Forfeit if you're in a raid, Return on a results screen, or Travel there if you're already out in a town.",
+], 35: [
+    "Raid keys obtained (window, Discord, webhook): with Small chest, and in Fire Clan, a key in the rewards was never counted. The macro looked for it in a picture taken the moment the results window opened, before the rewards had appeared. It now looks once more in a fresh picture before Retry. Keys with Both chests were counted before and still are.",
 ], 34: [
     "Auto raid, first raid after walking in (Fire Clan, sometimes Ant Hive): the check of the Auto button after part 1 took the button for off although it was on, pressed T (which switched auto attack off) and T again about a second later. The check now compares the button with how it looked before T was pressed on the way in, and leaves it alone when that T took.",
     "Rejoin page: \"Remove\" on the server link did nothing while \"Rejoin after a disconnect\" was on (it only said: paste your private server link). It now removes the link and switches off what needs it: Rejoin after a disconnect, and the queue's \"rejoin my private server\" switch.",

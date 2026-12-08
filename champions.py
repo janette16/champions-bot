@@ -122,6 +122,29 @@ user32.VkKeyScanW.restype = ctypes.c_short
 user32.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
 user32.MapVirtualKeyW.restype = wintypes.UINT
 user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
+user32.IsWindow.argtypes = [wintypes.HWND]                 # (v37: the dock, see DOCK below and webui.Dock)
+user32.GetParent.argtypes = [wintypes.HWND]
+user32.GetParent.restype = wintypes.HWND
+user32.SetParent.argtypes = [wintypes.HWND, wintypes.HWND]
+user32.SetParent.restype = wintypes.HWND
+user32.SetFocus.argtypes = [wintypes.HWND]
+user32.SetFocus.restype = wintypes.HWND
+user32.GetFocus.restype = wintypes.HWND
+user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+user32.GetWindowLongW.restype = ctypes.c_long
+user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_long]
+user32.SetWindowLongW.restype = ctypes.c_long
+user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                wintypes.UINT]
+user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+if hasattr(user32, "SetWindowLongPtrW"):          # (64-bit Windows: a window's owner is a whole pointer)
+    user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_void_p]
+    user32.SetWindowLongPtrW.restype = ctypes.c_void_p
+    user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.GetWindowLongPtrW.restype = ctypes.c_void_p
+user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+user32.SystemParametersInfoW.argtypes = [wintypes.UINT, wintypes.UINT, ctypes.c_void_p, wintypes.UINT]
 kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 kernel32.OpenProcess.restype = wintypes.HANDLE
 kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
@@ -154,12 +177,41 @@ def _process_name(hwnd):
         kernel32.CloseHandle(handle)
 
 
+# v37: "Game inside the macro window" (Customize page, off unless you turn it on): webui.Dock puts the Roblox
+# window and the settings page inside one window of the macro's. The Roblox window is then a child window (not a
+# top-level one any more), so the finders below know it from here; focus() brings the macro's window to the front
+# and gives the game the keyboard; fixed_window() leaves its size to the dock (it keeps the game at FIXED_SIZE).
+DOCK = {"on": False, "host": None, "game": None, "panel": None, "release": None, "mode": "glue"}
+# v37 build 2 (XinRosa's test, Dec 8 23:06: with the game a CHILD of the macro's window she couldn't walk or click:
+# Roblox only takes the mouse and keyboard as a window of its own). So the dock now leaves the game a window of its
+# own and pins it over its place in the macro's window (DOCK["mode"] "glue"): for everything in this file it is
+# the ordinary Roblox window it always was, and the "child" ways below stay asleep (docked_game() is None).
+
+
+def docked_game():
+    """The Roblox window as a child inside the macro's window ("child" mode only; else None: see above)."""
+    if DOCK.get("mode") != "child":
+        return None
+    game, host = DOCK.get("game"), DOCK.get("host")
+    if game and host and user32.IsWindow(game) and user32.IsWindow(host) and user32.GetParent(game):
+        return game
+    return None
+
+
+def dock_top(hwnd):
+    """The top-level window that holds `hwnd`: the macro's window for the docked game, else `hwnd` itself."""
+    return DOCK.get("host") if hwnd and hwnd == docked_game() else hwnd
+
+
 def find_roblox_windows():
-    """All visible Roblox player windows."""
+    """All visible Roblox player windows (the one inside the macro's window first, when the dock is on)."""
     found = []
+    docked = docked_game()
+    if docked:
+        found.append(docked)
 
     def on_window(hwnd, _):
-        if user32.IsWindowVisible(hwnd):
+        if user32.IsWindowVisible(hwnd) and hwnd != docked:
             title = ctypes.create_unicode_buffer(256)
             user32.GetWindowTextW(hwnd, title, 256)
             if title.value and _process_name(hwnd).lower() == ROBLOX_PROCESS.lower():
@@ -178,6 +230,9 @@ def find_roblox_window():
 def foreground_roblox():
     """The Roblox window that is in front right now, or None (if something else is)."""
     fg = user32.GetForegroundWindow()
+    docked = docked_game()
+    if docked and fg and fg == DOCK.get("host"):
+        return docked
     return fg if fg and fg in find_roblox_windows() else None
 
 
@@ -186,6 +241,8 @@ def client_rect(hwnd):
     rect = wintypes.RECT()
     if user32.IsIconic(hwnd) or not user32.GetClientRect(hwnd, ctypes.byref(rect)):
         return None
+    if hwnd == docked_game() and user32.IsIconic(DOCK.get("host")):
+        return None      # (v37: the macro's window, with the game inside, is minimized)
     origin = wintypes.POINT(0, 0)
     user32.ClientToScreen(hwnd, ctypes.byref(origin))
     width, height = rect.right - rect.left, rect.bottom - rect.top
@@ -196,10 +253,11 @@ def client_rect(hwnd):
 
 def is_uncovered(hwnd, rect):
     """True if `rect` on screen actually shows this window (a screenshot only sees what's on top)."""
+    root = user32.GetAncestor(hwnd, 2) or hwnd      # (v37: the docked game's top-level window is the macro's)
     for fx in (0.05, 0.5, 0.95):
         for fy in (0.05, 0.5, 0.95):
             point = wintypes.POINT(rect["left"] + int(fx * rect["width"]), rect["top"] + int(fy * rect["height"]))
-            if user32.GetAncestor(user32.WindowFromPoint(point), 2) != hwnd:  # GA_ROOT
+            if user32.GetAncestor(user32.WindowFromPoint(point), 2) != root:  # GA_ROOT
                 return False
     return True
 
@@ -275,6 +333,8 @@ def fixed_window(hwnd, force=False):
         outer, client, work, screen = fr
         if tuple(client) == FIXED_SIZE:
             return True
+        if hwnd == docked_game():
+            return False        # (v37: inside the macro's window the dock itself keeps the game at FIXED_SIZE)
         now = mono()
         if not force and now - FIXED["tried"] < 60:
             return False
@@ -286,6 +346,7 @@ def fixed_window(hwnd, force=False):
                 log(f"!! Roblox window: this screen is too small for the macro's {FIXED_SIZE[0]}x{FIXED_SIZE[1]} "
                     f"window (free space {work[2] - work[0]}x{work[3] - work[1]}): left at {was}, the macro goes on "
                     "as before")
+                window_size_alarm(f"{work[2] - work[0]}x{work[3] - work[1]} free on this screen")
             return False
         user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
         user32.GetWindowLongW.restype = ctypes.c_long
@@ -327,12 +388,14 @@ def fixed_window(hwnd, force=False):
             log(f"Roblox window: set to {FIXED_SIZE[0]}x{FIXED_SIZE[1]} (it was {was}). The macro uses this one size "
                 "for everyone now, so every button is at the same place.")
             FIXED["told"] = None
+            FIXED["alarm"] = None      # (v37: the Health card is back to normal)
             return True
         if FIXED["told"] != "failed":
             FIXED["told"] = "failed"
             log(f"!! Roblox window: couldn't set it to {FIXED_SIZE[0]}x{FIXED_SIZE[1]} (it was {was}, it is "
                 + (f"{got[0]}x{got[1]}" if got else "not readable") + "): the macro goes on as before. If Roblox "
                 "is in fullscreen, press F11 once and start the macro again.")
+            window_size_alarm(f"it is {got[0]}x{got[1]}" if got else "its size can't be read")
         return False
     except Stopped:
         raise
@@ -341,6 +404,46 @@ def fixed_window(hwnd, force=False):
             FIXED["told"] = "error"
             log(f"(Roblox window size: {type(exc).__name__}: {exc}: left as it is)")
         return False
+
+
+WINDOW_ALARM_TEXT = ("Buttons can be missed and paths can go wrong at another size. Fix it: Windows display scaling "
+                     "at 100% (Settings > System > Display > Scale), Roblox not in fullscreen (F11 once), and a "
+                     "screen with at least 1280x720 free above the taskbar. Then close and reopen the macro.")
+
+
+WINDOW_ALARM_WAIT = 90.0      # seconds before Discord is told: a window that is right by then was only slow to follow
+
+
+def window_size_alarm(how):
+    """v37 (Gosey's son, Dec 8: the window could never be set and the macro misread everything; it only said so in
+    one quiet log line): when the Roblox window can't be set to the macro's one size, the Health card turns red
+    (startup_checks) and Discord is told, once per run of the macro, if a webhook is set. Discord only hears of it
+    when the window is still wrong WINDOW_ALARM_WAIT seconds later (the macro tries again after a minute by itself:
+    a window that only needed a second try isn't worth a message). The dock's own tries (FIXED["no_alarm"]) are
+    its business: it sizes the game itself once it is inside."""
+    if FIXED.get("no_alarm"):
+        return
+    FIXED["alarm"] = how
+    if FIXED.get("posted"):
+        return                 # (Discord is told once per run of the macro)
+    FIXED["posted"] = True
+
+    def post():
+        try:
+            time.sleep(WINDOW_ALARM_WAIT)
+            hwnd = find_roblox_window()
+            rect = client_rect(hwnd) if hwnd else None
+            if not FIXED.get("alarm") or (rect and (rect["width"], rect["height"]) == FIXED_SIZE):
+                FIXED["posted"] = False          # (it came right: nothing to tell; a later failure may still be told)
+                return
+            cfg = SHARED.get("cfg") or load_user_config() or {}
+            rejoin_webhook(cfg, f"Roblox window: not {FIXED_SIZE[0]}x{FIXED_SIZE[1]}",
+                           f"The macro couldn't set the Roblox window to its size ({FIXED.get('alarm') or how}). "
+                           + WINDOW_ALARM_TEXT, 0xFF5050)
+        except Exception as exc:
+            log(f"(Discord: the window-size note wasn't sent: {type(exc).__name__})")
+
+    threading.Thread(target=post, daemon=True, name="window-alarm").start()
 
 
 # --- stopping (F7) -----------------------------------------------------------------------------------------------
@@ -2290,6 +2393,7 @@ KEY_PNG = (
 )
 _KEY = None
 KEY_GAP = 548   # from "Obtained Rewards" to "Key used" (left edges) on the screen the picture above came from
+KEY_SCALE_1280 = 0.71   # v37: the key picture's size in a 1280-wide game window (measured: Fire Clan results, Dec 8)
 
 
 def find_key(img, lines, used_slot=False):
@@ -2299,19 +2403,30 @@ def find_key(img, lines, used_slot=False):
     global _KEY
     got = logic.has_phrase(lines, "obtained rewards", 0.8)
     used = logic.has_phrase(lines, "key used", 0.8)
-    if got is None or used is None:
+    if got is None:
         return None
-    gap = used[1][0] - got[1][0]   # (the size of the panel on this screen: both text boxes are padded alike)
-    if gap < 150:
-        return None
+    h, w = img.shape[:2]
+    if used is None:
+        # v37 (XinRosa, Dec 8, 19:24: a key in Fire Clan's rewards, "0 keys obtained" on Discord; Bresiak's Small
+        # chest keys on Dec 7 too): with no "Key used" slot on the screen (Fire Clan has none: no keys are used
+        # there) or its title not read, the key was never looked for. The panel's size then comes from the
+        # window's (the macro keeps the game at one size), and only the first rewards are looked at, so a "Key
+        # used" slot whose title wasn't read can't count as a dropped key.
+        if used_slot:
+            return None
+        k = KEY_SCALE_1280 * w / FIXED_SIZE[0]
+        sx0, sx1 = max(0, int(got[1][0] - 10 * k)), min(w, int(got[1][0] + 420 * k))
+    else:
+        gap = used[1][0] - got[1][0]   # (the size of the panel on this screen: both text boxes are padded alike)
+        if gap < 150:
+            return None
+        k = gap / KEY_GAP
+        if used_slot:   # (the slot under "Key used": from just left of that title to past its right end)
+            sx0, sx1 = max(0, int(used[1][0] - 40 * k)), min(w, int(used[1][0] + 100 * k))
+        else:
+            sx0, sx1 = max(0, int(got[1][0] - 10 * k)), min(w, int(used[1][0] - 25 * k))   # (stops before "Key used")
     if _KEY is None:
         _KEY = cv2.imdecode(np.frombuffer(base64.b64decode("".join(KEY_PNG)), np.uint8), cv2.IMREAD_COLOR)
-    h, w = img.shape[:2]
-    k = gap / KEY_GAP
-    if used_slot:   # (the slot under "Key used": from just left of that title to past its right end)
-        sx0, sx1 = max(0, int(used[1][0] - 40 * k)), min(w, int(used[1][0] + 100 * k))
-    else:
-        sx0, sx1 = max(0, int(got[1][0] - 10 * k)), min(w, int(used[1][0] - 25 * k))   # (stops before "Key used")
     sy0, sy1 = max(0, int(got[1][3])), min(h, int(got[1][3] + 150 * k))
     sub = img[sy0:sy1, sx0:sx1]
     best = 0.0
@@ -3619,6 +3734,35 @@ def land_after_return(sct, rect, click_pt, who):
     return wait_champion(sct, rect)
 
 
+def leave_confirm(sct, rect):
+    """After Leave Run: the game's "are you sure" box, if one is up: (text, screen point) of its button that
+    leaves, else None. A box counts only when its question ("Leave Run?", "Forfeit...", "Are you sure") or its
+    Stay / Cancel button is read in the middle of the screen; the button is a short line of its own on the right
+    half, below the question, that says Leave / Forfeit / Yes / Confirm (whole line: a card's text that merely
+    contains such a word is never clicked, and neither is the question itself)."""
+    box = {"left": rect["left"] + int(0.2 * rect["width"]), "top": rect["top"] + int(0.25 * rect["height"]),
+           "width": int(0.6 * rect["width"]), "height": int(0.6 * rect["height"])}
+    lines = read_lines(grab(sct, box))
+
+    def says(text, words):
+        t = logic.normalize(text)
+        return any(len(t) <= len(w) + 2 and difflib.SequenceMatcher(None, w, t).ratio() >= 0.8 for w in words)
+
+    question = next(((t, r) for t, r in lines if "?" in t and logic.phrase_score("leave", logic.normalize(t)) >= 0.8
+                     or logic.phrase_score("forfeit", logic.normalize(t)) >= 0.85
+                     or logic.phrase_score("areyousure", logic.normalize(t)) >= 0.85), None)
+    stay = next(((t, r) for t, r in lines if says(t, ("stay", "cancel", "no"))), None)
+    if question is None and stay is None:
+        return None
+    floor = question[1][3] if question else 0                 # (below the question)
+    for t, r in lines:
+        if (question and r == question[1]) or (stay and r == stay[1]):
+            continue
+        if (r[0] + r[2]) // 2 > box["width"] // 2 and r[1] >= floor and says(t, ("leave", "leaverun", "forfeit", "yes", "confirm")):
+            return t, (box["left"] + (r[0] + r[2]) // 2, box["top"] + (r[1] + r[3]) // 2)
+    return None
+
+
 def reset_to_champion(sct, hwnd, rect):
     """Get the character to Champion City from wherever it is, by reading the screen (it only ever clicks a button
     it can actually read): on a results screen it clicks Return; in a raid it clicks Forfeit; with the results not
@@ -3683,6 +3827,32 @@ def reset_to_champion(sct, hwnd, rect):
             log(f"{who}: in Champion City. Done.")
             return True
 
+        leave = logic.has_phrase(lines, "leave run", 0.8)
+        if leave and not forfeit:
+            # v37 (XinRosa, Dec 8 22:15: stopped on "Choose a card", then Reset Character: "can't tell what this
+            # screen is"): the card screen has no Forfeit, only Leave Run (bottom left). Click it; if the game then
+            # asks (a box like "Forfeit Match?": Stay on the left, the way out on the right), click the way out,
+            # never Stay; then wait for Champion City.
+            a, b, c, d = leave[1]
+            log(f"{who}: on the card screen: Leave Run, then to Champion City")
+            click_at((a + c) // 2, (b + d) // 2)
+            for _ in range(10):
+                if STOP.is_set():
+                    raise Stopped()
+                pause(0.3)
+                conf = leave_confirm(sct, rect)
+                if conf:
+                    log(f"{who}: the game asks: confirming ('{conf[0]}')")
+                    click_at(*conf[1])
+                    break
+            if wait_champion(sct, rect):
+                pause(1.5)
+                log(f"{who}: in Champion City. Done.")
+                return True
+            log(f"!! {who}: didn't land in Champion City after Leave Run (send me a screenshot of what the game "
+                "showed after it)")
+            return False
+
         if results:
             pt = goto_find(sct, rect, ["results"], full)
             log(f"{who}: opening the results screen")
@@ -3691,7 +3861,7 @@ def reset_to_champion(sct, hwnd, rect):
             pause(1.5)
             continue
 
-        log(f"!! {who}: can't tell what this screen is (no Forfeit, Return, Results or Travel). Nothing was clicked.")
+        log(f"!! {who}: can't tell what this screen is (no Forfeit, Leave Run, Return, Results or Travel). Nothing was clicked.")
         return False
     log(f"!! {who}: gave up after too many steps.")
     return False
@@ -4301,7 +4471,7 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
             """Test builds (the "shots" folder exists): one screenshot of this step of the way in, kept once, for
             cutting its button pictures out of (see keep_shot)."""
             try:
-                if SHOTS_DIR.is_dir() and not (SHOTS_DIR / f"{name}.png").exists():
+                if want_shot(name):                      # (v37: also with "Save reference pictures" on)
                     keep_shot(name, grab(sct, rect))
             except Stopped:
                 raise
@@ -5023,6 +5193,11 @@ def set_auto_attack(sct, rect, want, who, was=None):
     between off and on that is clearly bluer than the one before T means that T took: nothing is pressed."""
     for n in range(2):
         on, blue = auto_attack_sure(sct, rect)
+        if on is not None and want_shot("auto_button_on" if on else "auto_button_off"):   # (v37: reference pictures)
+            try:
+                keep_shot("auto_button_on" if on else "auto_button_off", grab(sct, rect))
+            except Exception:
+                pass
         if on is None:
             log(f"!! {who}: can't see the Auto button (bottom right)")
             return False
@@ -5054,6 +5229,11 @@ def geto_bar(sct, rect):
         if m:
             hp, top = (int(re.sub(r"[^0-9]", "", g) or 0) for g in m.groups())
             if top > 0:
+                if want_shot("geto_fight"):                 # (v37: a reference picture of the Geto fight)
+                    try:
+                        keep_shot("geto_fight", grab(sct, rect))
+                    except Exception:
+                        pass
                 return hp, top
     return None
 
@@ -6524,8 +6704,9 @@ def focus(hwnd):
     """Bring the Roblox window to the front (Windows only lets the foreground process do that: a synthetic Alt
     tap lifts the lock). True once it is in front."""
     check_stop()
+    game, hwnd = hwnd, dock_top(hwnd)       # (v37: the docked game: its top-level window is the macro's)
     if user32.GetForegroundWindow() == hwnd:
-        return True
+        return dock_keyboard(game) if game != hwnd else True
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, SW_RESTORE)
 
@@ -6552,8 +6733,51 @@ def focus(hwnd):
             if not took():
                 user32.SwitchToThisWindow(hwnd, True)
         if took():
-            return True
+            return dock_keyboard(game) if game != hwnd else True
     return False
+
+
+class GUITHREADINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD), ("hwndActive", wintypes.HWND),
+                ("hwndFocus", wintypes.HWND), ("hwndCapture", wintypes.HWND), ("hwndMenuOwner", wintypes.HWND),
+                ("hwndMoveSize", wintypes.HWND), ("hwndCaret", wintypes.HWND), ("rcCaret", wintypes.RECT)]
+
+
+user32.GetGUIThreadInfo.argtypes = [wintypes.DWORD, ctypes.POINTER(GUITHREADINFO)]
+
+
+def dock_keyboard(game):
+    """v37: the macro's window is in front; now the game inside it gets the keyboard (the keys the macro sends go
+    to the window with the focus). The game's thread shares its input with the macro's window since it became a
+    child of it; this thread joins for the moment it takes."""
+    if not game or game != docked_game():
+        return True
+    try:
+        tid = user32.GetWindowThreadProcessId(game, None)
+        # it has the keyboard already (nearly always): nothing is touched. Joining another thread's input makes
+        # Windows forget which keys are held down, and the macro holds W and friends for seconds: so that is done
+        # only when the keyboard really is elsewhere (after a click on the settings or the strip).
+        info = GUITHREADINFO()
+        info.cbSize = ctypes.sizeof(GUITHREADINFO)
+        if tid and user32.GetGUIThreadInfo(tid, ctypes.byref(info)) and info.hwndFocus == game:
+            return True
+        me = kernel32.GetCurrentThreadId()
+        attached = bool(tid) and tid != me and bool(user32.AttachThreadInput(me, tid, True))
+        try:
+            user32.SetFocus(game)
+            got = user32.GetFocus()
+        finally:
+            if attached:
+                user32.AttachThreadInput(me, tid, False)
+        if got != game and DOCK.get("focus_told") is None:
+            DOCK["focus_told"] = True
+            log("(Game inside the macro window: Windows didn't confirm the game has the keyboard; if the macro's "
+                "keys don't reach the game, turn the option off on the Customize page)")
+    except Exception as exc:
+        if DOCK.get("focus_told") is None:
+            DOCK["focus_told"] = True
+            log(f"(Game inside the macro window: couldn't give the game the keyboard: {type(exc).__name__}: {exc})")
+    return True
 
 
 # --- reading the screen ------------------------------------------------------------------------------------------
@@ -6561,6 +6785,125 @@ def focus(hwnd):
 OCR_DET_MAX_SIDE = 960
 OCR_MAX_BOX_RATIO = 14
 _ocr = None
+
+
+OCR_MARK = ROOT / ".ocr_loading"    # v37: there while the screen reader loads (see ocr_load_watched)
+CRASH_FILE = ROOT / "crash.txt"     # v37: what Python wrote when the macro crashed (faulthandler; read at the next start)
+CRASH = {"file": None, "ocr_died": 0, "last": None, "ocr_since": None}
+OCR_FIX = ("Fix: 1) install Microsoft's Visual C++ package (https://aka.ms/vs/17/release/vc_redist.x64.exe) and "
+           "restart the PC; 2) if it still stops: in the macro folder click the address bar, type cmd, Enter, and "
+           "run  powershell -ExecutionPolicy Bypass -File setup.ps1 -Fresh ; 3) check Windows Security > Protection "
+           "history for python or XinRosa.")
+
+
+def crash_watch():
+    """v37 (MINH's log, Dec 8: twenty starts in a row ended at "Loading OCR..." with no word why; a Python error in
+    the window or a thread was never written down either). From now on: an error nothing caught, in any thread,
+    goes into the log with where it happened; a hard crash (the screen reader's engine taking Python down with it)
+    is written by Python itself into crash.txt, and the next start puts the gist of it into the log."""
+    import faulthandler
+    import traceback
+    try:
+        if CRASH_FILE.exists() and CRASH_FILE.stat().st_size > 0:
+            text = CRASH_FILE.read_text(encoding="utf-8", errors="replace").strip().splitlines()
+            gist = next((ln.strip() for ln in text if ln.startswith(("Fatal Python error", "Windows fatal exception"))),
+                        text[0].strip() if text else "")
+            where = ""
+            for ln in text:        # (the first place named: file name only, no folders: they hold the PC's user name)
+                m = re.match(r'\s*File "(.+?)", line (\d+)(?: in (.+))?', ln)
+                if m:
+                    name = re.split(r"[\\\\/]", m.group(1))[-1]
+                    where = f"{name}:{m.group(2)}" + (f" {m.group(3)}" if m.group(3) else "")
+                    break
+            CRASH["last"] = (gist + (f" (at {where[:120]})" if where else ""))[:300]
+            CRASH_FILE.write_text("", encoding="utf-8")
+    except OSError:
+        pass
+    try:
+        CRASH["file"] = open(CRASH_FILE, "a", encoding="utf-8")
+        faulthandler.enable(file=CRASH["file"], all_threads=True)
+    except (OSError, RuntimeError, ValueError):
+        pass
+
+    def told(kind, value, tb):
+        if kind is None or issubclass(kind, (KeyboardInterrupt, SystemExit)):
+            return
+        frames = traceback.extract_tb(tb)[-3:] if tb else []
+        where = " < ".join(f"{Path(f.filename).name}:{f.lineno} {f.name}" for f in reversed(frames))
+        log(f"!! Error nothing caught: {kind.__name__}: {value}" + (f" (at {where})" if where else ""))
+
+    old_hook = sys.excepthook
+
+    def main_hook(kind, value, tb):
+        try:
+            told(kind, value, tb)
+        except Exception:
+            pass
+        old_hook(kind, value, tb)
+
+    sys.excepthook = main_hook
+
+    old_thread_hook = threading.excepthook
+
+    def thread_hook(args):
+        try:
+            if args.exc_type is not Stopped:
+                told(args.exc_type, args.exc_value, args.exc_traceback)
+        except Exception:
+            pass
+        old_thread_hook(args)          # (and what Python did with it before: printed, where there is a console)
+
+    threading.excepthook = thread_hook
+
+
+def crash_clean():
+    """The macro is closing the normal way: whatever Python noted in crash.txt during this run wasn't a crash (it
+    notes some of Windows' own hiccups that programs get over), so the next start has nothing to report."""
+    try:
+        if CRASH.get("file") is not None:
+            CRASH["file"].truncate(0)
+            CRASH["file"].flush()
+    except (OSError, ValueError):
+        pass
+    try:      # closed while the screen reader had been loading for under a minute: that start didn't die there
+        since = CRASH.get("ocr_since")
+        if since is not None and mono() - since < 60:
+            OCR_MARK.unlink()
+    except OSError:
+        pass
+
+
+def ocr_load_watched():
+    """ocr_engine(), with a mark on disk while it loads (v37): a start that dies in there leaves the mark behind, and
+    the next start sees it. Two such starts in a row: the Health card turns red with the fix, and the log says so.
+    (One alone gets a quiet line only. A window closed the normal way within the first minute of loading doesn't
+    count at all: crash_clean takes the mark away; one closed after waiting longer than that was stuck, and counts.)"""
+    died = 0
+    try:
+        if OCR_MARK.exists():
+            died = int((OCR_MARK.read_text(encoding="utf-8").strip() or "1").split()[0])
+    except (OSError, ValueError):
+        died = 1
+    CRASH["ocr_died"] = died
+    if CRASH.get("last"):
+        log(f"!! The macro crashed the last time: {CRASH['last']}")
+    if died >= 2:
+        log(f"!! The last {died} starts ended while the screen reader (OCR) was loading. " + OCR_FIX)
+    elif died == 1:
+        log("(the last start ended while the screen reader was loading: closed then, or it crashed)")
+    try:
+        OCR_MARK.write_text(f"{died + 1}", encoding="utf-8")
+    except OSError:
+        pass
+    CRASH["ocr_since"] = mono()
+    engine = ocr_engine()
+    CRASH["ocr_since"] = None
+    CRASH["ocr_died"] = 0           # (it loaded: the Health card has nothing to say about it)
+    try:
+        OCR_MARK.unlink()
+    except OSError:
+        pass
+    return engine
 
 
 def ocr_engine():
@@ -8467,6 +8810,9 @@ def startup_checks():
             out.append(("Update", upd[0], upd[1]))
     except Exception:
         pass
+    if CRASH.get("ocr_died", 0) >= 2:       # (v37: the screen reader's loading died at the last starts)
+        out.append(("Screen reader", "bad", f"the last {CRASH['ocr_died']} starts stopped while it loaded. "
+                    + OCR_FIX))
     hwnd = find_roblox_window()
     try:
         dpi = (user32.GetDpiForWindow(hwnd) if hwnd else 0) or user32.GetDpiForSystem()
@@ -8495,8 +8841,12 @@ def startup_checks():
         if fixed_wanted():
             # v32: the macro sets the window to its one size itself (fixed_window) when it starts working
             fw, fh = FIXED_SIZE
-            out.append(("Roblox window", "ok", f"{rw}x{rh}" if (rw, rh) == FIXED_SIZE else
-                        f"{rw}x{rh}: the macro sets it to {fw}x{fh} when you start it"))
+            if (rw, rh) != FIXED_SIZE and FIXED.get("alarm"):      # (v37: tried and couldn't: red, with the fix)
+                out.append(("Roblox window", "bad", f"{rw}x{rh}: the macro couldn't set it to {fw}x{fh}. "
+                            + WINDOW_ALARM_TEXT))
+            else:
+                out.append(("Roblox window", "ok", f"{rw}x{rh}" if (rw, rh) == FIXED_SIZE else
+                            f"{rw}x{rh}: the macro sets it to {fw}x{fh} when you start it"))
         else:
             out.append(("Roblox window", "ok" if best else "warn" if good else "bad",
                         f"{rw}x{rh}" if best else f"{rw}x{rh}: 1920x1080 (fullscreen or maximized) works best" if good
@@ -8845,12 +9195,14 @@ def window_place(hwnd):
     r = wintypes.RECT()
     if not hwnd or not user32.GetWindowRect(hwnd, ctypes.byref(r)) or user32.IsIconic(hwnd):
         return None
+    if hwnd == docked_game():
+        return None     # (v37: inside the macro's window it has no place of its own: the dock takes the new one in)
     return r.left, r.top, r.right - r.left, r.bottom - r.top, bool(user32.IsZoomed(hwnd))
 
 
 def window_put(hwnd, place):
     """Put a window back where `place` says: the same screen and size (maximized again if it was)."""
-    if not hwnd or not place:
+    if not hwnd or not place or DOCK.get("on"):     # (v37: with the dock on, the dock takes the new window in)
         return
     x, y, w, h, zoomed = place
     user32.ShowWindow(hwnd, SW_RESTORE)
@@ -9892,18 +10244,57 @@ def starting_soon(brain):
     return bool((brain.stage is None and now < FAST_START["until"]) or brain.waiting_start(now))
 
 
+REF_DIR = SHOTS_DIR / "v38"     # v37: "Save reference pictures" (Customize page, off unless turned on) keeps them here
+
+
+def shots_dir():
+    """Where keep_shot keeps its pictures: shots\\v38 while "Save reference pictures" is on (v37), else the
+    "shots" folder of a test build, else None (nothing is kept)."""
+    if (SHARED.get("cfg") or {}).get("ref_pics"):
+        try:
+            REF_DIR.mkdir(parents=True, exist_ok=True)
+            return REF_DIR
+        except OSError:
+            return None
+    return SHOTS_DIR if SHOTS_DIR.is_dir() else None
+
+
+def ref_moments(img, obs, brain, actions):
+    """v37, "Save reference pictures": the raid's moments the faster reading (V38) will need pictures of, one each,
+    named by raid (keep_shot keeps a name only once): the top bar in every stage and area, the skull at 0 and not,
+    and the screen at the moment of each click the macro makes (Next Stage, Retry, Retry Raid?, Results...)."""
+    raid = getattr(brain, "raid_kind", None) or "raid"
+    hud = obs.hud or {}
+    area, enemies = hud.get("area"), hud.get("enemies")
+    stage = brain.stage
+    if stage and area and not hud.get("enemies_weak"):
+        keep_shot(f"{raid}_stage{'_boss' if stage == 'boss' else stage}_area{area[0]}of{area[1]}", img)
+    if stage and enemies is not None and not hud.get("enemies_weak"):
+        keep_shot(f"{raid}_skull_0" if enemies == 0 else f"{raid}_skull_{min(int(enemies), 9)}", img)
+    for a in actions:
+        if a and a[0] == "click" and len(a) > 2 and isinstance(a[2], str):
+            keep_shot(f"click_{re.sub(r'[^a-z0-9]+', '_', a[2].lower()).strip('_')}_{raid}", img)
+
+
+def want_shot(name):
+    """True when a picture of this moment would be kept (keep_shot): asked before a screenshot is taken only for it."""
+    where = shots_dir()
+    return where is not None and not (where / f"{name}.png").exists()
+
+
 def keep_shot(name, img):
-    """Test builds: keep one screenshot of this moment (shots\\<name>.png) for cutting the button pictures out of.
-    Only when the "shots" folder exists next to the macro, the window has the macro's size and that picture isn't
-    there yet. Never sent anywhere."""
+    """Keep one screenshot of this moment (<name>.png) for cutting the button pictures out of: in test builds (the
+    "shots" folder exists) and, since v37, while "Save reference pictures" is on (shots\\v38). Only the game
+    window, only at the macro's size, one picture of each moment (kept once). Never sent anywhere."""
     try:
-        if img is None or not SHOTS_DIR.is_dir() or (img.shape[1], img.shape[0]) != FIXED_SIZE:
+        where = shots_dir()
+        if img is None or where is None or (img.shape[1], img.shape[0]) != FIXED_SIZE:
             return
-        path = SHOTS_DIR / f"{name}.png"
+        path = where / f"{name}.png"
         if path.exists():
             return
         cv2.imwrite(str(path), img)
-        log(f"(test build: kept a screenshot for the button pictures: shots\\{name}.png)")
+        log(f"(reference picture kept: {where.relative_to(ROOT)}\\{name}.png)")
     except Exception:
         pass
 
@@ -10164,6 +10555,8 @@ def main():
     parser.add_argument("--look", action="store_true", help="look at the Roblox window once and say what is seen")
     args = parser.parse_args()
 
+    if CRASH["file"] is None:
+        crash_watch()         # (v37: errors and hard crashes into the log; see there)
     prepare_console()
     upgraded = farm_mode_upgrade(load_user_config() or {})
     if upgraded:
@@ -10217,7 +10610,7 @@ def main():
         + ("Windows was asked to run the macro at full speed (not as background work)." if fast else
            "Windows wouldn't take the request for full speed: it may run the macro as background work."))
     log("Loading OCR (the first start takes a moment)...")
-    ocr_engine()
+    ocr_load_watched()
     log("Macro is OFF. Start a raid, then press F7 (or type on).")
     for name, state, text in startup_checks():
         if state in ("warn", "bad"):
@@ -11426,7 +11819,9 @@ def main():
                         and getattr(brain, "card_clicks", 0) == 1):
                     card_learn(img, obs.lines, obs.size, cfg)       # (v32: a card screen that was read: remember it)
                     keep_shot("cards", img)
-                if SHOTS_DIR.is_dir():           # (test builds only: see keep_shot)
+                if shots_dir() is not None:      # (test builds, and "Save reference pictures": see keep_shot)
+                    if (SHARED.get("cfg") or {}).get("ref_pics"):
+                        ref_moments(img, obs, brain, actions)     # (v37: the raid's many moments: only when asked for)
                     if brain.runs > before:
                         keep_shot(f"results_window_{brain.last_result or 'unknown'}", img)
                     if any(a[0] == "click" and a[2] == "Results" for a in actions):
@@ -11460,6 +11855,13 @@ def main():
 
 
 if __name__ == "__main__":
+    # v37: one copy of the macro at a time, also when champions.py is started on its own (see gui.one_copy_only)
+    _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _k32.CreateMutexW.restype = ctypes.c_void_p
+    _ONE_COPY = _k32.CreateMutexW(None, False, "Local\\XinRosaMacroRunning")
+    if _ONE_COPY and ctypes.get_last_error() == 183 and "--look" not in sys.argv:    # (--look only looks once)
+        print("XinRosa Macro is already running: close it first to start it again.")
+        sys.exit(0)
     try:
         main()
     except KeyboardInterrupt:

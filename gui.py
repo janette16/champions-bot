@@ -31,6 +31,46 @@ if __name__ == "__main__" and not os.environ.get("CHAMPIONS_NO_UPDATE"):
     except Exception as exc:  # never stop the window from opening because of the updater
         print(f"Update check skipped ({type(exc).__name__}).")
 
+def one_copy_only():
+    """v37 (MINH's log, Dec 8: XinRosaMacro.exe opened twice ten seconds apart; for 40 minutes two macros ran side
+    by side, one in an Auto raid and one in the Queue, both pressing keys in the same game). A second start finds
+    the first one (a name Windows keeps while it runs), brings its window to the front and ends itself."""
+    if os.name != "nt":
+        return True
+    import ctypes
+    k32, u32 = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.windll.user32
+    k32.CreateMutexW.restype = ctypes.c_void_p
+    handle = k32.CreateMutexW(None, False, "Local\\XinRosaMacroRunning")
+    if not handle or ctypes.get_last_error() != 183:     # (183: it already exists: another copy runs)
+        globals()["_ONE_COPY"] = handle                  # (kept for as long as this copy runs)
+        return True
+    # the macro's own window: its page's app window (Edge / Chrome), or the window with the game inside. By its
+    # kind too, not the title alone: the folder the macro is opened from is called "XinRosa Macro" as well, and
+    # its File Explorer window carries that title.
+    u32.FindWindowW.restype = ctypes.c_void_p
+    hwnd = u32.FindWindowW("TkTopLevel", "XinRosa Macro") or u32.FindWindowW("Chrome_WidgetWin_1", "XinRosa Macro")
+    if hwnd:
+        hwnd = ctypes.c_void_p(hwnd)
+        if u32.IsIconic(hwnd):
+            u32.ShowWindow(hwnd, 9)                      # SW_RESTORE (only when minimized: a maximized one stays so)
+        u32.SetForegroundWindow(hwnd)
+    try:
+        with open(Path(__file__).resolve().parent / "champions.log", "a", encoding="utf-8") as f:
+            f.write(time.strftime("[%Y-%m-%d %H:%M:%S] ") + "(a second start of the macro was stopped: it is already "
+                    "running" + (", its window was brought to the front" if hwnd else "") + ")\n")
+    except OSError:
+        pass
+    if not hwnd:
+        u32.MessageBoxW(None, "XinRosa Macro is already running.\n\nLook for its window (it may be behind others "
+                        "or minimized), or close it first to start it again.\n\nNo window anywhere? Open Task Manager "
+                        "(Ctrl+Shift+Esc), end \"Python\" there, and start the macro again.", "XinRosa Macro",
+                        0x40 | 0x40000)
+    return False
+
+
+if __name__ == "__main__" and not one_copy_only():
+    sys.exit(0)
+
 BOT_STARTED = False
 WHY_OLD = None            # why the new window isn't shown: "browser" (no Edge/Chrome), "open" / "error" (it didn't open)
 EDGE_PAGE = "https://www.microsoft.com/edge"

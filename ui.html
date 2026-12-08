@@ -643,6 +643,13 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
 /* (Fire Clan: Small chest shows as the one in use whatever is saved for Curse City; a click here changes nothing) */
 .page:has(input[name="auto_raid"][value="fire"]:checked) label.opt:has(input[name="chests"][value="small"]){pointer-events:none;color:var(--text);border-color:rgba(var(--acc-rgb),.6);background:linear-gradient(100deg,rgba(var(--acc-rgb),.2),rgba(var(--acc2-rgb),.07));box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 0 14px rgba(var(--acc-rgb),.1)}
 .page:has(input[name="auto_raid"][value="fire"]:checked) label.opt:has(input[name="chests"][value="small"])>input{border-color:var(--acc);background:var(--acc);box-shadow:inset 0 0 0 4px var(--deep),0 0 10px rgba(var(--acc-rgb),.5)}
+/* v37: this page inside the macro's window (Customize > Game inside the macro window) is 600px wide: the side menu is
+   already its icon rail and the cards one column (the "smaller windows" rules above); a little less padding here */
+@media (max-width:760px){
+  #top{padding:14px 14px 0}
+  #pages{padding:12px 14px 16px}
+  .themes{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 </style>
 </head>
 <body>
@@ -1073,6 +1080,19 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
         <p class="help">Effects are off unless you turn them on here. They only move while this window is in view.</p>
       </div>
     </div>
+    <div class="card" data-search="game inside the macro window dock embed layout one window side bottom strip">
+      <h2>Window</h2>
+      <div class="row"><label for="dock">Game inside the macro window<br><small class="unit">The Roblox window and this page become one window, with the macro's status, log and buttons in a strip under the game.</small></label><span class="sw"><input type="checkbox" id="dock" data-g="dock" data-k="dock"><span></span></span></div>
+      <div class="row" data-search="layout settings right left"><label for="dock_layout">Layout</label><select class="in" id="dock_layout" data-g="dock" data-k="dock_layout" style="flex:1 1 220px;min-width:0"><option value="right">Settings on the right</option><option value="left">Settings on the left</option><option value="tall">On the right, no strip</option></select></div>
+      <div class="note" data-note="dock"></div>
+      <p class="help">Off (the usual): the game and this window stay separate. On: it needs a screen with about 1900&times;930 free, so a 1920&times;1080 monitor at 100% scaling; a smaller screen gets a note here and it stays off. The game keeps its 1280&times;720 inside, so the macro reads and clicks exactly as before. Turning it off, the strip's "Windows apart" button, or closing the macro puts both windows back on their own. Close the macro the normal way while it's on: a force-close (Task Manager) takes the Roblox window down with the macro's.</p>
+    </div>
+    <div class="card" data-search="save reference pictures screenshots shots v38 faster reading">
+      <h2>Reference pictures</h2>
+      <div class="row"><label for="ref_pics">Save reference pictures<br><small class="unit">For the faster screen reading that is coming: one picture of the game window at each moment it needs (the stage bar, the skull, the buttons, the Auto button, Geto).</small></label><span class="sw"><input type="checkbox" id="ref_pics" data-g="refpics" data-k="ref_pics"><span></span></span></div>
+      <div class="note" data-note="refpics"></div>
+      <p class="help">Off unless you turn it on. The pictures go into the macro folder, <code>shots\v38</code>, one of each moment (about 150 MB once every raid has been played); only the Roblox window, and nothing is sent anywhere. It doesn't change how the macro plays. Turn it off again once you have them.</p>
+    </div>
   </section>
 
   <!-- GUIDE -->
@@ -1099,7 +1119,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
 </main>
 <div id="welcome" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="wl-title"><div class="steps" id="wl-steps"></div><h2 id="wl-title"></h2><div id="wl-body" class="stack" style="gap:12px"></div><div class="pbar"><button class="link" id="wl-skip">Skip the setup</button><span class="spacer"></span><button class="btn small" id="wl-back">Back</button><button class="btn small acc" id="wl-next">Next</button></div></div></div>
 <div id="ask" hidden><form><h2 id="ask-text"></h2><textarea class="in" id="ask-in" rows="1" spellcheck="false" autocomplete="off" aria-labelledby="ask-text"></textarea><div class="pbar"><span class="note" id="ask-note"></span><span class="spacer"></span><label class="btn small" id="ask-file" hidden>Choose a file<input type="file" id="ask-pick" accept=".rec,.txt,text/plain" hidden></label><button type="button" class="btn small" id="ask-no">Cancel</button><button type="submit" class="btn small acc" id="ask-yes">OK</button></div></form></div>
-<div id="lost" hidden><div><h2>The macro has stopped</h2><p class="unit">This window can be closed. Open XinRosa Macro again to start it.</p></div></div>
+<div id="lost" hidden><div><h2>The macro has stopped</h2><p class="unit" id="lost-text">This window can be closed. Open XinRosa Macro again to start it.</p></div></div>
 </div>
 
 <script>
@@ -1226,7 +1246,7 @@ async function saveGroup(group) {
   if (JSON.stringify(values) === lastSaved[group]) return;       // (nothing new since the last save: typing, then leaving the field)
   const r = await post({ a: "save", group, values });
   if (r.ok) { note(group, "Saved", "ok"); for (const i of $$('[data-g="' + group + '"][data-secret]')) { i.value = ""; delete i.dataset.touched; delete i.dataset.clear; } lastSaved[group] = JSON.stringify(groupValues(group)); }
-  else note(group, r.error || "not saved", "bad");
+  else { note(group, r.error || "not saved", "bad"); if (group === "dock") { const d = $("#dock"); if (d) { d.checked = false; delete d.dataset.dirty; } } }   // (v37: the dock couldn't go on, e.g. the screen is too small: the switch shows off, as saved)
 }
 function changed(i, now) {
   const g = i.dataset.g; if (!g) return;
@@ -2120,7 +2140,15 @@ async function poll() {
     const s = await r.json();
     if (!s.error) { S = s; since = s.log_seq; render(s); }
     fails = 0; $("#lost").hidden = true;
-  } catch (e) { if (++fails >= 6) $("#lost").hidden = false; }
+  } catch (e) {
+    if (++fails >= 6) {
+      // v37: gone while the screen reader was still loading (the macro's program ended there): say what fixes that
+      $("#lost-text").textContent = "This window can be closed. Open XinRosa Macro again to start it.";
+      $("#lost > div").style.maxWidth = S && !S.ready ? "580px" : "";
+      if (S && !S.ready) $("#lost-text").innerHTML = "It stopped while it was loading its screen reader. Open XinRosa Macro again; if it stops here every time:<br><br><b>1.</b> Install Microsoft's Visual C++ package and restart the PC:<br><span style=\"user-select:all\">https://aka.ms/vs/17/release/vc_redist.x64.exe</span><br><br><b>2.</b> Still the same? In the macro folder click the address bar, type <b>cmd</b>, press Enter, and run:<br><span style=\"user-select:all\">powershell -ExecutionPolicy Bypass -File setup.ps1 -Fresh</span>";
+      $("#lost").hidden = false;
+    }
+  }
   polling = false;
   pollTimer = setTimeout(poll, document.hidden ? 1500 : 400);
 }

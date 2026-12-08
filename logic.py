@@ -890,7 +890,7 @@ class Brain:
     def chests(self):
         """ "both" / "small". Fire Clan is always "small": no E after the boss (its one chest there is the Big
         Chest, which takes a raid key): Results, then Retry, as in XinRosa's recording."""
-        return "small" if self.raid_kind in RAID_SMALL_ONLY else self.cfg.get("chests", "both")
+        return "small" if self.raid_kind in RAID_SMALL_ONLY else self.cfg.get("chests", "small")   # (v37: Small chest when unset, always)
 
     def unrecorded(self, kind):
         """Speedrun only: this stage has no recording yet (then the bot doesn't move: never half a route)."""
@@ -929,6 +929,7 @@ class Brain:
         self.expect_since = None
         self.expect_for = 25       # ...for this many seconds (then any bar is believed)
         self.walks = 0
+        self.late_spawn = False    # (v37: a stage read late, after the macro's own Next Stage / Retry: played from the spawn)
         self.last_walk = None
         self.seen_enemies = False
         self.zero_ticks = 0
@@ -1734,6 +1735,7 @@ class Brain:
 
     def start_stage(self, obs, kind):
         quick = kind in (2, 3) and self.waiting_start(obs.now)     # (seen on a quick look: see STAGE_DELAY)
+        expected = self.expect                                       # (v37: the stage the macro's own click asked for)
         self.stage, self.stage_since = kind, obs.now
         self.expect = None
         self.walks = 0
@@ -1764,10 +1766,19 @@ class Brain:
         self.kind_seen = None
         self.timeline = None
         area = obs.hud.get("area")
+        # v37 (Gosey's son's log, Dec 8 04:09: a slow laptop read stage 2 only 82 s after the macro's own Next Stage
+        # click; by then its champions had cleared area 1 from the spawn, the counter said area 2, and the macro
+        # took it for a stage joined mid-way: "the speedrun recording can't be played from here", standing at the
+        # spawn for 10 minutes). When the macro itself clicked Next Stage or Retry for THIS stage and it came, the
+        # character is still at the spawn (nothing was pressed in between): the recording plays from its start,
+        # whatever the counter says. A stage first seen with the macro just switched on is still a joined one.
+        at_spawn = (kind != "boss" and expected == kind and self.expect_since is not None
+                    and 0.0 <= obs.now - self.expect_since < 600.0)
+        self.late_spawn = bool(at_spawn and area and area[0] >= 2)
         if self.run_started is None:
             self.run_started = obs.now
-            self.full_run = kind == 1 and not (area and area[0] >= 2)
-        if kind != "boss" and area and area[0] >= 2:  # joined mid-stage: carry on from the area we're in
+            self.full_run = kind == 1 and (at_spawn or not (area and area[0] >= 2))
+        if kind != "boss" and area and area[0] >= 2 and not at_spawn:  # joined mid-stage: carry on from the area we're in
             self.walks = area[0]
             self.last_walk = obs.now
             self.joined_area, self.join_count = area[0], None
@@ -1810,7 +1821,10 @@ class Brain:
             self.prep_pending = "marines"
             self.note("Marines: right-clicking the castle, then " + ("your W/D push and recorded stage"
                       if self.script_steps or self.timeline else "waiting (the push and stage recordings aren't in yet)"))
-        self.note(f"Stage {'4 (boss)' if kind == 'boss' else kind} started" + (f", already in area {area[0]}" if self.walks else ""))
+        self.note(f"Stage {'4 (boss)' if kind == 'boss' else kind} started"
+                  + (f", already in area {area[0]}" if self.walks else "")
+                  + (f" (the counter already says area {area[0]}: the stage was read late, but the macro started it "
+                     "and nothing moved since, so the recording plays from the spawn)" if self.late_spawn else ""))
 
     def tl_stuck(self, obs, stage, parts):
         """"If this part gets stuck" (Paths page; off unless you set it): the part that was played last is done

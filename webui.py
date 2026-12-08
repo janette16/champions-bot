@@ -86,6 +86,16 @@ NOTES = {22: [
     "Discord & Webhook page: the set-up steps open from a big button now, so it is easy to find.",
     "Pause now has a key: F2 (it shows on the Pause button). It freezes everything exactly where it is — a 5-second walk paused at 2.6s finishes the last 2.4s on resume — and the area-reset, stuck and reconnect timers don't count the paused time. Change or clear F2 on the Hotkeys page.",
     "Discord panel: new \"Reset Character\" button (also !reset). It stops whatever is running and takes your character to Champion City — Forfeit if you're in a raid, Return on a results screen, or Travel there if you're already out in a town.",
+], 37: [
+    "Customize page, \"Game inside the macro window\" (off unless you turn it on): the Roblox window and this settings page become one window of the macro's, with the macro's status, its last log lines and the Raid / Stop / Auto raid / Queue / Pause buttons in a strip under the game. Three layouts: settings on the right, on the left, or on the right with nothing under the game. The game keeps its 1280x720 inside, so nothing the macro reads or clicks moves. It needs a screen with about 1900x930 free (a 1920x1080 monitor at 100% scaling); on a smaller screen the page says so and leaves it off. Turning it off, the strip's \"Windows apart\" button, or closing the macro puts both windows back on their own. Close the macro the normal way while it is on: a force-close (Task Manager) takes the Roblox window down with the macro's.",
+    "A stage read late (slow PCs: the top bar was read a minute after the macro's own Next Stage or Retry click, and the counter already said area 2) is played from the spawn now, where the character still is, instead of \"started mid-stage: waiting for the next stage\". A stage the macro was switched on in the middle of is still waited out, as before.",
+    "Only one copy of the macro runs at a time: opening it a second time brings the open window to the front instead of starting a second macro (two at once pressed keys over each other).",
+    "When the Roblox window can't be set to 1280x720, the Health card turns red with what to do (scaling 100%, no fullscreen, enough free screen), and Discord is told once if a webhook is set.",
+    "Crashes are written down now: an error nothing caught goes into the log, and a hard crash (Python ending at once) is put into the log at the next start. When the macro's program ends while \"Loading OCR\", the \"macro has stopped\" message now says what fixes that (Microsoft's Visual C++ package, then setup.ps1 -Fresh), and so does the log at the next start.",
+    "Customize page, \"Save reference pictures\" (off unless you turn it on): keeps one picture of the game window at each moment the coming faster reading needs (stage bar, skull, buttons, Auto button, Geto), in the macro folder's shots\\v38. Nothing is sent anywhere.",
+    "Chests: if the setting is ever missing, it's Small chest (it was Both chests there).",
+    "Raid keys you get are counted in Fire Clan now, and on any results screen without a \"Key used\" slot: the key was only looked for when that slot was on the screen (Discord said 0 keys obtained though one dropped).",
+    "Reset Character (page and Discord panel) works on the card screen too: it clicks Leave Run there (that screen has no Forfeit), then goes to Champion City.",
 ], 36: [
     "Marines has a new Default path (XinRosa's recording of Dec 8): four parts a stage, cut at her four jumps. Part 1 plays when the stage starts, parts 2, 3 and 4 when areas 2, 3 and 4 open. The boss and the chest part are unchanged.",
     "Path editor, \"This part starts\": a part can now start \"when area N opens\" (the area counter at the top) or \"when area N-1's enemies are cleared\" (the skull reaching 0, 1 to 3 seconds sooner, with the counter as its backup). Parts of the built-in paths keep their raid's usual way: the skull everywhere but Marines.",
@@ -299,6 +309,9 @@ def clean_cfg(cfg):
         "ui_accent": cfg.get("ui_accent", ""),
         "ui_effect": bool(cfg.get("ui_effect", False)),
         "ui_reduce": bool(cfg.get("ui_reduce", False)),
+        "ref_pics": bool(cfg.get("ref_pics", False)),        # v37: "Save reference pictures"
+        "dock": bool(cfg.get("dock", False)),                # v37: the game inside the macro window
+        "dock_layout": dock_layout(cfg),
     }
 
 
@@ -837,6 +850,22 @@ def save_group(name, v):
             raise ValueError("colour: like #f472b6")
         cfg_set({"ui_theme": theme, "ui_accent": accent, "ui_effect": bool(v.get("ui_effect")),
                  "ui_reduce": bool(v.get("ui_reduce"))})
+    elif name == "refpics":         # v37: "Save reference pictures" (shots\v38, for the faster reading)
+        cfg_set({"ref_pics": bool(v.get("ref_pics"))})
+    elif name == "dock":            # v37: the game inside the macro window
+        layout = v.get("dock_layout", "right")
+        if layout not in DOCK_LAYOUTS:
+            raise ValueError("unknown layout")
+        want = bool(v.get("dock"))
+        was = DOCK.get("thread") is not None and DOCK["thread"].is_alive()
+        cfg_set({"dock": want, "dock_layout": layout})
+        try:
+            dock_apply({"dock": want, "dock_layout": layout})
+        except ValueError:
+            cfg_set({"dock": False})
+            raise
+        if was and not want:
+            say("Game inside the macro window: off: the game and this window on their own again")
     else:
         raise ValueError("unknown settings group")
 
@@ -1285,6 +1314,522 @@ def busy():
     return C.running_now()
 
 
+# --- v37: the game inside the macro window ("dock") ---------------------------------------------------------------
+# (zinglebob, Dec 8: a paid macro he saw had "his screen inside the macro and the macro settings on the side and
+#  bottom"; XinRosa: yes, as a setting, off by default, with a choice of layouts.) When it is on, the Roblox window
+#  and this settings window sit in one window of the macro's (a plain window with a strip of status, log lines and
+#  buttons), each at its place for the chosen layout. The game keeps the macro's one size (FIXED_SIZE), so nothing
+#  the macro reads or clicks moves. Turning it off, or closing the macro, puts both windows back as they were.
+#  Build 2 (XinRosa's test, Dec 8 23:06: as CHILD windows of the macro's, the game took no mouse and no keys:
+#  Roblox only listens as a window of its own): both stay windows of their own. The macro takes their title bar
+#  and frame off, makes its own window their owner (Windows then keeps them in front of it, hides them with it and
+#  gives them no taskbar button) and holds each over its place, following when the macro's window moves.
+
+DOCK_PANEL_W, DOCK_STRIP_H, DOCK_GAP = 600, 150, 6
+DOCK_LAYOUTS = {"right": "settings on the right, the strip (status, log, buttons) under the game",
+                "left": "settings on the left, the strip under the game",
+                "tall": "settings on the right, no strip"}
+DOCK_BG, DOCK_PANEL_BG, DOCK_TEXT, DOCK_MUTED, DOCK_ACCENT = "#0d0f24", "#171a3a", "#eceaf7", "#9aa0d0", "#ffb020"
+DOCK = {"thread": None}
+GWL_STYLE, GWL_EXSTYLE = -16, -20
+WS_CHILD, WS_POPUP, WS_VISIBLE = 0x40000000, 0x80000000, 0x10000000
+WS_CAPTION, WS_THICKFRAME, WS_SYSMENU, WS_MINIMIZEBOX, WS_MAXIMIZEBOX = 0x00C00000, 0x00040000, 0x00080000, 0x00020000, 0x00010000
+WS_EX_APPWINDOW = 0x00040000
+SWP_NOZORDER, SWP_NOACTIVATE, SWP_FRAMECHANGED, SWP_SHOWWINDOW = 0x0004, 0x0010, 0x0020, 0x0040
+SWP_NOSIZE, SWP_NOMOVE = 0x0001, 0x0002
+GWLP_HWNDPARENT = -8          # a top-level window's owner
+DOCK_FRAME = WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX     # title bar, frame, its buttons
+
+
+def dock_layout(cfg):
+    lay = (cfg or {}).get("dock_layout", "right")
+    return lay if lay in DOCK_LAYOUTS else "right"
+
+
+def dock_rects(layout):
+    """Where everything goes inside the macro's window, as (x, y, w, h): the game, the settings page, the strip
+    (None for the "tall" layout), and the window's inside size."""
+    gw, gh = C.FIXED_SIZE
+    strip = layout != "tall"
+    ph = gh + (DOCK_GAP + DOCK_STRIP_H if strip else 0)
+    if layout == "left":
+        panel, gx = (0, 0, DOCK_PANEL_W, ph), DOCK_PANEL_W + DOCK_GAP
+    else:
+        panel, gx = (gw + DOCK_GAP, 0, DOCK_PANEL_W, ph), 0
+    game = (gx, 0, gw, gh)
+    strip_r = (gx, gh + DOCK_GAP, gw, DOCK_STRIP_H) if strip else None
+    return game, panel, strip_r, (gw + DOCK_GAP + DOCK_PANEL_W, ph)
+
+
+def dock_work_area():
+    """(left, top, right, bottom) of the screen's free part (no taskbar): the Roblox window's screen, else the main one."""
+    try:
+        hwnd = C.find_roblox_window()
+        fr = C._window_frame(hwnd) if hwnd else None
+        if fr:
+            return tuple(fr[2])
+    except Exception:
+        pass
+    r = C.wintypes.RECT()
+    if C.user32.SystemParametersInfoW(0x30, 0, C.ctypes.byref(r), 0):      # SPI_GETWORKAREA
+        return r.left, r.top, r.right, r.bottom
+    return 0, 0, C.user32.GetSystemMetrics(0), C.user32.GetSystemMetrics(1)
+
+
+def dock_fits(layout):
+    """None when the macro's window for this layout fits on the screen, else why not (for the Customize page)."""
+    _, _, _, (w, h) = dock_rects(layout)
+    gsm = C.user32.GetSystemMetrics
+    extra_w = 2 * (gsm(32) + gsm(92))                 # SM_CXFRAME + SM_CXPADDEDBORDER, both sides
+    extra_h = gsm(4) + 2 * (gsm(33) + gsm(92))       # SM_CYCAPTION + frame
+    left, top, right, bottom = dock_work_area()
+    free_w, free_h = right - left, bottom - top
+    if free_w < w + extra_w or free_h < h + extra_h:
+        return (f"this layout needs {w + extra_w}x{h + extra_h} of free screen and this screen has {free_w}x{free_h} "
+                "(a 1920x1080 monitor at 100% scaling fits; hiding the taskbar helps a little)")
+    return None
+
+
+def find_panel_window(skip=None):
+    """This settings page's app window (Edge / Chrome), or None."""
+    found = []
+
+    def on_window(hwnd, _):
+        if hwnd != skip and C.user32.IsWindowVisible(hwnd) and not C.user32.GetParent(hwnd):
+            cls = C.ctypes.create_unicode_buffer(64)
+            C.user32.GetClassNameW(hwnd, cls, 64)
+            if cls.value == "Chrome_WidgetWin_1":
+                title = C.ctypes.create_unicode_buffer(256)
+                C.user32.GetWindowTextW(hwnd, title, 256)
+                if title.value.strip() == "XinRosa Macro":
+                    found.append(hwnd)
+        return True
+
+    C.user32.EnumWindows(C.WNDENUMPROC(on_window), 0)
+    return found[0] if found else None
+
+
+def _style(hwnd, which):
+    return int(C.user32.GetWindowLongW(hwnd, which)) & 0xFFFFFFFF
+
+
+def _set_style(hwnd, which, value):
+    C.user32.SetWindowLongW(hwnd, which, C.ctypes.c_long(value & 0xFFFFFFFF).value)    # (the same 32 bits, signed)
+
+
+def _owner(hwnd):
+    """The window that owns this top-level window (0 for none)."""
+    get = getattr(C.user32, "GetWindowLongPtrW", None) or C.user32.GetWindowLongW
+    return int(get(hwnd, GWLP_HWNDPARENT) or 0)
+
+
+def _set_owner(hwnd, owner):
+    put = getattr(C.user32, "SetWindowLongPtrW", None) or C.user32.SetWindowLongW
+    put(hwnd, GWLP_HWNDPARENT, owner or 0)
+
+
+class Dock(threading.Thread):
+    """The macro's window with the game and the settings page inside. Its own thread owns the window (Tk) and
+    looks every half second: a Roblox window that isn't inside yet is taken in (also the new one after a rejoin),
+    the game is kept at its size and place, the strip is kept fresh. stop() asks it to put the windows back and
+    close; release_all() puts them back from any thread (the bot's exit does that before it ends)."""
+
+    def __init__(self, layout):
+        super().__init__(daemon=True, name="dock")
+        self.layout = layout
+        self.game_r, self.panel_r, self.strip_r, self.size = dock_rects(layout)
+        self.saved = {}            # "game" / "panel": (hwnd, (x, y, w, h), style, exstyle) from before they came in
+        self.frames = {}           # "game" / "panel": the window handle of the place inside the macro's window
+        self.host = None
+        self.root = None
+        self.stop_asked = False
+        self.lock = threading.Lock()
+        self.last_try = {"game": 0.0, "panel": 0.0}
+        self.tries = {}            # the Roblox window being looked at -> how many looks couldn't size it
+        self.ticks = 4             # (the first poll is a full look)
+        self.behind = {}           # "game" / "panel": looks in a row that found it behind the macro's own window
+        self.said = ""
+        self.said_at = 0.0
+        self.widgets = {}
+        self.log_shown = -1
+
+    # --- taking windows in and putting them back (plain Windows calls: any thread) ---
+    def place(self, which):
+        """Where this window goes on the screen: (x, y, w, h) of its place in the macro's window."""
+        x, y, w, h = self.game_r if which == "game" else self.panel_r
+        origin = C.wintypes.POINT(0, 0)
+        C.user32.ClientToScreen(self.frames[which], C.ctypes.byref(origin))
+        return origin.x, origin.y, w, h
+
+    def adopt(self, which, hwnd):
+        with self.lock:
+            if which in self.saved or not C.user32.IsWindow(hwnd):
+                return False
+            r = C.wintypes.RECT()
+            C.user32.GetWindowRect(hwnd, C.ctypes.byref(r))
+            style, exstyle = _style(hwnd, GWL_STYLE), _style(hwnd, GWL_EXSTYLE)
+            self.saved[which] = (hwnd, (r.left, r.top, r.right - r.left, r.bottom - r.top), style, exstyle, _owner(hwnd))
+            # a window of its own still (Roblox takes no mouse or keys otherwise), without its title bar and frame,
+            # owned by the macro's window: in front of it always, hidden with it, no taskbar button of its own
+            _set_style(hwnd, GWL_STYLE, (style & ~(DOCK_FRAME | WS_CHILD)) | WS_POPUP | WS_VISIBLE)
+            _set_style(hwnd, GWL_EXSTYLE, exstyle & ~WS_EX_APPWINDOW)
+            _set_owner(hwnd, self.host)
+            C.DOCK[which] = hwnd
+            self.fit(which, hwnd, front=True)
+            return True
+
+    def fit(self, which, hwnd, front=False):
+        """The window over its place, its inside exactly the size of its place (a frame of its own is allowed for).
+        front: also in front of the other windows (when it is taken in: it may have been behind the macro's)."""
+        x, y, w, h = self.place(which)
+        rect = C.wintypes.RECT()
+        order = 0 if front else SWP_NOZORDER
+        for _ in range(2):
+            C.user32.SetWindowPos(hwnd, 0, x, y, w, h, order | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW)
+            if not C.user32.GetClientRect(hwnd, C.ctypes.byref(rect)):
+                return
+            cw, ch = rect.right - rect.left, rect.bottom - rect.top
+            if (cw, ch) == (w, h) or cw <= 0 or ch <= 0:
+                return
+            w, h = w + (w - cw), h + (h - ch)      # (its own frame takes some: give that much more)
+
+    def release(self, which):
+        with self.lock:
+            saved = self.saved.pop(which, None)
+            if C.DOCK.get(which):
+                C.DOCK[which] = None
+        if not saved:
+            return
+        hwnd, (x, y, w, h), style, exstyle, owner = saved
+        if not C.user32.IsWindow(hwnd):
+            return
+        try:
+            _set_owner(hwnd, owner)                           # (on its own again: first of all, see run())
+            _set_style(hwnd, GWL_STYLE, style | WS_VISIBLE)   # (its title bar and frame back)
+            _set_style(hwnd, GWL_EXSTYLE, exstyle)
+            C.user32.SetWindowPos(hwnd, 0, x, y, w, h, SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW)
+        except Exception as exc:
+            C.log(f"(Game inside the macro window: couldn't put the {'game' if which == 'game' else 'settings'} "
+                  f"window back: {type(exc).__name__}: {exc})")
+
+    def release_all(self):
+        for which in ("game", "panel"):
+            self.release(which)
+
+    def stop(self):
+        self.stop_asked = True
+
+    # --- the window (Tk, this thread only) ---
+    def run(self):
+        try:
+            self.show()
+        except Exception as exc:
+            C.log(f"!! Game inside the macro window: it couldn't be shown ({type(exc).__name__}: {exc}): the "
+                  "windows stay as they are")
+        finally:
+            try:
+                self.release_all()
+            finally:
+                C.DOCK.update(on=False, host=None, game=None, panel=None, release=None)
+                self.forget_tk()
+                if DOCK.get("thread") is self:
+                    DOCK["thread"] = None
+
+    def forget_tk(self):
+        """Tk's window and widgets must be let go of in THIS thread, the one that made them: if the last hold on
+        them fell in another thread later (the page's, when it is done waiting for this one), Tcl would stop the
+        whole program ("Tcl_AsyncDelete: async handler deleted by the wrong thread"). So: every hold dropped
+        here, and Python's tidying run here at once, with the automatic one held off for that moment."""
+        import gc
+        was = gc.isenabled()
+        gc.disable()
+        try:
+            try:
+                if self.root is not None:
+                    self.root.destroy()            # (if it wasn't yet: a window that failed half-made)
+            except Exception:
+                pass
+            self.root = None
+            self.widgets = {}
+            gc.collect()
+        finally:
+            if was:
+                gc.enable()
+
+    def show(self):
+        import tkinter as tk
+        from tkinter import font as tkfont
+        root = self.root = tk.Tk()
+        root.title("XinRosa Macro")
+        root.configure(bg=DOCK_BG)
+        root.resizable(False, False)
+        w, h = self.size
+        left, top, _, _ = dock_work_area()
+        root.geometry(f"{w}x{h}+{left}+{top}")
+        for which, (x, y, fw, fh) in (("game", self.game_r), ("panel", self.panel_r)):
+            f = tk.Frame(root, bg="#000000" if which == "game" else DOCK_PANEL_BG, width=fw, height=fh, bd=0,
+                         highlightthickness=0)
+            f.place(x=x, y=y, width=fw, height=fh)
+            f.pack_propagate(False)
+            tk.Label(f, text=("Waiting for the Roblox window..." if which == "game" else "Waiting for the settings page..."),
+                     bg=f["bg"], fg=DOCK_MUTED, font=(FONT_NAME, 11)).place(relx=0.5, rely=0.5, anchor="center")
+            self.frames[which] = f.winfo_id()
+        if self.strip_r:
+            self.strip(tk, tkfont)
+        root.update_idletasks()
+        self.host = int(C.user32.GetAncestor(self.frames["game"], 2))   # GA_ROOT: the window itself
+        C.DOCK.update(on=True, host=self.host, game=None, panel=None, release=self.release_all, mode="glue")
+        root.protocol("WM_DELETE_WINDOW", self.on_close)
+        root.bind("<Configure>", self.follow)      # (moved: the game and the settings go with it at once)
+        C.log(f"Game inside the macro window: on ({DOCK_LAYOUTS[self.layout]})")
+        root.after(300, self.poll)
+        root.mainloop()
+
+    def strip(self, tk, tkfont):
+        x, y, w, h = self.strip_r
+        bar = tk.Frame(self.root, bg=DOCK_PANEL_BG, bd=0, highlightthickness=0)
+        bar.place(x=x, y=y, width=w, height=h)
+        bar.pack_propagate(False)
+        top = tk.Frame(bar, bg=DOCK_PANEL_BG)
+        top.pack(fill="x", padx=14, pady=(10, 2))
+        self.widgets["status"] = tk.Label(top, text="Ready", bg=DOCK_PANEL_BG, fg=DOCK_TEXT, anchor="w",
+                                          font=(FONT_NAME, 11, "bold"))
+        self.widgets["status"].pack(side="left", fill="x", expand=True)
+        tk.Label(top, text=f"XinRosa Macro V{version()}", bg=DOCK_PANEL_BG, fg=DOCK_MUTED,
+                 font=(FONT_NAME, 9)).pack(side="right")
+        lines = tk.Frame(bar, bg=DOCK_PANEL_BG)
+        lines.pack(fill="x", padx=14)
+        self.widgets["lines"] = []
+        for _ in range(3):
+            lab = tk.Label(lines, text="", bg=DOCK_PANEL_BG, fg=DOCK_MUTED, anchor="w", font=(FONT_NAME, 9))
+            lab.pack(fill="x")
+            self.widgets["lines"].append(lab)
+        row = tk.Frame(bar, bg=DOCK_PANEL_BG)
+        row.pack(fill="x", padx=14, pady=(6, 8))
+        buttons = [("▶ Raid macro (F7)", lambda: self.press({"a": "start", "what": "raid"})),
+                   ("■ Stop", lambda: self.press({"a": "stop"})),
+                   ("Auto raid (F4)", lambda: self.press({"a": "start", "what": "autoraid"})),
+                   ("Queue (F5)", lambda: self.press({"a": "start", "what": "queue"})),
+                   ("Pause (F2)", lambda: self.press({"a": "pause", "on": not C.PAUSE["on"]})),
+                   ("Windows apart", self.on_apart)]
+        for text, cmd in buttons:
+            tk.Button(row, text=text, command=cmd, bg="#2c3066", fg=DOCK_TEXT, activebackground="#3b3f7a",
+                      activeforeground=DOCK_TEXT, relief="flat", bd=0, padx=10, pady=4, cursor="hand2",
+                      font=(FONT_NAME, 9)).pack(side="left", padx=(0, 6))
+        self.widgets["said"] = tk.Label(row, text="", bg=DOCK_PANEL_BG, fg=DOCK_ACCENT, anchor="w", font=(FONT_NAME, 9))
+        self.widgets["said"].pack(side="left", fill="x", expand=True, padx=(6, 0))
+
+    def press(self, req):
+        try:
+            do(req)
+        except ValueError as exc:
+            self.say(str(exc))
+        except Exception as exc:
+            self.say(f"{type(exc).__name__}: {exc}")
+
+    def say(self, text):
+        self.said, self.said_at = text, time.time()
+
+    def on_apart(self):
+        """The strip's "Windows apart" button: the setting off, the windows back (the macro keeps running)."""
+        try:
+            cfg_set({"dock": False})
+        except Exception:
+            pass
+        self.stop()
+
+    def on_close(self):
+        """The window's X: the windows back, then the macro ends (closing its window has always closed it)."""
+        self.release_all()
+        STATE["close"] = True
+        self.stop()
+
+    def poll(self):
+        if self.stop_asked:
+            self.release_all()
+            try:
+                self.root.destroy()
+            except Exception:
+                pass
+            return
+        self.ticks += 1
+        try:
+            if self.ticks % 5 == 0:
+                self.look()                # (every half second: a window to take in, the strip)
+            else:
+                self.follow()              # (ten times a second: both windows over their places)
+        except Exception as exc:
+            if self.said_at < time.time() - 30:
+                self.say(f"{type(exc).__name__}: {exc}")
+        self.root.after(100, self.poll)
+
+    def look(self):
+        now = time.time()
+        for which in ("game", "panel"):
+            hwnd = C.DOCK.get(which)
+            if hwnd and not C.user32.IsWindow(hwnd):          # (gone: Roblox closed, or the page's window did)
+                with self.lock:
+                    self.saved.pop(which, None)
+                    C.DOCK[which] = None
+                hwnd = None
+            if hwnd:
+                self.keep(which, hwnd)
+                self.in_front(which, hwnd)
+            elif now - self.last_try[which] >= 1.5:
+                self.last_try[which] = now
+                cand = None
+                if which == "game":
+                    cand = next((h for h in C.find_roblox_windows() if not C.user32.GetParent(h)), None)
+                    if cand and C.user32.IsIconic(cand):
+                        C.user32.ShowWindow(cand, C.SW_RESTORE)
+                        cand = None                            # (next look, once it is up)
+                    elif cand:
+                        sized = False
+                        C.FIXED["no_alarm"] = True             # (these tries are the dock's own: no red card, no Discord)
+                        try:
+                            sized = bool(C.fixed_window(cand, force=True))   # (leaves fullscreen first, like the macro does)
+                        except BaseException:                  # (Stopped, or Windows saying no)
+                            pass
+                        finally:
+                            C.FIXED["no_alarm"] = False
+                        tries = 0 if sized else self.tries.get(cand, 0) + 1
+                        self.tries = {cand: tries} if 0 < tries < 4 else {}
+                        if 0 < tries < 4 and C.fixed_wanted():
+                            cand = None                        # (Roblox's little loading window can't be sized: it is
+                                                               #  left alone; a real one that won't size goes in at the 4th look)
+                else:
+                    cand = find_panel_window()
+                if cand and self.adopt(which, cand):
+                    C.log("Game inside the macro window: the " + ("game" if which == "game" else "settings page")
+                          + " is inside now")
+        if self.strip_r:
+            self.fresh()
+
+    def keep(self, which, hwnd):
+        """The window stays over its place, at its size, without its frame: the macro's window was moved, Roblox
+        sized itself again while loading, or it put its title bar back on."""
+        if C.user32.IsIconic(self.host):
+            return                                             # (minimized: Windows hides the two with it)
+        # (the settings window keeps the title bar the browser draws inside it, with its own - [] x: build 3 hid it
+        #  by cutting it out of the window, and Windows then showed a dark strip over the macro's own title bar and
+        #  its x (XinRosa's screenshot, 23:39). So it stays; its - and [] are undone here, its x closes the macro.)
+        if C.user32.IsIconic(hwnd) or C.user32.IsZoomed(hwnd):
+            C.user32.ShowWindow(hwnd, 4)                       # SW_SHOWNOACTIVATE: minimized or maximized alone: back
+        x, y, w, h = self.place(which)
+        r, outer = C.wintypes.RECT(), C.wintypes.RECT()
+        if not C.user32.GetClientRect(hwnd, C.ctypes.byref(r)) or not C.user32.GetWindowRect(hwnd, C.ctypes.byref(outer)):
+            return
+        style = _style(hwnd, GWL_STYLE)
+        if style & (WS_CAPTION | WS_THICKFRAME):
+            _set_style(hwnd, GWL_STYLE, (style & ~DOCK_FRAME) | WS_POPUP | WS_VISIBLE)
+            self.fit(which, hwnd)
+        elif (r.right - r.left, r.bottom - r.top) != (w, h) or (outer.left, outer.top) != (x, y):
+            self.fit(which, hwnd)
+
+    def in_front(self, which, hwnd):
+        """Windows keeps a window in front of its owner by itself, but only from the next time their order
+        changes: if the macro's own window is what shows at the middle of this window's place, the window is
+        still behind it, and is brought in front (without taking the keyboard). Another program's window over the
+        place is the user's business: nothing is done then."""
+        if C.user32.IsIconic(self.host):
+            return
+        x, y, w, h = self.place(which)
+        shown = C.user32.GetAncestor(C.user32.WindowFromPoint(C.wintypes.POINT(x + w // 2, y + h // 2)), 2)   # GA_ROOT
+        if shown != self.host:
+            self.behind[which] = 0
+            return
+        self.behind[which] = self.behind.get(which, 0) + 1
+        C.user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)        # (to the front)
+        if self.behind[which] >= 3:        # (Windows wouldn't have it: the macro's own window goes right behind it)
+            C.user32.SetWindowPos(self.host, hwnd, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+            if self.behind[which] == 3:
+                C.log("(Game inside the macro window: the " + ("game" if which == "game" else "settings page")
+                      + " stayed behind the macro's window: put in front the other way)")
+
+    def follow(self, event=None):
+        """The macro's window moved (Tk says so at once): the two windows go with it."""
+        for which in ("game", "panel"):
+            hwnd = C.DOCK.get(which)
+            if hwnd and which in self.saved and C.user32.IsWindow(hwnd):
+                try:
+                    self.keep(which, hwnd)
+                except Exception:
+                    pass
+
+    def fresh(self):
+        """The strip: what the macro does, the last log lines, a word from a button."""
+        try:
+            kind, text = status()
+        except Exception:
+            kind, text = "ready", "Ready"
+        self.widgets["status"].config(text=text, fg=DOCK_ACCENT if kind in ("run", "queue", "rejoin") else
+                                      "#ffd27a" if kind == "paused" else DOCK_TEXT)
+        drain_log()
+        with LOCK:
+            last = list(LOG)[-3:]
+        if last and last[-1][0] != self.log_shown:
+            self.log_shown = last[-1][0]
+            for lab, item in zip(self.widgets["lines"], last + [None] * (3 - len(last))):
+                lab.config(text=f"{item[1]} {item[2]}"[:150] if item else "")
+        said = self.said if time.time() - self.said_at < 6 else ""
+        if self.widgets["said"]["text"] != said:
+            self.widgets["said"].config(text=said)
+
+
+FONT_NAME = "Segoe UI"
+
+
+def dock_apply(cfg, why=""):
+    """The setting as saved: the dock on (started) or off (stopped). Raises ValueError when it can't be on."""
+    want = bool(cfg.get("dock"))
+    layout = dock_layout(cfg)
+    thread = DOCK.get("thread")
+    if thread is not None and thread.is_alive() and thread.stop_asked:
+        thread.join(5.0)                                     # (one on its way out: let it finish first)
+    running = thread is not None and thread.is_alive()
+    if running and (not want or thread.layout != layout):
+        thread.stop()
+        thread.join(5.0)
+        running = thread.is_alive()
+        if running and want:
+            raise ValueError("Game inside the macro window: the window is still closing: try again in a moment")
+    if want and not running:
+        try:
+            import tkinter  # noqa: F401 (the window toolkit that comes with Python: the macro's window is made with it)
+        except ImportError:
+            raise ValueError("Game inside the macro window: this Python has no tkinter (the window toolkit), so the "
+                             "window can't be made here") from None
+        why_not = dock_fits(layout)
+        if why_not:
+            raise ValueError("Game inside the macro window: " + why_not)
+        thread = Dock(layout)
+        DOCK["thread"] = thread
+        thread.start()
+
+
+def dock_boot():
+    """On start: the dock, if it was on the last time (said in the log when the screen is too small now)."""
+    try:
+        cfg = C.load_user_config() or {}
+        if cfg.get("dock"):
+            dock_apply(cfg)
+    except ValueError as exc:
+        C.log(f"!! {exc}: left off this time (Customize page)")
+    except Exception as exc:
+        C.log(f"!! Game inside the macro window: couldn't start ({type(exc).__name__}: {exc}): left off")
+
+
+def dock_release():
+    """Before the macro ends: the game and settings windows back on their own (from any thread)."""
+    thread = DOCK.get("thread")
+    if thread is not None and thread.is_alive():
+        try:
+            thread.release_all()
+            time.sleep(0.5)      # (a moment for the browser to note its window's own place again before it is ended)
+        except Exception:
+            pass
+
+
 def window_closed(program_ended, ended_at):
     """True when the window is really gone. Closing the window closes the bot (like the old window), but a page
     that only went quiet must never stop a running bot: a hidden page is slowed down, and can even be unloaded,
@@ -1338,11 +1883,13 @@ def run():
         print("The new window didn't open.")
         return True
     C.log("Window: open (" + ("Edge" if "edge" in os.path.basename(proc.args[0]).lower() else "Chrome") + ").")
+    dock_boot()                                              # (v37: the game inside the macro window, if it was on)
     ended = None
-    while not window_closed(proc.poll() is not None, ended):
+    while not (STATE.get("close") or window_closed(proc.poll() is not None, ended)):
         if proc.poll() is not None and ended is None:
             ended = time.time()
         time.sleep(0.25)
+    dock_release()                                           # (v37: the game window on its own again, first of all)
     if proc.poll() is None:                                  # (the page is gone but its program lingers: end it)
         try:
             proc.terminate()
@@ -1352,4 +1899,5 @@ def run():
         C.QUEUE["stop"] = C.QUEUE["on"]
         C.STOP.set()
         time.sleep(0.3)
+    C.crash_clean()                                          # (v37: a normal close: nothing to report at the next start)
     os._exit(0)

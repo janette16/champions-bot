@@ -16,6 +16,7 @@ import ctypes
 import difflib
 import hashlib
 import json
+import math
 import msvcrt
 import base64
 import os
@@ -2978,7 +2979,7 @@ def read_gems(sct, rect):
     img = grab(sct, box)
     img = cv2.resize(img, None, fx=1.6, fy=1.6, interpolation=cv2.INTER_CUBIC)   # (small digits)
     try:
-        return gems_from_lines(read_lines(img))
+        return gems_from_lines(exact_lines(img))
     except Exception:
         return None
 
@@ -4191,9 +4192,11 @@ def raids_prompt(sct, rect):
     return any(logic.normalize(t) == "play" for t, _ in lines) and logic.has_phrase(lines, "raids", 0.85)
 
 
-def lines_in(sct, rect, region, up=1):
+def lines_in(sct, rect, region, up=1, exact=False):
     """OCR lines of a part of the window, with their rects turned into screen points. up=2: the picture is
-    enlarged first and read finer (tiny / blurry text on small windows and low graphics; slower)."""
+    enlarged first and read finer (tiny / blurry text on small windows and low graphics; slower).
+    exact (v38): by the Standard reader whatever reader is in use (see exact_lines)."""
+    read_lines = exact_lines if exact else globals()["read_lines"]
     x0, y0, x1, y1 = region
     box = {"left": rect["left"] + int(x0 * rect["width"]), "top": rect["top"] + int(y0 * rect["height"]),
            "width": int((x1 - x0) * rect["width"]), "height": int((y1 - y0) * rect["height"])}
@@ -4257,7 +4260,52 @@ def scene_now(sct, rect):
 
 
 def _tier_num(t):
-    return int(t.replace("o", "0").replace("O", "0").replace("l", "1").replace("I", "1"))
+    """A tier's number as it was read ("12", "l2", "1O"): the letters a reader puts where a digit stands are put
+    back (o -> 0; l, I, | -> 1). None when it still isn't a number of one or two digits.
+    v38: it raised an error on "L1" (XinRosa's log, Dec 9 00:57: Auto raid stopped with "invalid literal for int()";
+    the Fast reader had read a tier's name that way)."""
+    t = "".join({"o": "0", "O": "0", "l": "1", "L": "1", "I": "1", "i": "1", "|": "1"}.get(c, c) for c in t.strip())
+    return int(t) if t.isdigit() and 1 <= len(t) <= 2 else None
+
+
+def tier_rows_fix(names, height=720):
+    """The tier list's names as read -> {tier: box}. names: [(what stands after "Tier", box)], one per row read;
+    height: the game window's (a row is about 0.13 of it below the one before).
+    The list's rows are one tier after the other, top to bottom, the same distance apart. So a name whose number
+    didn't come out as a number (the Fast reader gave "Tier ILI" for Tier 14) is told by its place among the rows
+    whose numbers did; and a number that doesn't fit its place, where two other rows agree, is put right.
+    Rows that can't be placed keep the number they were read with (or are left out when that is no number)."""
+    rows = sorted(((box[1] + box[3]) / 2.0, raw, box) for raw, box in names)
+    strict = [int(raw) if raw.isdigit() and 1 <= len(raw) <= 2 else None for _y, raw, _b in rows]
+    loose = [_tier_num(raw) for _y, raw, _b in rows]
+    out = {}
+    steps = [b[0] - a[0] for a, b in zip(rows, rows[1:]) if b[0] - a[0] > 12]
+    if len(rows) >= 2 and steps and 0.105 * height <= min(steps) <= 0.16 * height:
+        step = min(steps)
+        place = [(y - rows[0][0]) / step for y, _r, _b in rows]
+        if all(abs(p - round(p)) <= 0.25 for p in place):
+            place = [int(round(p)) for p in place]
+            for votes in (strict, loose):
+                firsts = [n - i for n, i in zip(votes, place) if n is not None]
+                if not firsts:
+                    continue
+                first = max(set(firsts), key=firsts.count)
+                agree = firsts.count(first)
+                if agree * 2 <= len(firsts) and len(set(firsts)) > 1:
+                    break                             # (the rows that were read don't agree: nothing is put right)
+                for (y, raw, box), i, n in zip(rows, place, votes):
+                    told = first + i
+                    if told < 1:
+                        continue
+                    if n is None or n == told or agree >= 2:
+                        out[told] = box
+                    else:
+                        out[n] = box
+                return out
+    for (_y, _raw, box), n in zip(rows, loose):
+        if n is not None:
+            out[n] = box
+    return out
 
 
 def tier_lines(sct, rect):
@@ -4266,21 +4314,28 @@ def tier_lines(sct, rect):
     Tier 12 to open"). v28 (XinRosa, Dec 6: "Tier 12 is locked", and it wasn't: Tier 13 was): that line used to
     lock any tier name within 2.5 text heights above it, so it could land on the row above too. Now it locks
     only Tier N+1; when its number can't be read, only the tier name right above it (the nearest one)."""
-    lines = lines_in(sct, rect, (0.40, 0.15, 0.95, 0.90))
+    lines = lines_in(sct, rect, (0.40, 0.15, 0.95, 0.90), exact=True)
     labels, clears, locked = {}, [], {}
+    names = []                            # (v38: every row's name as read, also one whose number is no number)
     for text, box in lines:
         low = text.lower()
         lab = re.match(r"\s*tier\s*([0-9oOlI]{1,2})\b", text, re.I)
         if lab and "clear" in low:        # (name and "Clear Tier .. to open" read as one line: that row is locked)
-            labels[_tier_num(lab.group(1))] = box
-            locked[_tier_num(lab.group(1))] = text.strip()
+            n = _tier_num(lab.group(1))
+            if n is not None:
+                labels[n] = box
+                locked[n] = text.strip()
         elif "clear" in low or ("tier" in low and "open" in low):
             # (the lock line, also when its first word was lost: "Tier 12 to open" is not Tier 12's name)
             m = re.search(r"clear\s*tier\s*([0-9oOlI]{1,2})\b", text, re.I) or \
                 re.search(r"tier\s*([0-9oOlI]{1,2})\b", text, re.I)
             clears.append((_tier_num(m.group(1)) if m else None, box, text.strip()))
-        elif lab:
-            labels[_tier_num(lab.group(1))] = box
+        else:
+            name = re.match(r"\s*tier(?:\s+([0-9A-Za-z|]{1,3})|([0-9oOlI|]{1,2}))\b", text, re.I)
+            if name:
+                names.append((name.group(1) or name.group(2), box))
+    for n, box in tier_rows_fix(names, rect["height"]).items():
+        labels.setdefault(n, box)
     for n, (aa, bb, cc, dd), text in clears:
         if n is not None and (n + 1) in labels:
             locked[n + 1] = text
@@ -4437,7 +4492,7 @@ def tier_row_near(sct, rect, tier, pt):
     if region is None:
         return None
     found = None
-    for text, (a, b, c, d) in lines_in(sct, rect, region):
+    for text, (a, b, c, d) in lines_in(sct, rect, region, exact=True):
         low = text.lower()
         if "clear" in low or ("tier" in low and "open" in low):
             return None
@@ -5143,7 +5198,10 @@ AUTO_BLUE = 0.085     # how blue the Auto button must be to count as on (see aut
 def auto_attack_on(sct, rect):
     """The round Auto button (bottom right, next to your units, "Auto" under it): True = on (blue), False = off
     (grey), None = not found. Returns (state, how blue) for the log."""
-    lines = lines_in(sct, rect, (0.55, 0.78, 0.97, 1.0))
+    # (v38: by the Standard reader whatever reader is in use: the Fast one mostly doesn't read the small word "Auto"
+    #  ("can't see the Auto button", XinRosa's log, Dec 9 01:09), and where it does its box for the word is another,
+    #  so the blue it measures above it is another (0.42 where this check knows 0.11 to 0.29 as "on"))
+    lines = lines_in(sct, rect, (0.55, 0.78, 0.97, 1.0), exact=True)
     hit = next((r for t, r in lines if logic.normalize(t) == "auto"), None)
     if not hit:
         return None, 0.0
@@ -6915,8 +6973,30 @@ def ocr_engine():
 
 
 def read_lines(img, det_max=None):
-    """OCR an image; returns the short text lines found as (text, (x0, y0, x1, y1)), in reading order.
-    det_max: a bigger finding size for tiny text (slower); default OCR_DET_MAX_SIDE."""
+    """Reads an image; returns the short text lines found as (text, (x0, y0, x1, y1)), in reading order.
+    det_max: a bigger finding size for tiny text (slower); default OCR_DET_MAX_SIDE.
+    v38: with the Fast reader in use (READER), Windows' own reader does it; when that fails, this read is done
+    by the Standard reader (and after three failures in a row Fast is left alone until the macro is reopened)."""
+    if READER["use"] == "fast":
+        try:
+            lines = fast_lines(img, det_max)
+            READER["fails"] = 0
+            return lines
+        except Exception as exc:
+            fast_failed(exc)
+    return standard_lines(img, det_max)
+
+
+def exact_lines(img, det_max=None):
+    """read_lines by the Standard reader, whatever reader is in use: for the few looks where a number has to be
+    right and that come seldom (the tier list, "Wins left 14/15", the gem total). Windows' reader mixes digits
+    up with letters there ("Tier ILI" for Tier 14, "14/1S", "57:OO": XinRosa's pictures and log, Dec 9); a small
+    piece of the window read now and then by the Standard reader costs little, also on a slow PC."""
+    return standard_lines(img, det_max)
+
+
+def standard_lines(img, det_max=None):
+    """read_lines by the Standard reader (RapidOCR): the one the macro has always had."""
     engine = ocr_engine()
     scale = min(1.0, (det_max or OCR_DET_MAX_SIDE) / max(img.shape[:2]))
     small = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else img
@@ -6936,9 +7016,21 @@ def read_lines(img, det_max=None):
     return [(text, rect) for (text, conf, *_), rect in zip(results, rects) if conf >= 0.5]
 
 
-def read_hud(img):
+def read_hud(img, read=None, fast=None):
     """The top bar ("Raid - Stage 1" and the enemies / time / area pills): the top-centre band, enlarged (the
-    digits are small), read on its own."""
+    digits are small), read on its own. read: the reader to use (v38, for "Compare readers"); read_lines if None.
+    fast: the Fast reader's way (the bar by its shapes); None = when the Fast reader is the one in use."""
+    if fast is None:
+        fast = read is None and READER["use"] == "fast"
+    if fast:
+        # v38: with the Fast reader the bar is told by its shapes (fast_hud): Windows' reader can't read its small
+        # numbers. Where that can't be done (another window size, shapes that don't fit here) the Standard reader
+        # reads the bar, as it always did.
+        got = fast_hud(img, read)
+        if got is not None:
+            return got
+        read = standard_lines
+    read_lines = read or globals()["read_lines"]
     h, w = img.shape[:2]
     x0, y0, x1, y1 = int(0.33 * w), int(0.02 * h), int(0.67 * w), int(0.16 * h)
     band = cv2.resize(img[y0:y1, x0:x1], None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
@@ -6965,6 +7057,795 @@ def read_hud(img):
             hud["enemies_weak"] = True
             hud["skull_raw"] = "|".join(t.strip()[:8] for t, _r in (got + got2)[:4])
     return hud, lines
+
+
+# --- v38: the top bar by its shapes -------------------------------------------------------------------------------
+# "Compare readers" on XinRosa's PC (Dec 9): Windows' reader reads the title and the buttons, but the small numbers in
+# the top bar's pills (enemies left, the area counter) came out right in 5 of 31 pictures. They are always the same
+# letters at the same place in the 1280x720 window, so with the Fast reader the bar isn't read as text at all:
+#   - the title is one of four known pictures ("Raid - Stage 1 / 2 / 3", "Raid - Boss"), looked for where it always
+#     is, with only the letters and their outline compared (the game behind them doesn't matter, nor how dark the
+#     screen is: the card screen dims everything);
+#   - in the skull pill and the area pill the bright pieces are the digits: each is compared with the known digits.
+# A piece that fits no known digit well and clearly gives "not read" for that number (never a guess: a wrong 0 would
+# say the area is cleared). On XinRosa's 26 pictures with a top bar it was never wrong, and right in 3 where the
+# Standard reader read nothing. The shapes below were cut from those pictures (0 to 6 and "/"), the 7 from her first
+# Curse City raid with the Fast reader (where it had come out as "not read", as it should). 8 and 9 come when
+# pictures with them are there; until then an 8 or 9 is "not read", which the macro takes as it takes a look that
+# read nothing.
+BAR_PILLS = {"skull": (540, 48, 569, 72), "area": (726, 48, 763, 72)}      # the text part of the two pills
+BAR_GW, BAR_GH = 12, 16          # every piece is brought to this size before it is compared
+BAR = {"shapes": None, "titles": None, "bad": False, "misses": 0, "told": False}
+BAR_SHAPES_DATA = (
+    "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"
+)
+
+
+def bar_load():
+    """The known shapes, unpacked once: ({character: (shape, usual width)}, {title: (picture, which of its pixels
+    count, (x, y) where it sits)})."""
+    if BAR["shapes"] is None and not BAR["bad"]:
+        try:
+            obj = json.loads(zlib.decompress(base64.b64decode("".join(BAR_SHAPES_DATA))).decode())
+            shapes, titles = {}, {}
+            for ch, (b, w) in obj["g"].items():
+                t = np.frombuffer(base64.b64decode(b), dtype=np.int8).astype(np.float32).reshape(BAR_GH, BAR_GW)
+                t = t - t.mean()
+                shapes[ch] = (t / float(np.linalg.norm(t)), float(w))
+            for key, (shape, b, m, pos) in obj["t"].items():
+                h, w = shape
+                picture = np.frombuffer(base64.b64decode(b), dtype=np.uint8).reshape(h, w).copy()
+                counts = (np.unpackbits(np.frombuffer(base64.b64decode(m), dtype=np.uint8))[:h * w].reshape(h, w) * 255).astype(np.uint8)
+                titles[key] = (picture, counts, (int(pos[0]), int(pos[1])))
+            BAR["shapes"], BAR["titles"] = shapes, titles
+        except Exception as exc:
+            BAR["bad"] = True
+            log(f"(top bar shapes: couldn't be unpacked: {type(exc).__name__}: {exc})")
+    return BAR["shapes"], BAR["titles"]
+
+
+def bar_glyphs(gray, which, dx=0, dy=0):
+    """The bright pieces in a pill's text part: [(x, y, w, h, shape)] left to right; None when there is no dark
+    pill with bright text there."""
+    x0, y0, x1, y1 = BAR_PILLS[which]
+    g = gray[y0 + dy:y1 + dy, x0 + dx:x1 + dx].astype(np.float32)
+    if g.shape != (y1 - y0, x1 - x0):
+        return None
+    lo, hi = np.percentile(g, 25), np.percentile(g, 99)
+    if hi - lo < 30:
+        return None
+    mask = (g > (lo + hi) / 2).astype(np.uint8)
+    n, lab, st, _c = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    out = []
+    for k in range(1, n):
+        x, y, w, h, a = (int(v) for v in st[k])
+        if a < 4:
+            continue
+        p = np.clip((g[y:y + h, x:x + w] - lo) / max(1.0, hi - lo), 0, 1)
+        p = cv2.resize(p, (BAR_GW, BAR_GH), interpolation=cv2.INTER_AREA)
+        p = p - p.mean()
+        norm = float(np.linalg.norm(p))
+        out.append((x, y, w, h, p / norm if norm > 0 else p))
+    out.sort(key=lambda t: t[0])
+    return out
+
+
+def bar_char(glyph, shapes):
+    """The character a bright piece is, or None when no known shape fits it well and clearly."""
+    _x, _y, w, _h, p = glyph
+    scores = sorted(((float((t * p).sum()) - 0.08 * max(0.0, abs(w - tw) - 1), ch) for ch, (t, tw) in shapes.items()),
+                    reverse=True)
+    best, second = scores[0], scores[1]
+    need = 0.90 if best[1] == "0" else 0.82          # (a wrong 0 would say "all enemies are down")
+    return best[1] if best[0] >= need and best[0] - second[0] >= 0.12 else None
+
+
+def bar_title(gray, titles):
+    """(key, how well it fits 0..1, (dx, dy) from its usual place) for the title picture that fits best, or None."""
+    best = None
+    for key, (picture, counts, (tx, ty)) in titles.items():
+        h, w = picture.shape
+        sx, sy = max(0, tx - 6), max(0, ty - 4)
+        win = gray[sy:ty + h + 4, sx:tx + w + 6]
+        if win.shape[0] < h or win.shape[1] < w:
+            continue
+        r = np.nan_to_num(cv2.matchTemplate(win, picture, cv2.TM_CCOEFF_NORMED, mask=counts), nan=-1.0, posinf=-1.0, neginf=-1.0)
+        _mn, mx, _l, loc = cv2.minMaxLoc(r)
+        if best is None or mx > best[1]:
+            best = (key, float(mx), (loc[0] + sx - tx, loc[1] + sy - ty))
+    return best
+
+
+def bar_shapes(img):
+    """The top bar by its shapes: {"title", "area", "enemies", "timer": None} like logic.parse_hud gives (a number
+    that can't be told is None), or None when no top bar is there, it is still sliding in, or this isn't the
+    1280x720 window (then the bar has to be read as text)."""
+    if img.shape[0] != FIXED_SIZE[1] or img.shape[1] != FIXED_SIZE[0]:
+        return None
+    shapes, titles = bar_load()
+    if not shapes or not titles:
+        return None
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
+    t = bar_title(gray, titles)
+    if t is None or t[1] < 0.85 or abs(t[2][0]) > 2 or abs(t[2][1]) > 2:
+        return None
+    key, _fit, (dx, dy) = t
+    hud = {"title": ("boss",) if key == "boss" else ("stage", int(key)), "area": None, "enemies": None, "timer": None}
+    for which in ("skull", "area"):
+        pieces = bar_glyphs(gray, which, dx, dy)
+        if not pieces:
+            continue
+        chars = [g for g in pieces if 10 <= g[3] <= 13 and 4 <= g[1] <= 8 and 3 <= g[2] <= 10]
+        if len(chars) != len([g for g in pieces if g[3] >= 8]):
+            continue                                  # (something else bright in the pill: not believed)
+        text = [bar_char(g, shapes) for g in chars]
+        if not text or None in text:
+            continue
+        text = "".join(text)
+        if which == "skull" and text.isdigit() and len(text) <= 2:
+            hud["enemies"] = int(text)
+        elif (which == "area" and len(text) == 3 and text[1] == "/" and text[0].isdigit() and text[2].isdigit()
+              and 1 <= int(text[0]) <= int(text[2])):
+            hud["area"] = (int(text[0]), int(text[2]))
+    return hud
+
+
+def bar_as_lines(hud):
+    """The bar read by its shapes, as the text lines a reader would have given (for the log and "shot")."""
+    title = hud.get("title")
+    lines = [("Raid - Boss" if title and title[0] == "boss" else f"Raid - Stage {title[1]}", (580, 20, 700, 42))] if title else []
+    if hud.get("enemies") is not None:
+        lines.append((str(hud["enemies"]), BAR_PILLS["skull"]))
+    if hud.get("area"):
+        lines.append((f"{hud['area'][0]}/{hud['area'][1]}", BAR_PILLS["area"]))
+    return lines
+
+
+def fast_hud(img, read=None):
+    """read_hud with the Fast reader in use: (hud, lines), or None when the Standard reader has to read the bar.
+    The bar by its shapes; where they find none, Windows' reader has a look at the band: no title there either means
+    there is no bar. A title it reads where the shapes found none, three looks in a row: on this PC (or in this
+    raid) the bar doesn't look as the shapes know it, and the Standard reader reads the bar from then on."""
+    if img.shape[0] != FIXED_SIZE[1] or img.shape[1] != FIXED_SIZE[0]:
+        return None
+    hud = bar_shapes(img)
+    if hud is not None:
+        BAR["misses"] = 0
+        return hud, bar_as_lines(hud)
+    if BAR["misses"] >= 3:
+        return None
+    h, w = img.shape[:2]
+    x0, y0, x1, y1 = int(0.33 * w), int(0.02 * h), int(0.67 * w), int(0.16 * h)
+    band = cv2.resize(img[y0:y1, x0:x1], None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    try:
+        lines = (read or fast_lines)(band)
+    except Exception as exc:
+        fast_failed(exc)
+        return None
+    if logic.parse_hud(lines)["title"] is None:
+        BAR["misses"] = 0
+        return logic.parse_hud([]), lines
+    BAR["misses"] += 1                  # (a title is there, its shapes aren't: the bar sliding in, for a look or two)
+    if BAR["misses"] >= 3 and not BAR["told"]:
+        BAR["told"] = True
+        log("(top bar: Windows' reader sees its title, but its shapes don't fit on this PC or in this raid: the "
+            "Standard reader reads the top bar from here on. Send me this line.)")
+    return (logic.parse_hud([]), lines) if BAR["misses"] < 3 else None
+
+
+# --- v38: the "Fast" reader ---------------------------------------------------------------------------------------
+# "Standard" is the reader the macro has always had (RapidOCR): accurate, but heavy: on a slow laptop one look at the
+# screen takes 3 to 80 seconds (Gosey's son, ShallowGamer, MINH, Mane: Dec 8) and it takes the processor away from
+# the game. "Fast" is the text reader that comes with Windows (Windows.Media.Ocr): far lighter.
+#   - Python reaches it through the "winrt" packages (PyPI, the place the macro's other packages come from); the
+#     macro gets them by itself, once (fast_prepare). Windows must have its English reading pack ("no_language").
+#   - Everything that talks to Windows' reader runs in ONE thread of its own (fast_worker): the reader's answers
+#     are awaited there with an event loop of its own, whatever thread asked.
+#   - It gives words with their places, a line being everything on one height: the pieces of a line that stand far
+#     apart (the three pills of the top bar, two buttons side by side) are cut apart again (fast_group), so the
+#     rest of the macro gets what the Standard reader gives: one (text, place) per piece of text.
+READER = {"use": "standard",        # the reader read_lines uses right now: "standard" / "fast"
+          "state": "off",           # Fast: "off" (not looked at yet), "installing", "ready", "no_package",
+                                    #       "no_language", "error"
+          "note": "",               # a sentence for the page and the log about that state
+          "lang": None, "version": None, "fails": 0, "told": None, "jobs": None, "thread": None,
+          "tried_install": False, "comparing": False, "lock": threading.Lock(), "lang_ask": False}
+FAST_PACKAGES = ("winrt-runtime", "winrt-Windows.Foundation", "winrt-Windows.Foundation.Collections",
+                 "winrt-Windows.Globalization", "winrt-Windows.Graphics.Imaging", "winrt-Windows.Media.Ocr",
+                 "winrt-Windows.Storage.Streams")
+FAST_MODULES = ("winrt.windows.foundation", "winrt.windows.foundation.collections", "winrt.windows.globalization",
+                "winrt.windows.graphics.imaging", "winrt.windows.media.ocr", "winrt.windows.storage.streams")
+FAST_SIDE = 3840            # the picture is enlarged until its longer side is about this: the game window 3x
+                            # ("Compare readers", Dec 9: at 2x Windows' reader missed buttons, at 3x 1 picture in 31)
+FAST_MAX_SCALE = 3.0
+FAST_GAP = 1.0              # words further apart than this many text heights are two pieces of text
+FAST_TIMEOUT = 20.0         # seconds one read may take before it counts as failed
+FAST_LANG_FIX = 'Add-WindowsCapability -Online -Name "Language.OCR~~~en-US~0.0.1.0"'
+
+
+class FastError(Exception):
+    """The Fast reader couldn't do it (its .args[0] is one of READER's states, or a sentence)."""
+
+
+def fast_worker():
+    """The thread that talks to Windows' reader. Jobs: ("open", None, box) loads the packages and makes the
+    reader; ("read", (bytes, w, h), box) reads one picture. The answer (or the error) goes into the job's box."""
+    import asyncio
+    mods, engine, loop = None, None, None
+    while True:
+        kind, arg, box = READER["jobs"].get()
+        try:
+            if kind == "open":
+                import importlib
+                importlib.invalidate_caches()
+                loaded = {name.rsplit(".", 1)[-1]: importlib.import_module(name) for name in FAST_MODULES}
+                try:                                  # (older "winrt" packages want this said; newer ones do it)
+                    runtime = importlib.import_module("winrt.runtime")
+                    runtime.init_apartment(runtime.ApartmentType.MULTI_THREADED)
+                except Exception:
+                    pass
+                made, tag = fast_open(loaded)
+                if loop is None:
+                    loop = asyncio.new_event_loop()
+                mods, engine = loaded, made
+                box["out"] = tag
+            elif kind == "read":
+                if engine is None:
+                    raise FastError("not open")
+                box["out"] = fast_recognize(mods, engine, loop, *arg)
+        except BaseException as exc:                  # (the asker gets it: nothing may end this thread)
+            box["err"] = exc
+        finally:
+            box["done"].set()
+
+
+def fast_open(mods):
+    """Windows' reader for English: (the reader, its language tag). FastError("no_language") when Windows has no
+    English reading pack."""
+    ocr, language = mods["ocr"].OcrEngine, mods["globalization"].Language
+    for tag in ("en-US", "en-GB", "en"):
+        try:
+            lang = language(tag)
+            if ocr.is_language_supported(lang):
+                engine = ocr.try_create_from_language(lang)
+                if engine is not None:
+                    return engine, tag
+        except Exception:
+            continue
+    try:                                              # (any other English this Windows has)
+        for lang in list(ocr.available_recognizer_languages):
+            tag = str(lang.language_tag)
+            if tag.lower().startswith("en"):
+                engine = ocr.try_create_from_language(lang)
+                if engine is not None:
+                    return engine, tag
+    except Exception:
+        pass
+    raise FastError("no_language")
+
+
+def fast_recognize(mods, engine, loop, data, w, h):
+    """One picture (RGBA bytes) read by Windows' reader: a list of lines, each a list of words
+    (text, x, y, width, height) in the picture's own pixels."""
+    import asyncio
+    writer = mods["streams"].DataWriter()
+    writer.write_bytes(data)
+    imaging = mods["imaging"]
+    bitmap = imaging.SoftwareBitmap.create_copy_from_buffer(writer.detach_buffer(), imaging.BitmapPixelFormat.RGBA8, w, h)
+    try:
+        op = engine.recognize_async(bitmap)
+
+        async def wait():
+            return await op
+        try:
+            result = loop.run_until_complete(asyncio.wait_for(wait(), FAST_TIMEOUT))
+        except TypeError:                             # (a "winrt" whose answers can't be awaited: asked the plain way)
+            t0 = time.perf_counter()
+            while int(op.status) == 0:                # 0 = still working
+                if time.perf_counter() - t0 > FAST_TIMEOUT:
+                    raise FastError("Windows' reader didn't answer") from None
+                time.sleep(0.002)
+            result = op.get_results()
+        lines = []
+        for line in result.lines:
+            words = []
+            for word in line.words:
+                r = word.bounding_rect
+                words.append((str(word.text), float(r.x), float(r.y), float(r.width), float(r.height)))
+            lines.append(words)
+        return lines
+    finally:
+        try:
+            bitmap.close()
+        except Exception:
+            pass
+
+
+def fast_ask(kind, arg=None, timeout=FAST_TIMEOUT + 5):
+    """A job for the reader's thread (started here the first time), waited for. Raises what the job raised."""
+    with READER["lock"]:
+        if READER["thread"] is None or not READER["thread"].is_alive():
+            READER["jobs"] = queue.Queue()
+            READER["thread"] = threading.Thread(target=fast_worker, daemon=True, name="fast-reader")
+            READER["thread"].start()
+    box = {"done": threading.Event(), "out": None, "err": None}
+    READER["jobs"].put((kind, arg, box))
+    if not box["done"].wait(timeout):
+        raise FastError("Windows' reader didn't answer")
+    if box["err"] is not None:
+        raise box["err"]
+    return box["out"]
+
+
+def fast_group(lines, scale=1.0, gap=FAST_GAP):
+    """Windows' reader's lines of words -> what the macro reads with: [(text, (x0, y0, x1, y1))], top to bottom,
+    in the pixels of the picture before it was enlarged by `scale`. A line is cut where two words stand more than
+    `gap` text heights apart."""
+    out = []
+    for words in lines:
+        words = sorted((w for w in words if w[0].strip() and w[3] > 0 and w[4] > 0), key=lambda w: w[1])
+        if not words:
+            continue
+        height = max(w[4] for w in words)
+        run = [words[0]]
+        for w in words[1:]:
+            if w[1] - (run[-1][1] + run[-1][3]) > gap * height:
+                out.append(run)
+                run = [w]
+            else:
+                run.append(w)
+        out.append(run)
+    pieces = []
+    for run in out:
+        x0, y0 = min(w[1] for w in run), min(w[2] for w in run)
+        x1, y1 = max(w[1] + w[3] for w in run), max(w[2] + w[4] for w in run)
+        pieces.append((" ".join(w[0].strip() for w in run),
+                       (int(x0 / scale), int(y0 / scale), int(math.ceil(x1 / scale)), int(math.ceil(y1 / scale)))))
+    # (reading order as the Standard reader gives it: top to bottom, and left to right on about the same height)
+    pieces.sort(key=lambda p: (p[1][1], p[1][0]))
+    for i in range(len(pieces) - 1):
+        for j in range(i, -1, -1):
+            a, b = pieces[j], pieces[j + 1]
+            if abs(b[1][1] - a[1][1]) < 10 and b[1][0] < a[1][0]:
+                pieces[j], pieces[j + 1] = b, a
+            else:
+                break
+    return pieces
+
+
+def fast_scale(shape, det_max=None, scale=None):
+    """How much a picture is enlarged before Windows' reader gets it: its longer side to about FAST_SIDE (half as
+    much again for tiny text, det_max), never smaller than it is, FAST_MAX_SCALE at most."""
+    if scale:
+        return float(scale)
+    side = FAST_SIDE * (1.5 if det_max and det_max > OCR_DET_MAX_SIDE else 1.0)
+    return min(FAST_MAX_SCALE, max(1.0, side / max(shape[:2])))
+
+
+def fast_lines(img, det_max=None, scale=None):
+    """read_lines by the Fast reader. Raises FastError (or what Windows' reader raised) when it can't."""
+    if READER["state"] != "ready":
+        raise FastError(READER["state"])
+    k = fast_scale(img.shape, det_max, scale)
+    big = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC) if k != 1.0 else img
+    if big.ndim == 2:
+        rgba = cv2.cvtColor(big, cv2.COLOR_GRAY2RGBA)
+    elif big.shape[2] == 4:
+        rgba = cv2.cvtColor(big, cv2.COLOR_BGRA2RGBA)
+    else:
+        rgba = cv2.cvtColor(big, cv2.COLOR_BGR2RGBA)
+    h, w = rgba.shape[:2]
+    return fast_group(fast_ask("read", (rgba.tobytes(), w, h)), k)
+
+
+def fast_failed(exc):
+    """A read by the Fast reader failed: said once, and after three in a row the Standard reader does all the
+    reading until the macro is opened again (the page shows why)."""
+    READER["fails"] += 1
+    what = exc.args[0] if isinstance(exc, FastError) and exc.args else f"{type(exc).__name__}: {exc}"
+    if READER["told"] != what:
+        READER["told"] = what
+        log(f"(Fast reader: a read failed ({what}): the Standard reader did this one)")
+    if READER["fails"] >= 3 and READER["use"] == "fast":
+        READER["use"] = "standard"
+        READER["state"], READER["note"] = "error", f"it failed three times in a row ({what}): Standard is used until the macro is opened again"
+        log(f"!! Fast reader: three reads in a row failed ({what}). The Standard reader is used until the macro is "
+            "opened again.")
+
+
+def fast_install():
+    """Gets the packages Windows' reader is reached through, into the macro's own Python (pip, the way setup.ps1
+    gets the others). True when pip said it worked. Once per run of the macro at most."""
+    if READER["tried_install"] or os.name != "nt":
+        return False
+    READER["tried_install"] = True
+    READER["state"], READER["note"] = "installing", "downloading Windows' reader helper (once, a few MB)"
+    log("Fast reader: getting what it needs to use Windows' own text reader (once, a few MB)...")
+    try:
+        done = subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input",
+                               "--only-binary=:all:", *FAST_PACKAGES],
+                              capture_output=True, text=True, errors="replace", timeout=420,
+                              creationflags=0x08000000)                                    # CREATE_NO_WINDOW
+    except Exception as exc:
+        log(f"(Fast reader: the download couldn't be started: {type(exc).__name__}: {exc})")
+        return False
+    if done.returncode != 0:
+        last = [ln.strip() for ln in ((done.stderr or "") + "\n" + (done.stdout or "")).splitlines() if ln.strip()]
+        log("(Fast reader: the download didn't work" + (f": {last[-1][:300]}" if last else "") + ")")
+        return False
+    return True
+
+
+def fast_lang_install():
+    """Starts Windows' own install of its English reading pack: PowerShell as administrator (Windows asks first),
+    in a window that stays open until Enter. True when it was started."""
+    ps = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+    args = ("-NoProfile -Command \"Add-WindowsCapability -Online -Name 'Language.OCR~~~en-US~0.0.1.0'; Write-Host ''; "
+            "Write-Host 'Done. Restart the PC, then open the macro again.'; Read-Host 'Press Enter to close'\"")
+    try:
+        shell = ctypes.windll.shell32.ShellExecuteW
+        shell.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.c_int]
+        shell.restype = ctypes.c_void_p
+        started = int(shell(None, "runas", ps, args, None, 1) or 0) > 32
+    except Exception as exc:
+        log(f"(Fast reader: the install couldn't be started: {type(exc).__name__}: {exc})")
+        return False
+    log("Fast reader: Windows' English reading pack: the install was started (answer Windows' question, wait for "
+        "\"Done\", then restart the PC)." if started else
+        "Fast reader: the install wasn't started (the question was answered No, or Windows wouldn't).")
+    return started
+
+
+def fast_prepare(install=True):
+    """Makes the Fast reader ready, or says in READER why it isn't: the packages (downloaded once when `install`),
+    then Windows' English reading pack. Then the reader the settings ask for is put to use (reader_apply)."""
+    try:
+        try:
+            READER["lang"] = fast_ask("open", timeout=120)
+        except ImportError:
+            if not (install and fast_install()):
+                raise
+            READER["lang"] = fast_ask("open", timeout=120)
+        try:
+            from importlib import metadata
+            READER["version"] = metadata.version("winrt-runtime")
+        except Exception:
+            READER["version"] = None
+        READER["state"], READER["note"], READER["fails"], READER["told"] = "ready", f"Windows' reader, {READER['lang']}", 0, None
+        log(f"Fast reader: ready (Windows' own text reader, language {READER['lang']}"
+            + (f", helper {READER['version']}" if READER["version"] else "") + ")")
+    except ImportError as exc:
+        READER["state"] = "no_package"
+        READER["note"] = ("its helper isn't installed and couldn't be downloaded (internet needed once); the macro "
+                          "tries again the next time it is opened")
+        log(f"(Fast reader: not ready: {READER['note']} [{type(exc).__name__}: {str(exc)[:160]}])")
+    except FastError as exc:
+        if exc.args and exc.args[0] == "no_language":
+            READER["state"] = "no_language"
+            READER["note"] = "Windows has no English reading pack on this PC"
+            log("Fast reader: not ready: Windows has no English reading pack on this PC. To add it: PowerShell as "
+                f"administrator, then  {FAST_LANG_FIX}  and restart the PC.")
+        else:
+            READER["state"], READER["note"] = "error", str(exc.args[0] if exc.args else exc)
+            log(f"(Fast reader: not ready: {READER['note']})")
+    except Exception as exc:
+        READER["state"], READER["note"] = "error", f"{type(exc).__name__}: {str(exc)[:200]}"
+        log(f"(Fast reader: not ready: {READER['note']})")
+    reader_apply(SHARED.get("cfg") or {}, quiet=True)
+
+
+def reader_apply(cfg, quiet=False):
+    """The reader the settings ask for is put to use: "fast" only when it is ready. Returns the one in use."""
+    want = "fast" if str(cfg.get("reader", "standard")) == "fast" else "standard"
+    use = "fast" if want == "fast" and READER["state"] == "ready" else "standard"
+    if use != READER["use"]:
+        READER["use"], READER["fails"] = use, 0
+        log("Reader: " + ("Fast (Windows' own text reader)" if use == "fast" else "Standard"))
+    elif want == "fast" and use != "fast" and not quiet:
+        log(f"Reader: Fast isn't ready ({READER['note'] or READER['state']}): Standard is used")
+    return use
+
+
+# v38: "Let the macro pick the reader for this PC" (Customize page, on unless switched off). The macro starts with
+# the Standard reader. A PC on which reading the whole window takes over PICK_SLOW seconds, PICK_LOOKS looks in a
+# row, is too slow for it (Gosey's son 10 to 80 s a look, ShallowGamer 11 to 13 s, Mane 2 to 3 s with spikes of 7:
+# their raids ran out of time): the macro switches to Fast, saves that, and says so in the log, on the page (with
+# Undo) and in Discord, with the time it measured. It never switches back by itself, and after Undo (or once a
+# reader was picked by hand) it never switches again: "Let the macro pick" is off then.
+PICK_SLOW = 2.0          # (XinRosa, Dec 9: 2, not 3: Mane's laptop read in 1.6 to 2.8 s and lost 4 of 5 raids)
+PICK_LOOKS = 5
+PICK = {"slow": 0, "sum": 0.0, "told": None, "backup_at": -1e9, "backup_told": -1e9}
+BACKUP_AFTER = 12.0      # seconds without a known raid screen before the Standard reader has a look too
+BACKUP_EVERY = 20.0      # ...and at most this often
+
+
+def reader_pick(read_secs):
+    """Called after every whole look read by the Standard reader, with the seconds its reading took."""
+    cfg = SHARED.get("cfg") or {}
+    if READER["use"] != "standard" or not cfg.get("reader_auto", True):
+        PICK["slow"], PICK["sum"] = 0, 0.0
+        return
+    try:        # ("reader_slow_secs" in config.json: another line than 2 s, for testing the switch on a quick PC)
+        slow = min(30.0, max(0.2, float(cfg.get("reader_slow_secs", PICK_SLOW))))
+    except (TypeError, ValueError):
+        slow = PICK_SLOW
+    if read_secs < slow:
+        PICK["slow"], PICK["sum"] = 0, 0.0
+        return
+    PICK["slow"] += 1
+    PICK["sum"] += read_secs
+    if PICK["slow"] < PICK_LOOKS:
+        return
+    took = PICK["sum"] / PICK["slow"]
+    PICK["slow"], PICK["sum"] = 0, 0.0
+    if READER["state"] != "ready":
+        if PICK["told"] != READER["state"]:
+            PICK["told"] = READER["state"]
+            if READER["state"] == "no_language":
+                READER["lang_ask"] = True         # (the page asks whether to install Windows' English reading pack)
+                log(f"!! Reader: reading the screen takes {took:.1f}s a look on this PC. The Fast reader would be much "
+                    "lighter, but Windows has no English reading pack here: the Customize page (Screen reader) can "
+                    "install it.")
+            else:
+                log(f"(Reader: reading the screen takes {took:.1f}s a look on this PC; the Fast reader isn't ready "
+                    f"here ({READER['note'] or READER['state']}), so the Standard reader stays)")
+        return
+    change = {"reader": "fast", "reader_switched": {"at": time.strftime("%Y-%m-%d %H:%M"), "secs": round(took, 1)}}
+    cfg.update(change)
+    try:
+        save_user_config(change)
+    except Exception as exc:
+        log(f"(Reader: the switch couldn't be saved: {type(exc).__name__}: {exc})")
+    reader_apply(cfg, quiet=True)
+    text = (f"Reading the screen took {took:.1f}s a look on this PC ({PICK_LOOKS} looks in a row over {slow:g}s), "
+            "so the macro switched to the Fast reader (Windows' own text reader, much lighter). To go back: "
+            "Customize > Screen reader > Undo.")
+    log("!! Reader: " + text)
+
+    def post():
+        try:
+            rejoin_webhook(cfg, "Reader: switched to Fast", text, 0x4FA3FF)
+        except Exception as exc:
+            log(f"(Discord: the reader note wasn't sent: {type(exc).__name__})")
+    threading.Thread(target=post, daemon=True, name="reader-note").start()
+
+
+def reader_backup_due(brain):
+    """True when this whole look should be read by the Standard reader although Fast is in use: "Use Standard as a
+    backup" is on (it is unless switched off), and no raid screen has been recognised for BACKUP_AFTER seconds
+    (the Fast reader may be missing what is on the screen). At most every BACKUP_EVERY seconds."""
+    cfg = SHARED.get("cfg") or {}
+    if READER["use"] != "fast" or not cfg.get("reader_backup", True) or not ENABLED:
+        return False
+    known, now = getattr(brain, "known_at", None), mono()
+    if known is None or now - known < BACKUP_AFTER or now - PICK["backup_at"] < BACKUP_EVERY:
+        return False
+    PICK["backup_at"] = now
+    if now - PICK["backup_told"] > 300:
+        PICK["backup_told"] = now
+        log(f"(Fast reader: no raid screen recognised for {now - known:.0f}s: this look is read by the Standard reader "
+            "as a backup; again every 20s while that lasts)")
+    return True
+
+
+COMPARE_FILE = ROOT / "reader_compare.txt"      # (per PC, like the log: never part of an update)
+COMPARE_PHRASES = ("choose a card", "next stage", "click to continue", "retry", "raid completed", "victory",
+                   "stage completed", "results", "leave run", "starting in", "select raid", "start", "defeat",
+                   "out of time", "return to lobby")
+
+
+def compare_same(mine, theirs):
+    """How many of `mine` (texts) are also in `theirs`, and the ones that aren't. A text counts as there when one
+    of theirs is nearly the same, or when it is part of theirs all put together (the two readers cut a line of
+    text into pieces differently)."""
+    norm = [logic.normalize(t) for t in theirs]
+    whole = "".join(norm)
+    hit, missed = 0, []
+    for text in mine:
+        n = logic.normalize(text)
+        if len(n) < 2:
+            continue
+        if n in whole or any(difflib.SequenceMatcher(None, n, o).ratio() >= 0.8 for o in norm):
+            hit += 1
+        else:
+            missed.append(text.strip())
+    return hit, missed
+
+
+def reader_compare():
+    """The Customize page's "Compare readers": every saved reference picture (shots\\v38) is read by the Standard
+    reader and by the Fast reader at two enlargements (its top bar by its shapes, as in a raid). What each read,
+    how long it took, and whether the top bar (title, area, enemies) and the known screens came out the same goes
+    into reader_compare.txt; the log gets the sums."""
+    if ENABLED:
+        raise ValueError("stop the macro first")
+    if READER["state"] != "ready":
+        raise ValueError("the Fast reader isn't ready: " + (READER["note"] or READER["state"]))
+    files = sorted(REF_DIR.glob("*.png"))[:80]
+    if not files:
+        raise ValueError("no reference pictures yet: turn on \"Save reference pictures\" and play a raid")
+    if READER["comparing"]:
+        raise ValueError("it is comparing already: watch the log")
+    READER["comparing"] = True
+    try:
+        ways = [("Standard", None), ("Fast x2", 2.0), ("Fast x3", 3.0)]
+        bar_was = (BAR["misses"], BAR["told"])
+        readers = {"Standard": standard_lines}
+        for name, k in ways[1:]:
+            readers[name] = (lambda img, det_max=None, k=k: fast_lines(img, det_max, k))
+        sums = {name: {"t": 0.0, "hud_t": 0.0, "n": 0, "hit": 0, "of": 0, "hud": 0, "screens": 0, "errors": 0}
+                for name, _k in ways}
+        try:
+            version = (ROOT / "version.txt").read_text(encoding="utf-8").strip()
+        except OSError:
+            version = "?"
+        out = [f"XinRosa Macro V{version}: readers compared, {time.strftime('%Y-%m-%d %H:%M')}",
+               f"PC: {os.cpu_count()} processor threads. Python {sys.version.split()[0]}. Fast: Windows' reader, "
+               f"language {READER['lang']}, helper {READER['version']}", f"{len(files)} pictures from shots\\v38", ""]
+        log(f"Compare readers: {len(files)} pictures, each read by the Standard reader and two ways by the Fast "
+            "reader. This takes a minute...")
+        for i, path in enumerate(files, 1):
+            img = cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), cv2.IMREAD_COLOR)
+            if img is None:
+                continue
+            got = {}
+            for name, _k in ways:
+                read = readers[name]
+                try:
+                    t0 = time.perf_counter()
+                    lines = read(img)
+                    t1 = time.perf_counter()
+                    BAR["misses"] = 0
+                    hud, _hl = read_hud(img, read, fast=name != "Standard")      # (Fast: the bar by its shapes)
+                    t2 = time.perf_counter()
+                    got[name] = (lines, hud, t1 - t0, t2 - t1)
+                except Exception as exc:
+                    got[name] = None
+                    sums[name]["errors"] += 1
+                    out.append(f"   {name}: FAILED: {type(exc).__name__}: {str(exc)[:300]}")
+            base = got.get("Standard")
+            out.append(f"== {path.name}  ({img.shape[1]}x{img.shape[0]})")
+            for name, _k in ways:
+                if got[name] is None:
+                    continue
+                lines, hud, t_read, t_hud = got[name]
+                bar = (hud.get("title"), hud.get("area"), hud.get("enemies"))
+                screens = tuple(bool(logic.has_phrase(lines, ph, 0.8)) for ph in COMPARE_PHRASES)
+                s = sums[name]
+                s["t"] += t_read
+                s["hud_t"] += t_hud
+                s["n"] += 1
+                row = f"   {name}: whole window {t_read:.3f}s, {len(lines)} texts; top bar {t_hud:.3f}s -> {bar}"
+                if base is not None and name != "Standard":
+                    hit, missed = compare_same([t for t, _r in base[0]], [t for t, _r in lines])
+                    of = hit + len(missed)
+                    base_bar = (base[1].get("title"), base[1].get("area"), base[1].get("enemies"))
+                    base_screens = tuple(bool(logic.has_phrase(base[0], ph, 0.8)) for ph in COMPARE_PHRASES)
+                    s["hit"] += hit
+                    s["of"] += of
+                    s["hud"] += int(bar == base_bar)
+                    s["screens"] += int(screens == base_screens)
+                    row += f"; has {hit}/{of} of Standard's texts"
+                    if bar != base_bar:
+                        row += "; TOP BAR DIFFERENT"
+                    if screens != base_screens:
+                        row += "; SCREENS DIFFERENT: " + ", ".join(
+                            f"{ph}={'yes' if a else 'no'} (Standard {'yes' if b else 'no'})"
+                            for ph, a, b in zip(COMPARE_PHRASES, screens, base_screens) if a != b)
+                    if missed:
+                        row += "\n      not read: " + " | ".join(m[:40] for m in missed[:25])
+                out.append(row)
+                out.append("      texts: " + " | ".join(f"{t.strip()[:40]}@{r[0]},{r[1]}" for t, r in lines[:120]))
+            if i % 10 == 0:
+                log(f"Compare readers: {i}/{len(files)}...")
+        out.append("")
+        said = []
+        for name, _k in ways:
+            s = sums[name]
+            if not s["n"]:
+                said.append(f"{name}: failed on every picture")
+                continue
+            text = f"{name}: {s['t'] / s['n']:.2f}s a whole window, {s['hud_t'] / s['n']:.2f}s the top bar"
+            if name != "Standard":
+                text += (f"; it read {100 * s['hit'] / max(1, s['of']):.0f}% of what Standard read; the top bar the "
+                         f"same in {s['hud']}/{s['n']} pictures, the known screens the same in {s['screens']}/{s['n']}")
+            if s["errors"]:
+                text += f"; {s['errors']} pictures failed"
+            said.append(text)
+        out += ["SUMS"] + ["   " + t for t in said]
+        COMPARE_FILE.write_text("\n".join(out) + "\n", encoding="utf-8")
+        for t in said:
+            log("Compare readers: " + t)
+        log("Compare readers: done. Every picture's result is in reader_compare.txt in the macro folder.")
+    finally:
+        READER["comparing"] = False
+        try:
+            BAR["misses"], BAR["told"] = bar_was
+        except NameError:
+            pass
 
 
 def button_bits(mask, w, h):
@@ -9809,7 +10690,7 @@ PIC_AT = {"results": (22, 330), "return": (222, 551), "completed": (222, 66), "l
 PIC_ROOM = {"results": (60, 140), "return": (80, 60), "completed": (60, 40), "leave": (30, 24)}     # how far from there it is looked for (x, y)
 RESULTS_FILL = 1.0       # seconds from the results window showing to its rewards and numbers being filled in (as logic's wait)
 PIC_NEED = 0.85          # how alike it must be (1 = the same picture; on her screenshots: 1.00 there, under 0.45 elsewhere)
-PICS = {"img": {}, "off": False, "missed": 0, "since": None, "told": None}
+PICS = {"img": {}, "off": False, "missed": 0, "since": None, "told": None, "hits": 0}
 
 
 def pic_there(img, name):
@@ -9832,6 +10713,7 @@ def pic_there(img, name):
     _lo, score, _p, (bx, by) = cv2.minMaxLoc(res)
     if score < PIC_NEED:
         return None
+    PICS["hits"] += 1                  # (v38: the pictures fit this PC: see pic_audit)
     return (x0 + bx, y0 + by, x0 + bx + tw, y0 + by + th)
 
 
@@ -9863,6 +10745,13 @@ def pic_audit(img, lines):
         if pic_there(img, "return") is None:
             miss = "results window"
     if miss is None:
+        return
+    if PICS["hits"]:
+        # v38: a picture that was found on this PC before does fit it. This look only caught the button in another
+        # state (the Results button dimmed behind the results window it just opened: its word is still read, its
+        # picture isn't the same). That used to count, and after two such looks, in any two raids, the pictures were
+        # off for the rest of the session: XinRosa's log, Dec 9 01:18 (raid 3: the next raids took twice the looks),
+        # and a user's the same night (raid 3 too), both with "... doesn't match on this PC. Send me this line."
         return
     PICS["missed"] += 1
     if PICS["missed"] >= 2 and not PICS["off"]:
@@ -10348,7 +11237,7 @@ def wins_look(img, lines):
     close = []
     try:
         crop = img[max(0, y0 - h // 2):min(H, y1 + h // 2), max(0, x0 - h // 2):min(W, x1 + 4 * h)]
-        close = read_lines(cv2.resize(crop, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC))
+        close = exact_lines(cv2.resize(crop, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC))
     except Exception:
         close = []
     try:
@@ -10441,6 +11330,7 @@ def look(sct, runner, brain, cfg, shot=False):
     cards = not gate and not soon and not after and cards_soon(brain, (img.shape[1], img.shape[0]))
     cards_hit, seen = False, None
     full = not ((gate or soon or after) and mono() - LAST_FULL_READ[0] < (2.5 if soon else 1.5))
+    backup = False
     if cards:
         # (her test, Dec 7 05:27: with the whole window read every second, two thirds of the time went into
         #  reading and known cards were picked a second late. Now: the cards are looked for first, always. The
@@ -10474,7 +11364,8 @@ def look(sct, runner, brain, cfg, shot=False):
                     CARDS_MEM["told"] = brain.stage_since
                     log("(picture: the cards on the screen are known ones: picked without reading)")
     else:
-        lines = read_lines(img)
+        backup = reader_backup_due(brain)        # (v38: the Standard reader's turn, as the Fast reader's backup)
+        lines = standard_lines(img) if backup else read_lines(img)
         LAST_FULL_READ[0] = mono()
         if after:
             pic_audit(img, lines)
@@ -10506,6 +11397,8 @@ def look(sct, runner, brain, cfg, shot=False):
             hud["cards_pic"] = True                   # (the brain: these cards have landed, no waiting for them)
     elif loaded is False and not full:
         hud, hud_lines = logic.parse_hud([]), []      # (v33: the old stage / the loading screen: no bar to believe)
+    elif backup:
+        hud, hud_lines = read_hud(img, read=standard_lines, fast=False)
     else:
         hud, hud_lines = read_hud(img)
     if loaded is not None:
@@ -10526,6 +11419,8 @@ def look(sct, runner, brain, cfg, shot=False):
         SPEED["max"] = max(SPEED["max"], t_end - t_look)
         SPEED["texts"] += len(lines) + len(hud_lines or [])
         SPEED["cpu"] += time.process_time() - cpu0
+        if READER["use"] == "standard":
+            reader_pick(t_end - t_read)           # (v38: a PC that is slow at this is switched to the Fast reader)
     return obs, rect, img, (lines, hud_lines)
 
 
@@ -10611,6 +11506,7 @@ def main():
            "Windows wouldn't take the request for full speed: it may run the macro as background work."))
     log("Loading OCR (the first start takes a moment)...")
     ocr_load_watched()
+    threading.Thread(target=fast_prepare, daemon=True, name="fast-prepare").start()    # (v38: the Fast reader)
     log("Macro is OFF. Start a raid, then press F7 (or type on).")
     for name, state, text in startup_checks():
         if state in ("warn", "bad"):

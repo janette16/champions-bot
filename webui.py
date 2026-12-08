@@ -86,6 +86,16 @@ NOTES = {22: [
     "Discord & Webhook page: the set-up steps open from a big button now, so it is easy to find.",
     "Pause now has a key: F2 (it shows on the Pause button). It freezes everything exactly where it is — a 5-second walk paused at 2.6s finishes the last 2.4s on resume — and the area-reset, stuck and reconnect timers don't count the paused time. Change or clear F2 on the Hotkeys page.",
     "Discord panel: new \"Reset Character\" button (also !reset). It stops whatever is running and takes your character to Champion City — Forfeit if you're in a raid, Return on a results screen, or Travel there if you're already out in a town.",
+], 38: [
+    "Customize page, \"Screen reader\": a second reader, Fast. It is Windows' own text reader, much lighter on a slow PC than the Standard one the macro has always had (about 8 times less work for the processor each look). With it the top bar (stage, area, enemies left) is told by its shapes instead of being read. What it needs is downloaded once, by itself (a few MB). Tested in Curse City, Fire Clan, Geto and the gem farm; Marines and Ant Hive not yet.",
+    "\"Let the macro pick the reader for this PC\" (on): the macro starts with Standard, and on a PC where reading the screen takes over 2 seconds, five looks in a row, it switches to Fast by itself. It says so in the log, on the Customize page (with Undo) and on Discord. After Undo, or once you pick a reader yourself, it never switches by itself again.",
+    "\"Use Standard as a backup\" (on): with Fast in use, when no raid screen has been recognised for 12 seconds the Standard reader has a look too. The tier list, \"Wins left\", the gem total and the Auto button are always read by Standard: Windows' reader mixes digits up with letters there.",
+    "If Windows has no English reading pack (the Fast reader needs it), the Customize page offers to install it.",
+    "Game inside the macro window: closing the macro with the settings side's own X left Roblox without its title bar (it couldn't be moved or minimized, and stayed like that). Fixed, and a Roblox window that was left like that gets its title bar back the next time the macro starts.",
+    "Game inside the macro window, \"Windows apart\": the macro is back on the taskbar afterwards (it had no button there, as if it were closed).",
+    "The button pictures (Results, the results window) no longer switch themselves off after two or three raids. A look that caught the Results button dimmed behind the results window was counted as \"the pictures don't fit this PC\"; from then on every raid took about twice the looks.",
+    "When the Next Stage button stays on the screen after it was clicked (the game slow to move on), the macro no longer counts a stage too many: it keeps waiting for the same stage, and plays it as that stage when it comes.",
+    "The Retreat button (bottom right in every fight) can no longer be taken for the results screen's Return button.",
 ], 37: [
     "Customize page, \"Game inside the macro window\" (off unless you turn it on): the Roblox window and this settings page become one window of the macro's, with the macro's status, its last log lines and the Raid / Stop / Auto raid / Queue / Pause buttons in a strip under the game. Three layouts: settings on the right, on the left, or on the right with nothing under the game. The game keeps its 1280x720 inside, so nothing the macro reads or clicks moves. It needs a screen with about 1900x930 free (a 1920x1080 monitor at 100% scaling); on a smaller screen the page says so and leaves it off. Turning it off, the strip's \"Windows apart\" button, or closing the macro puts both windows back on their own. Close the macro the normal way while it is on: a force-close (Task Manager) takes the Roblox window down with the macro's.",
     "A stage read late (slow PCs: the top bar was read a minute after the macro's own Next Stage or Retry click, and the counter already said area 2) is played from the spawn now, where the character still is, instead of \"started mid-stage: waiting for the next stage\". A stage the macro was switched on in the middle of is still waited out, as before.",
@@ -312,6 +322,9 @@ def clean_cfg(cfg):
         "ref_pics": bool(cfg.get("ref_pics", False)),        # v37: "Save reference pictures"
         "dock": bool(cfg.get("dock", False)),                # v37: the game inside the macro window
         "dock_layout": dock_layout(cfg),
+        "reader": "fast" if cfg.get("reader") == "fast" else "standard",     # v38: the screen reader
+        "reader_auto": bool(cfg.get("reader_auto", True)),                   # "Let the macro pick the reader for this PC"
+        "reader_backup": bool(cfg.get("reader_backup", True)),               # "Use Standard as a backup"
     }
 
 
@@ -435,6 +448,10 @@ def checks():
     return CHECKS["list"]
 
 
+# A thank-you at the top of "What's new" (XinRosa, Dec 9): version -> (the big line, the line under it)
+THANKS = {38: ("THANK YOU Bresiak and Alwin \U0001F49C", "for supporting me")}
+
+
 def first_look():
     """Which welcome the page shows: "wizard" for a brand-new folder, "new" (What's new) once after an update."""
     user = user_cfg()
@@ -446,8 +463,9 @@ def first_look():
         return {"kind": "wizard", "v": v}
     seen = int(user.get("seen_version", 0) or 0)
     if seen < v and v in NOTES:        # (everything new since the version last seen, the newest first)
-        return {"kind": "new", "v": v, "notes": [n for ver in sorted(NOTES, reverse=True) if seen < ver <= v
-                                                 for n in NOTES[ver]]}
+        thanks = next((THANKS[ver] for ver in sorted(THANKS, reverse=True) if seen < ver <= v), None)
+        return {"kind": "new", "v": v, "thanks": thanks, "notes": [n for ver in sorted(NOTES, reverse=True) if seen < ver <= v
+                                                                   for n in NOTES[ver]]}
     return None
 
 
@@ -540,6 +558,10 @@ def snapshot(since):
                  "secs": round(time.perf_counter() - C.FREE_REC["t0"], 1) if C.FREE_REC["on"] else 0,
                  "text": C.FREE_REC["text"], "file": C.FREE_REC["file"]},
         "health": health_rows(cfg), "profile": profiles()[0], "profiles": list(profiles()[1]),
+        "reader": {"use": C.READER["use"], "state": C.READER["state"], "note": reader_note(),
+                   "comparing": bool(C.READER["comparing"]), "lang_ask": bool(C.READER.get("lang_ask")),
+                   "switched": (cfg.get("reader_switched") if isinstance(cfg.get("reader_switched"), dict)
+                                and cfg.get("reader") == "fast" else None)},
         "camps": {"sets": {n: len(p) for n, p in C.camp_sets().items()}, "use": cfg.get("camp_set"),
                   "old": bool(user_cfg().get("camps")) if not C.camp_sets() else False,
                   "setup": None if C.CAMP_SETUP.get("i") is None else
@@ -866,8 +888,42 @@ def save_group(name, v):
             raise
         if was and not want:
             say("Game inside the macro window: off: the game and this window on their own again")
+    elif name == "reader":          # v38: Standard (the one it always had) or Fast (Windows' own reader)
+        want = v.get("reader", "standard")
+        if want not in ("standard", "fast"):
+            raise ValueError("unknown reader")
+        both = {"reader_auto": bool(v.get("reader_auto", True)), "reader_backup": bool(v.get("reader_backup", True))}
+        if want == "fast" and C.READER["state"] != "ready":
+            cfg_set(dict(both, reader="standard"))
+            C.reader_apply({"reader": "standard"}, quiet=True)
+            raise ValueError("Fast isn't ready on this PC: " + reader_note())
+        if want != cfg.get("reader", "standard"):
+            both["reader_switched"] = None       # (picked by hand: the note about the macro's own switch goes)
+        cfg_set(dict(both, reader=want))
+        C.reader_apply({"reader": want})
     else:
         raise ValueError("unknown settings group")
+
+
+def reader_note():
+    """The Fast reader's state in a sentence, for the page."""
+    r = C.READER
+    return {"off": "it is still being looked at: try again in a moment",
+            "installing": "its helper is being downloaded (once): try again in a minute",
+            "ready": f"ready ({r['note']})",
+            "no_package": r["note"],
+            "no_language": ("Windows has no English reading pack on this PC. To add it: open PowerShell as "
+                            f"administrator, run  {C.FAST_LANG_FIX}  and restart the PC"),
+            }.get(r["state"], r["note"] or r["state"])
+
+
+def reader_compare_run():
+    try:
+        C.reader_compare()
+    except ValueError as exc:
+        say(f"Compare readers: {exc}")
+    except Exception as exc:
+        say(f"Compare readers: stopped ({type(exc).__name__}: {exc})")
 
 
 def queue_save(steps):
@@ -1153,6 +1209,29 @@ def do(req):
         C.PANEL["ask"] = True
     elif a == "webhook_test":
         threading.Thread(target=C.webhook_test, daemon=True).start()
+    elif a == "reader_undo":             # v38: the macro switched this PC to Fast by itself: back, and never again
+        cfg_set({"reader": "standard", "reader_auto": False, "reader_switched": None})
+        C.reader_apply({"reader": "standard"})
+        say("Reader: back to Standard. \"Let the macro pick\" is off now, so it won't switch by itself again.")
+    elif a == "reader_lang_install":     # v38: Windows' English reading pack (the Fast reader needs it)
+        C.READER["lang_ask"] = False
+        if not C.fast_lang_install():
+            raise ValueError("the install wasn't started: answer Yes to Windows' question, or open PowerShell as "
+                             "administrator and run  " + C.FAST_LANG_FIX)
+    elif a == "reader_lang_later":       # (the question was answered "not now": not asked again this run)
+        C.READER["lang_ask"] = False
+    elif a == "reader_check":            # v38: look again whether the Fast reader is ready (after an install)
+        threading.Thread(target=C.fast_prepare, daemon=True, name="fast-prepare").start()
+    elif a == "reader_compare":          # v38, Customize page: the saved reference pictures read by both readers
+        if C.ENABLED:
+            raise ValueError("stop the macro first")
+        if C.READER["state"] != "ready":
+            raise ValueError("the Fast reader isn't ready: " + reader_note())
+        if C.READER["comparing"]:
+            raise ValueError("it is comparing already: watch the log")
+        if not any(C.REF_DIR.glob("*.png")):
+            raise ValueError("no reference pictures yet: turn on \"Save reference pictures\" and play a raid")
+        threading.Thread(target=reader_compare_run, daemon=True, name="compare").start()
     else:
         raise ValueError("unknown action")
     return {}
@@ -1428,6 +1507,50 @@ def _set_owner(hwnd, owner):
     put(hwnd, GWLP_HWNDPARENT, owner or 0)
 
 
+def _is_host(hwnd):
+    """True for a macro's own window with the game inside (this one's or an earlier macro's)."""
+    cls, title = C.ctypes.create_unicode_buffer(64), C.ctypes.create_unicode_buffer(64)
+    C.user32.GetClassNameW(hwnd, cls, 64)
+    C.user32.GetWindowTextW(hwnd, title, 64)
+    return cls.value == "TkTopLevel" and title.value.strip() == "XinRosa Macro"
+
+
+def _lost_frame(hwnd, style):
+    """For a window without a title bar that isn't fullscreen: its screen's free area (left, top, right, bottom);
+    None for every other window. Roblox is only ever like that when a macro that had the game inside its window
+    ended without putting it back (V37 did when it was closed with the settings window's own x: XinRosa, Dec 9)."""
+    if style & WS_CAPTION:
+        return None
+    try:
+        fr = C._window_frame(hwnd)
+    except Exception:
+        fr = None
+    if fr is None:
+        return None                                  # (can't tell: left alone)
+    outer, _client, work, screen = fr
+    full = (outer[0] <= screen[0] and outer[1] <= screen[1]
+            and outer[0] + outer[2] >= screen[2] and outer[1] + outer[3] >= screen[3])
+    return None if full else work
+
+
+def _frame_back(style, exstyle, rect, work):
+    """What a window that lost its title bar and frame (_lost_frame) is given back: (style, exstyle, (x, y, w, h)).
+    Its inside stays where it is on the screen, the frame goes around it; the title bar never above the screen."""
+    style = (style & ~WS_POPUP) | DOCK_FRAME
+    exstyle |= WS_EX_APPWINDOW
+    x, y, w, h = rect
+    out = C.wintypes.RECT(x, y, x + w, y + h)
+    try:
+        grow = C.user32.AdjustWindowRectEx
+        grow.argtypes = [C.ctypes.POINTER(C.wintypes.RECT), C.wintypes.DWORD, C.wintypes.BOOL, C.wintypes.DWORD]
+        grow.restype = C.wintypes.BOOL
+        if grow(C.ctypes.byref(out), style & 0xFFFFFFFF, False, exstyle & 0xFFFFFFFF):
+            x, y, w, h = out.left, out.top, out.right - out.left, out.bottom - out.top
+    except Exception:
+        pass
+    return style, exstyle, (x, max(y, work[1]), w, h)
+
+
 class Dock(threading.Thread):
     """The macro's window with the game and the settings page inside. Its own thread owns the window (Tk) and
     looks every half second: a Roblox window that isn't inside yet is taken in (also the new one after a rejoin),
@@ -1463,12 +1586,20 @@ class Dock(threading.Thread):
 
     def adopt(self, which, hwnd):
         with self.lock:
-            if which in self.saved or not C.user32.IsWindow(hwnd):
-                return False
+            if self.stop_asked or which in self.saved or not C.user32.IsWindow(hwnd):
+                return False               # (stop_asked: the windows are being put back: none is taken in again)
             r = C.wintypes.RECT()
             C.user32.GetWindowRect(hwnd, C.ctypes.byref(r))
-            style, exstyle = _style(hwnd, GWL_STYLE), _style(hwnd, GWL_EXSTYLE)
-            self.saved[which] = (hwnd, (r.left, r.top, r.right - r.left, r.bottom - r.top), style, exstyle, _owner(hwnd))
+            style, exstyle, owner = _style(hwnd, GWL_STYLE), _style(hwnd, GWL_EXSTYLE), _owner(hwnd)
+            back, back_style, back_ex = (r.left, r.top, r.right - r.left, r.bottom - r.top), style, exstyle
+            # V37 could leave Roblox without its title bar (see dock_release); taken in like that, "as it was" would
+            # be without one for good. So: what is put back later is always a whole window on its own.
+            if owner and (owner == self.host or not C.user32.IsWindow(owner) or _is_host(owner)):
+                owner = 0
+            work = _lost_frame(hwnd, style) if which == "game" else None
+            if work is not None:
+                back_style, back_ex, back = _frame_back(style, exstyle, back, work)
+            self.saved[which] = (hwnd, back, back_style, back_ex, owner)
             # a window of its own still (Roblox takes no mouse or keys otherwise), without its title bar and frame,
             # owned by the macro's window: in front of it always, hidden with it, no taskbar button of its own
             _set_style(hwnd, GWL_STYLE, (style & ~(DOCK_FRAME | WS_CHILD)) | WS_POPUP | WS_VISIBLE)
@@ -1504,8 +1635,16 @@ class Dock(threading.Thread):
         if not C.user32.IsWindow(hwnd):
             return
         try:
+            shown = WS_VISIBLE
+            if which == "panel":
+                # the settings window back on the taskbar (XinRosa, Dec 9: after "Windows apart" the macro had no
+                # button there, as if it were closed). Windows only gives a window its taskbar button when the
+                # window is shown: so it is hidden for the moment its owner and styles change, and shown again below.
+                C.user32.ShowWindow(hwnd, 0)                  # SW_HIDE
+                exstyle |= WS_EX_APPWINDOW
+                shown = 0
             _set_owner(hwnd, owner)                           # (on its own again: first of all, see run())
-            _set_style(hwnd, GWL_STYLE, style | WS_VISIBLE)   # (its title bar and frame back)
+            _set_style(hwnd, GWL_STYLE, (style & ~WS_VISIBLE) | shown)   # (its title bar and frame back)
             _set_style(hwnd, GWL_EXSTYLE, exstyle)
             C.user32.SetWindowPos(hwnd, 0, x, y, w, h, SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW)
         except Exception as exc:
@@ -1640,9 +1779,9 @@ class Dock(threading.Thread):
 
     def on_close(self):
         """The window's X: the windows back, then the macro ends (closing its window has always closed it)."""
+        self.stop()                # (first: nothing is taken in again from here on)
         self.release_all()
         STATE["close"] = True
-        self.stop()
 
     def poll(self):
         if self.stop_asked:
@@ -1664,6 +1803,8 @@ class Dock(threading.Thread):
         self.root.after(100, self.poll)
 
     def look(self):
+        if self.stop_asked:
+            return
         now = time.time()
         for which in ("game", "panel"):
             hwnd = C.DOCK.get(which)
@@ -1807,6 +1948,35 @@ def dock_apply(cfg, why=""):
         thread.start()
 
 
+def dock_heal():
+    """On start: a Roblox window an earlier macro left without its title bar and frame (V37, see dock_release; or
+    a macro that was force-closed with the game inside) gets them back. A fullscreen Roblox is left alone."""
+    try:
+        for hwnd in C.find_roblox_windows():
+            style = _style(hwnd, GWL_STYLE)
+            work = _lost_frame(hwnd, style)
+            if work is None:
+                continue
+            owner = _owner(hwnd)
+            if owner and C.user32.IsWindow(owner) and not _is_host(owner):
+                continue                                     # (another program's owned window: not the macro's doing)
+            r = C.wintypes.RECT()
+            if not C.user32.GetWindowRect(hwnd, C.ctypes.byref(r)):
+                continue
+            style, exstyle, (x, y, w, h) = _frame_back(style, _style(hwnd, GWL_EXSTYLE),
+                                                       (r.left, r.top, r.right - r.left, r.bottom - r.top), work)
+            small = bool(C.user32.IsIconic(hwnd))            # (minimized: only its frame, its place is not known now)
+            _set_owner(hwnd, 0)
+            _set_style(hwnd, GWL_STYLE, style | WS_VISIBLE)
+            _set_style(hwnd, GWL_EXSTYLE, exstyle)
+            C.user32.SetWindowPos(hwnd, 0, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+                                  | ((SWP_NOMOVE | SWP_NOSIZE) if small else 0))
+            C.log("Roblox window: its title bar was missing (a macro ended while the game was inside its window): "
+                  "put back.")
+    except Exception as exc:
+        C.log(f"(Roblox window, title bar check: {type(exc).__name__}: {exc})")
+
+
 def dock_boot():
     """On start: the dock, if it was on the last time (said in the log when the screen is too small now)."""
     try:
@@ -1820,10 +1990,15 @@ def dock_boot():
 
 
 def dock_release():
-    """Before the macro ends: the game and settings windows back on their own (from any thread)."""
+    """Before the macro ends: the game and settings windows back on their own (from any thread).
+    The dock is told to stop first. V37 didn't: closed with the settings window's own x (the page gone, so the
+    macro ends by this way), the dock's next look, a moment after the game was put back here, took the game in
+    again, and the macro ended holding it: Roblox was left without its title bar (XinRosa's log, Dec 8 23:45:42,
+    "the game is inside now" three seconds before the next start)."""
     thread = DOCK.get("thread")
     if thread is not None and thread.is_alive():
         try:
+            thread.stop()
             thread.release_all()
             time.sleep(0.5)      # (a moment for the browser to note its window's own place again before it is ended)
         except Exception:
@@ -1883,6 +2058,7 @@ def run():
         print("The new window didn't open.")
         return True
     C.log("Window: open (" + ("Edge" if "edge" in os.path.basename(proc.args[0]).lower() else "Chrome") + ").")
+    dock_heal()                                              # (a Roblox window left without its title bar: back)
     dock_boot()                                              # (v37: the game inside the macro window, if it was on)
     ended = None
     while not (STATE.get("close") or window_closed(proc.poll() is not None, ended)):

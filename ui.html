@@ -1087,6 +1087,17 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
       <div class="note" data-note="dock"></div>
       <p class="help">Off (the usual): the game and this window stay separate. On: it needs a screen with about 1900&times;930 free, so a 1920&times;1080 monitor at 100% scaling; a smaller screen gets a note here and it stays off. The game keeps its 1280&times;720 inside, so the macro reads and clicks exactly as before. Turning it off, the strip's "Windows apart" button, or closing the macro puts both windows back on their own. Close the macro the normal way while it's on: a force-close (Task Manager) takes the Roblox window down with the macro's.</p>
     </div>
+    <div class="card" data-search="screen reader ocr standard fast windows slow pc laptop speed compare readers">
+      <h2>Screen reader</h2>
+      <div class="row"><label for="reader">Reader<br><small class="unit">How the macro reads the game's text. Standard is the one it has always had. Fast is Windows' own text reader: much lighter on a slow PC.</small></label><select class="in" id="reader" data-g="reader" data-k="reader" style="flex:1 1 220px;min-width:0"><option value="standard">Standard</option><option value="fast">Fast</option></select></div>
+      <div class="row" data-search="let the macro pick the reader slow pc automatic switch"><label for="reader_auto">Let the macro pick the reader for this PC<br><small class="unit">It starts with Standard. If reading the screen takes over 2 seconds, five looks in a row, it switches to Fast by itself and tells you here, in the log and on Discord. Picking a reader yourself turns this off.</small></label><span class="sw"><input type="checkbox" id="reader_auto" data-g="reader" data-k="reader_auto"><span></span></span></div>
+      <div class="row" data-search="use standard as a backup"><label for="reader_backup">Use Standard as a backup<br><small class="unit">With Fast in use: when no raid screen has been recognised for 12 seconds, the Standard reader has a look too (every 20 seconds at most), so a screen Fast can't read doesn't leave the macro stuck.</small></label><span class="sw"><input type="checkbox" id="reader_backup" data-g="reader" data-k="reader_backup"><span></span></span></div>
+      <div class="row" id="reader-switched" hidden><label id="reader-switched-text"></label><button class="btn small" id="reader-undo" type="button">Undo</button></div>
+      <div class="row" id="reader-lang" hidden><label>Windows has no English reading pack on this PC<br><small class="unit">The Fast reader needs it. Install starts Windows' own install (Windows asks for permission); restart the PC when it says Done.</small></label><span style="display:flex;gap:6px"><button class="btn small" id="reader-lang-install" type="button">Install</button><button class="btn small" id="reader-check" type="button">Check again</button></span></div>
+      <div class="row" data-search="compare readers test"><label>Compare readers<br><small class="unit">Reads your saved reference pictures with both readers and writes what each one read, and how long it took, into the log and into <code>reader_compare.txt</code> in the macro folder. Stop the macro first.</small></label><button class="btn small" id="reader-compare" type="button">Compare readers</button></div>
+      <div class="note" data-note="reader"></div>
+      <p class="help" id="reader-state"></p>
+    </div>
     <div class="card" data-search="save reference pictures screenshots shots v38 faster reading">
       <h2>Reference pictures</h2>
       <div class="row"><label for="ref_pics">Save reference pictures<br><small class="unit">For the faster screen reading that is coming: one picture of the game window at each moment it needs (the stage bar, the skull, the buttons, the Auto button, Geto).</small></label><span class="sw"><input type="checkbox" id="ref_pics" data-g="refpics" data-k="ref_pics"><span></span></span></div>
@@ -1246,7 +1257,8 @@ async function saveGroup(group) {
   if (JSON.stringify(values) === lastSaved[group]) return;       // (nothing new since the last save: typing, then leaving the field)
   const r = await post({ a: "save", group, values });
   if (r.ok) { note(group, "Saved", "ok"); for (const i of $$('[data-g="' + group + '"][data-secret]')) { i.value = ""; delete i.dataset.touched; delete i.dataset.clear; } lastSaved[group] = JSON.stringify(groupValues(group)); }
-  else { note(group, r.error || "not saved", "bad"); if (group === "dock") { const d = $("#dock"); if (d) { d.checked = false; delete d.dataset.dirty; } } }   // (v37: the dock couldn't go on, e.g. the screen is too small: the switch shows off, as saved)
+  else { note(group, r.error || "not saved", "bad"); if (group === "reader") { const d = $("#reader"); if (d) { d.value = "standard"; delete d.dataset.dirty; } }   // (v38: Fast isn't ready on this PC: the choice shows Standard, as saved)
+    if (group === "dock") { const d = $("#dock"); if (d) { d.checked = false; delete d.dataset.dirty; } } }   // (v37: the dock couldn't go on, e.g. the screen is too small: the switch shows off, as saved)
 }
 function changed(i, now) {
   const g = i.dataset.g; if (!g) return;
@@ -1834,6 +1846,12 @@ function drawWelcome() {
   const p = t => { const e = el("p", "", t); body.append(e); return e; };
   if (wl.kind === "new") {
     setText("wl-title", "What's new in version " + wl.v);
+    if (wl.thanks) {   // (v38: a thank-you above the list)
+      const t = el("div"); t.style.cssText = "text-align:center;padding:6px 0 2px";
+      const big = el("div", "", wl.thanks[0]); big.style.cssText = "font:700 24px var(--head);color:var(--acc);letter-spacing:.01em;line-height:1.25";
+      const small = el("div", "unit", wl.thanks[1]); small.style.cssText = "margin-top:4px;font-size:14px";
+      t.append(big, small); body.append(t);
+    }
     const ul = el("ul"); for (const n of wl.notes) ul.append(el("li", "", n)); body.append(ul);
     $("#wl-skip").hidden = $("#wl-back").hidden = true; setText("wl-next", "Got it"); return;
   }
@@ -2023,6 +2041,19 @@ function drawDc() {
   nav.style.marginTop = "10px"; nav.append(back, next); b.append(nav);
 }
 drawDc();
+$("#reader").addEventListener("change", () => { const a = $("#reader_auto"); if (a) { a.checked = false; a.dataset.dirty = "1"; } });   // (v38: a reader picked by hand: the macro no longer picks)
+$("#reader-undo").onclick = async () => { const r = await post({ a: "reader_undo" }); note("reader", r.ok ? "Back to Standard" : r.error, r.ok ? "ok" : "bad"); if (r.ok) { $("#reader").value = "standard"; $("#reader_auto").checked = false; delete lastSaved.reader; } };
+$("#reader-lang-install").onclick = async () => { const r = await post({ a: "reader_lang_install" }); note("reader", r.ok ? "The install was started: answer Windows' question, wait for Done, then restart the PC" : r.error, r.ok ? "" : "bad"); };
+$("#reader-check").onclick = async () => { await post({ a: "reader_check" }); note("reader", "Looking again...", "ok"); };
+let langAsked = false, swSeen = null;
+async function askLang() {            // (v38: the macro wanted to switch this slow PC to Fast, and Windows has no English reading pack)
+  if (langAsked) return; langAsked = true;
+  const yes = await ask("This PC reads the screen slowly. The Fast reader would be much lighter, but Windows has no English reading pack here. Install it now?", "Windows asks for permission, then installs it (a minute or two). Restart the PC when it says Done.", { readOnly: true, rows: 2, ok: "Install" });
+  if (yes === null) { post({ a: "reader_lang_later" }); return; }
+  const r = await post({ a: "reader_lang_install" });
+  note("reader", r.ok ? "The install was started: answer Windows' question, wait for Done, then restart the PC" : r.error, r.ok ? "" : "bad");
+}
+$("#reader-compare").onclick = async () => { const r = await post({ a: "reader_compare" }); note("reader", r.ok ? "Comparing: watch the log (it takes a minute)" : r.error, r.ok ? "ok" : "bad"); };   // v38
 $("#discord-panel").onclick = async () => { const r = await post({ a: "discord_panel" }); note("discord", r.ok ? "Posted: look in your Discord channel" : r.error, r.ok ? "ok" : "bad"); };
 $("#whtest").onclick = async () => { await saveGroup("webhook"); const r = await post({ a: "webhook_test" }); note("webhook", r.ok ? "Test sent: check your Discord channel" : r.error, r.ok ? "ok" : "bad"); };
 document.addEventListener("click", e => {   // "Remove": the only way a saved link / URL / password is wiped
@@ -2081,6 +2112,15 @@ function render(s) {
   setText("ver", "V" + s.v); document.title = "XinRosa Macro";
   if (!dcInit) { dcInit = true; $("#dc-walk").open = !(s.cfg && s.cfg.discord_token_set); }   // (the set-up steps: open until a token is saved)
   const st = $("#status"); st.className = "pill " + s.status; setText("statustext", s.status_text);
+  if (s.reader) {   // v38
+    setText("reader-state", "In use now: " + (s.reader.use === "fast" ? "Fast" : "Standard") + ". Fast on this PC: " + s.reader.note + ".");
+    const rb = $("#reader-compare"); if (rb) rb.disabled = !!s.reader.comparing;
+    const sw = s.reader.switched; $("#reader-switched").hidden = !sw;
+    if (sw) setText("reader-switched-text", "The macro switched this PC to Fast (" + sw.at + "): reading the screen took " + sw.secs + " s a look with Standard.");
+    if (sw && sw.at !== swSeen) { swSeen = sw.at; const d = $("#reader"); if (d) { d.value = "fast"; delete d.dataset.dirty; delete lastSaved.reader; } }   // (XinRosa's test, Dec 9: the choice still said Standard after the macro's own switch, because it had been picked by hand a moment before)
+    $("#reader-lang").hidden = s.reader.state !== "no_language";
+    if (s.reader.lang_ask) askLang();
+  }
   const running = s.enabled || s.farming || s.busy, mb = $("#mainbtn");
   mb.disabled = !s.ready;
   const want = !running ? "Start" : s.paused ? "Resume" : "Pause";

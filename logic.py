@@ -1078,7 +1078,11 @@ class Brain:
                 spot = self.cont_spot if cont[1] == (0, 0, 0, 0) and self.cont_spot else center(cont[1])
                 return [("click", spot, "Click to continue")]
             return []
-        if has_phrase(lines, "raid completed", 0.8) or (has_phrase(lines, "return", 0.9) and has_phrase(lines, "retry", 0.8)):
+        # v38 (XinRosa's log, Dec 9 01:19, the Fast reader: in the middle of stage 1 the results screen was "seen" and
+        # Retry clicked where it usually is. The Retreat button, bottom right in every fight, had come out as
+        # "Return"): what stands in that corner is never the results screen's Return or Retry.
+        mid = [(t, r) for t, r in lines if not (center(r)[0] >= 0.86 * obs.size[0] and center(r)[1] >= 0.84 * obs.size[1])]
+        if has_phrase(lines, "raid completed", 0.8) or (has_phrase(mid, "return", 0.9) and has_phrase(mid, "retry", 0.8)):
             # "RAID COMPLETED - Your Big Chest is waiting": Retry now would throw the big chest away. Go and open it
             # first (it takes a key); once it is open the banner says "Retry, or regroup in Champion City".
             waiting = has_phrase(lines, "your big chest is waiting", 0.8) or has_phrase(lines, "chest is waiting", 0.85)
@@ -1320,7 +1324,10 @@ class Brain:
         if spot is None:
             w, h = obs.size
             spot = (int(0.664 * w), int(0.764 * h))
-            self._warn_once("retry-guess", "Retry button not found by text or colour: clicking where it normally is")
+            seen = [f"{t.strip()[:20]!r} at {center(r)[0]},{center(r)[1]}" for t, r in obs.lines
+                    if phrase_score("return", normalize(t)) >= 0.8 or phrase_score("raidcompleted", normalize(t)) >= 0.8][:3]
+            self._warn_once("retry-guess", "Retry button not found by text or colour: clicking where it normally is"
+                            + (f" (read: {'; '.join(seen)})" if seen else ""))
         if again:
             self.retry_at = now
             self.note("Retry did not take: clicking it again")
@@ -1630,13 +1637,26 @@ class Brain:
 
     def next_expected(self, now):
         """Next Stage was clicked: this stage is over, the next one is waited for."""
+        # v38 (a user's log, Dec 9 00:20: after Next Stage the game showed a dark screen for 20 s and the top bar
+        # already said "Stage 2", so stage 2 was started; but the Next Stage button was still up, for two minutes
+        # more. Each click on it then counted one stage further: the real stage 2 was played as "stage 3".) A stage
+        # that "started" after the macro's own Next Stage click, a moment ago and without a card picked in it, never
+        # began: the button on the screen is still the old one, and the same stage is still the one waited for.
+        same = None
+        if (self.stage in (2, 3, "boss") and getattr(self, "from_next", None) == self.stage and self.picked_at is None
+                and self.cards_seen_at is None and self.stage_since is not None and 0 <= now - self.stage_since < 20.0):
+            same = self.stage
+            self.note(("(the boss stage" if same == "boss" else f"(stage {same}") + " hadn't begun: the Next Stage "
+                      "button is still on the screen. Still waiting for it)")
         self.heal_from = None
         self.picked_at = None
         self.cards_seen_at = None
         self.card_clicks = 0
         self.fast_stage = self.fast_next_at = None
         coming = None
-        if isinstance(self.stage, int):
+        if same is not None:
+            coming = same
+        elif isinstance(self.stage, int):
             coming = self.stage + 1 if self.stage < 3 else "boss"
         elif self.stage is None and self.expect in (2, 3, "boss"):
             coming = self.expect      # (Next Stage clicked a second time: still waiting for the same stage)
@@ -1736,6 +1756,7 @@ class Brain:
     def start_stage(self, obs, kind):
         quick = kind in (2, 3) and self.waiting_start(obs.now)     # (seen on a quick look: see STAGE_DELAY)
         expected = self.expect                                       # (v37: the stage the macro's own click asked for)
+        self.from_next = kind if expected == kind and kind in (2, 3, "boss") else None    # (v38: see next_expected)
         self.stage, self.stage_since = kind, obs.now
         self.expect = None
         self.walks = 0

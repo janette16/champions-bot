@@ -86,6 +86,13 @@ NOTES = {22: [
     "Discord & Webhook page: the set-up steps open from a big button now, so it is easy to find.",
     "Pause now has a key: F2 (it shows on the Pause button). It freezes everything exactly where it is — a 5-second walk paused at 2.6s finishes the last 2.4s on resume — and the area-reset, stuck and reconnect timers don't count the paused time. Change or clear F2 on the Hotkeys page.",
     "Discord panel: new \"Reset Character\" button (also !reset). It stops whatever is running and takes your character to Champion City — Forfeit if you're in a raid, Return on a results screen, or Travel there if you're already out in a town.",
+], 36: [
+    "Marines has a new Default path (XinRosa's recording of Dec 8): four parts a stage, cut at her four jumps. Part 1 plays when the stage starts, parts 2, 3 and 4 when areas 2, 3 and 4 open. The boss and the chest part are unchanged.",
+    "Path editor, \"This part starts\": a part can now start \"when area N opens\" (the area counter at the top) or \"when area N-1's enemies are cleared\" (the skull reaching 0, 1 to 3 seconds sooner, with the counter as its backup). Parts of the built-in paths keep their raid's usual way: the skull everywhere but Marines.",
+    "Chests, Both chests: a new switch under it, \"When I'm out of raid keys, switch to Small chest by itself\" (ticked: what the macro did before, and now with a Discord note when it switches). Unticked: Both chests stays on, that raid's big chest is skipped, and a key you get later is used at the next boss.",
+    "Discord (webhook): a post the moment the hour's raid wins are used up: when they refill and what the macro runs until then.",
+    "Gems this session: a look that misses the gem number no longer takes the currency next to it for the gems (the bar's layout is remembered from the looks that read both), so the count can't blip at all.",
+    "Rejoin through your browser: when Roblox hasn't opened 15 seconds after the link, the macro asks the Roblox app directly instead of trying the same link again (browsers only let a page start Roblox once without a click in them). The game's page link (roblox.com/games/...) is accepted as the server link for people without a private server; the error text says so now.",
 ], 35: [
     "Raid keys obtained (window, Discord, webhook): with Small chest, and in Fire Clan, a key in the rewards was never counted. The macro looked for it in a picture taken the moment the results window opened, before the rewards had appeared. It now looks once more in a fresh picture before Retry. Keys with Both chests were counted before and still are.",
 ], 34: [
@@ -256,6 +263,7 @@ def clean_cfg(cfg):
         "queue_private": bool(cfg.get("queue_private")),
         "heal_wait": float(cfg.get("heal_wait", 0) or 0),
         "chests": cfg.get("chests", "small"),
+        "keys_small": bool(cfg.get("keys_small", True)),
         "farm_mode": (C.STREET.get("prev") or cfg.get("farm_mode", "sway")),   # (the one picked, not End's street mode)
         "street_reset_kills": int(cfg.get("street_reset_kills", 0) or 0),
         "gem_spot": C.gem_spot(),
@@ -306,7 +314,7 @@ def path_key(cfg):
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = ("queue", "queue_private", "geto_wait", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "path", "heal_wait", "chests", "farm_mode", "gem_spot", "gem_geto", "wins_out",
+PROFILE_KEYS = ("queue", "queue_private", "geto_wait", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "path", "heal_wait", "chests", "keys_small", "farm_mode", "gem_spot", "gem_geto", "wins_out",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -464,7 +472,8 @@ def playing(brain, cfg, stage):
         if i and end is not None and C.mono() < end:
             out.update(part=i, of=n, state="playing")
         elif i < n:
-            out.update(part=i + 1, of=n, state="next", gate=parts[i].get("gate"))
+            out.update(part=i + 1, of=n, state="next", gate=parts[i].get("gate"),
+                       skull=C.logic.part_by_skull(parts[i], getattr(brain, "raid_kind", "curse")))
         else:
             out.update(part=n, of=n, state="done")
     return out
@@ -691,8 +700,11 @@ def save_group(name, v):
     elif name == "chests":
         if v.get("chests") not in ("both", "small"):
             raise ValueError("chests: both or small")
-        cfg_set({"chests": v["chests"]})
-        say("Chests: " + ("both chests (E after the boss)" if v["chests"] == "both" else "small chest only"))
+        small = bool(v.get("keys_small", cfg.get("keys_small", True)))     # (v36: the switch under Both chests)
+        cfg_set({"chests": v["chests"], "keys_small": small})
+        say("Chests: " + ("both chests (E after the boss)" + (", Small chest by itself when out of raid keys" if small
+                                                             else ", stays on Both chests when out of raid keys")
+                          if v["chests"] == "both" else "small chest only"))
     elif name == "farm_mode":
         if v.get("farm_mode") not in FARM_NAMES:
             raise ValueError("unknown farm")
@@ -749,7 +761,7 @@ def save_group(name, v):
             # only said "paste your private server link"): the link goes, and what needs it is switched off with it
             on = False
         if on and not C.rejoin_uri(link):
-            raise ValueError("paste your private server link")
+            raise ValueError("paste your server link (your private server's, or the game's page link roblox.com/games/...)")
         if on and via == "ram":
             if not account:
                 raise ValueError("type your account name (as in Account Manager)")

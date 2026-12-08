@@ -632,6 +632,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
    with one path of its own); with those raids "Both chests" is greyed out (it never applies there) */
 .page:has(input[name="auto_raid"]:is([value="fire"],[value="ant"],[value="marines"]):checked) .raid-curse,.page:not(:has(input[name="auto_raid"]:is([value="fire"],[value="ant"],[value="marines"]):checked)) .raid-own{display:none}
 .page:not(:has(input[name="auto_raid"][value="fire"]:checked)) .raid-small{display:none}
+.page:not(:has(input[name="chests"][value="both"]:checked)) .keys-only,.page:has(input[name="auto_raid"][value="fire"]:checked) .keys-only{display:none}   /* (v36: the raid-keys switch only under Both chests) */
 .page:not(:has(input[name="auto_raid"][value="fire"]:checked)) .raid-fire,.page:not(:has(input[name="auto_raid"][value="ant"]:checked)) .raid-ant,.page:not(:has(input[name="auto_raid"][value="marines"]:checked)) .raid-marines{display:none}
 .page:has(input[name="auto_raid"][value="fire"]:checked) label.opt:has(input[name="chests"][value="both"]){opacity:.38;pointer-events:none;border-color:var(--line);background:rgba(255,255,255,.022);box-shadow:none;color:var(--soft)}
 .page:has(input[name="auto_raid"][value="fire"]:checked) label.opt:has(input[name="chests"][value="both"])>input{border-color:var(--dim);background:rgba(0,0,0,.4);box-shadow:inset 0 1px 3px rgba(0,0,0,.5)}
@@ -818,6 +819,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
         <h2>Chests <small>after the boss</small></h2>
         <label class="opt" data-search="chests both big small keys"><input type="radio" name="chests" value="both" data-g="chests" data-k="chests"><span>Both chests</span></label>
         <label class="opt" data-search="chests small only"><input type="radio" name="chests" value="small" data-g="chests" data-k="chests"><span>Small chest only</span></label>
+        <div class="row keys-only" data-search="raid keys out of keys switch small chest by itself both"><label for="keys_small">When I'm out of raid keys, switch to Small chest by itself<br><small class="unit">Ticked: the first time the big chest asks for Robux, the macro closes it and goes Small chest until you change it back (you get a Discord note). Unticked: Both chests stays on, that raid's big chest is skipped, and a key you get later is used at the next boss.</small></label><span class="sw"><input type="checkbox" id="keys_small" data-g="chests" data-k="keys_small"><span></span></span></div>
         <p class="help raid-small">Fire Clan is picked: it is always Small chest only there. "Both chests" is for the other raids.</p>
         <p class="help raid-ant">Ant Hive with Both chests: when VICTORY shows, the macro walks to the chest pressing E all the way (the chest part), then opens the chests as usual.</p>
         <div class="note" data-note="chests"></div>
@@ -839,12 +841,13 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
       </div>
       <div class="row" id="ped-trigger" data-search="part starts when area opens wait gap">
         <span class="lab" style="flex:0 0 auto">This part starts</span>
-        <select class="in" id="ped-gate" aria-label="When the part starts"><option value="">after the part before it</option><option value="2">when area 2 opens</option><option value="3">when area 3 opens</option><option value="4">when area 4 opens</option></select>
+        <select class="in" id="ped-gate" aria-label="When the part starts"><option value="">after the part before it</option><option value="2">when area 2 opens (area counter)</option><option value="2s">when area 1's enemies are cleared (skull)</option><option value="3">when area 3 opens (area counter)</option><option value="3s">when area 2's enemies are cleared (skull)</option><option value="4">when area 4 opens (area counter)</option><option value="4s">when area 3's enemies are cleared (skull)</option></select>
         <span class="unit">and waits</span><input class="in num" id="ped-gap" inputmode="decimal" aria-label="Seconds to wait" style="width:70px"><span class="unit">s</span>
         <span class="spacer" style="flex:1"></span>
         <button class="btn small" id="ped-left" title="Move this part earlier">←</button><button class="btn small" id="ped-right" title="Move this part later">→</button>
         <button class="btn small" id="ped-addpart">+ Part</button><button class="btn small" id="ped-delpart">Delete part</button>
       </div>
+      <p class="help" id="ped-gate-help" data-search="area counter skull enemies cleared">"When area N opens" goes by the area counter at the top (x/3 or x/4). "When area N's enemies are cleared" goes by the skull reaching 0, which is 1 to 3 seconds sooner, with the counter as its backup; in Marines the skull can read 0 before reinforcements, so its parts go by the counter unless you pick otherwise.</p>
       <div class="pbar" style="margin:6px 0 8px">
         <b style="font:600 13px var(--head)">Timeline</b><span class="unit" style="font-size:12.5px">drag a bar to move it or its right end to hold longer · drag the green line (or click the ruler): Test starts there</span><span class="spacer"></span>
         <button class="btn small" id="ped-jumps" title="Cuts this part into parts at every jump (Space) in it. The jumps themselves are taken out. Record a whole stage in one go, jump where a part should end, then press this.">Split at jumps</button>
@@ -949,7 +952,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
         <div class="row" data-search="reconnect every minutes memory"><label for="rejoin_every_min">Also reconnect every</label><input class="in num" id="rejoin_every_min" data-g="rejoin" data-k="rejoin_every_min" inputmode="numeric"><span class="unit">minutes (0 = off)</span></div>
         <div class="row" data-search="stuck watchdog minutes nothing happens rejoin"><label for="watchdog_min">Stuck watchdog: rejoin if nothing is finished for<br><small class="unit">No raid finished / no camp done. For the raid macro and the auto gem farm. 0 = off.</small></label><input class="in num" id="watchdog_min" data-g="rejoin" data-k="watchdog_min" inputmode="numeric"><span class="unit">minutes</span></div>
         <div class="note" data-note="rejoin"></div>
-        <p class="help">Rejoining never gives up: 3 quick tries, then it keeps trying every few minutes until it is back in (or you stop it). Best link: open your private server's share link in the browser once and copy the long link it turns into (it has privateServerLinkCode= in it). Your link stays on this PC only.</p>
+        <p class="help">Rejoining never gives up: 3 quick tries, then it keeps trying every few minutes until it is back in (or you stop it). Best link: open your private server's share link in the browser once and copy the long link it turns into (it has privateServerLinkCode= in it). No private server? The game's page link works too (roblox.com/games/...): the macro then rejoins a public server. Your link stays on this PC only.</p>
       </div>
       <div class="card">
         <h2>Rejoin through</h2>
@@ -1497,10 +1500,13 @@ function drawPath(keepTable) {
   const pc = $("#ped-parts"); pc.textContent = "";
   parts.forEach((pt, i) => { const b = el("button", "pchip" + (i === pPart ? " on" : ""), "Part " + (i + 1)); if (pt.keys.length) b.append(el("i", "", "✓")); b.onclick = () => { pPart = i; pSel = -1; pHead = 0; drawPath(); }; pc.append(b); });
   $("#ped-trigger").hidden = pStage === "boss";
+  $("#ped-gate-help").hidden = pStage === "boss" || pPart === 0;
   if (part) {
     const g = $("#ped-gate"), gp = $("#ped-gap");
     g.options[0].textContent = pPart === 0 ? "when the stage starts" : "after the part before it";
-    if (document.activeElement !== g) g.value = part.gate == null ? "" : String(part.gate);
+    // (v36) a gated part starts on the area counter ("2") or on the skull, the enemies cleared ("2s"). A part that
+    // doesn't say goes by its raid: the skull everywhere but Marines (the same rule as logic.part_by_skull)
+    if (document.activeElement !== g) g.value = part.gate == null ? "" : String(part.gate) + ((part.by || ((P.raid || "curse") === "marines" ? "area" : "skull")) === "skull" ? "s" : "");
     if (document.activeElement !== gp) gp.value = part.gap;
   }
   for (const id of ["ped-gate", "ped-gap", "ped-left", "ped-right", "ped-addpart", "ped-delpart", "ped-clear", "ped-rec", "ped-addkey", "ped-cp", "st-after", "st-then", "st-then2", "p-rename", "p-delete"]) document.getElementById(id).disabled = !mine;
@@ -1627,7 +1633,7 @@ $("#p-import").onclick = async () => {
   const r = await post({ a: "path_import", code }); if (!r.ok) return note("path", r.error, "bad"); pathsSig = "";
   note("path", r.raid === pRaid() ? "Imported: pick it in the list to see and use it" : "Imported: it is a " + r.raid_name + " path. Pick " + r.raid_name + " under Auto raid to see and use it.", "ok"); };
 function arm2(btn, label, armed, fn) { let t = 0; btn.onclick = () => { if (Date.now() - t > 4000) { t = Date.now(); btn.textContent = armed; setTimeout(() => { btn.textContent = label; }, 4000); return; } t = 0; btn.textContent = label; fn(); }; }
-$("#ped-gate").onchange = e => pChange(() => { pPartObj().gate = e.target.value ? parseInt(e.target.value, 10) : null; });
+$("#ped-gate").onchange = e => pChange(() => { const o = pPartObj(), v = e.target.value; o.gate = v ? parseInt(v, 10) : null; if (v) o.by = v.endsWith("s") ? "skull" : "area"; else delete o.by; });
 $("#ped-gap").onchange = e => { const v = parseFloat(e.target.value.replace(",", ".")); if (isNaN(v) || v < 0 || v > 300) { e.target.value = pPartObj().gap; return note("ped", "a number from 0 to 300", "bad"); } pChange(() => { pPartObj().gap = v; }); };
 $("#ped-left").onclick = () => pChange(() => { const a = P.path.stages[pStage]; [a[pPart - 1], a[pPart]] = [a[pPart], a[pPart - 1]]; pPart--; });
 $("#ped-right").onclick = () => pChange(() => { const a = P.path.stages[pStage]; [a[pPart + 1], a[pPart]] = [a[pPart], a[pPart + 1]]; pPart++; });
@@ -2173,7 +2179,7 @@ let wasRunning = null;
 function playingText(s) {                                  // Curse City: the path in use and the part it is on
   const p = s.playing; if (!p) return "";
   const part = p.state === "playing" ? "playing Part " + p.part + " of " + p.of
-    : p.state === "next" ? "Part " + p.part + " of " + p.of + " is next" + (p.gate ? " (when area " + p.gate + " opens)" : "")
+    : p.state === "next" ? "Part " + p.part + " of " + p.of + " is next" + (p.gate ? (p.skull ? " (when area " + (p.gate - 1) + "'s enemies are cleared)" : " (when area " + p.gate + " opens)") : "")
     : p.state === "done" ? "all " + p.of + " parts played" : p.state === "boss" ? "Boss part" : "";
   return (s.stage == null ? " " : "") + "Path: " + p.path + (part ? " · " + part : "");
 }

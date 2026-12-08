@@ -354,6 +354,17 @@ STAGE_DELAY = 0.3      # v32: the first key of stages 2 and 3 goes this long aft
 #                        clip the first key came 1.0 s after the stage showed. It isn't known how soon the game takes
 #                        keys there, so not at once: a first dash that is swallowed would spoil the path.)
 RAID_NO_SKULL = ("marines",)    # raids where the skull's 0 doesn't start the next part (the area counter does)
+
+
+def part_by_skull(part, raid):
+    """v36 (XinRosa, Dec 8: "people can choose if they want a specific part to play when the next area opens OR when
+    enemies are cleared"): does this part start on the skull's 0 (True: the area counter is the backup) or only on
+    the area counter (False)? A part's own "by" ("skull" / "area") decides; a part without one goes by its raid:
+    the skull everywhere but Marines (RAID_NO_SKULL)."""
+    by = part.get("by") if isinstance(part, dict) else None
+    if by in ("skull", "area"):
+        return by == "skull"
+    return raid not in RAID_NO_SKULL
 RAID_NO_FAST = ("marines",)     # v33 (XinRosa, Dec 7): raids where Fast Cards Pick is never used, whatever is ticked
 # v33 (XinRosa, Dec 7: "to pick up both chests you need at least 6 fast Es in less than 0.5 seconds"; her test of
 # 16:57: the fast Es of the chest part came before the chests were there, and the chest opened 9 s after VICTORY
@@ -371,16 +382,18 @@ DEFAULT_CONFIG["speedrun"]["marines_tl"] = dict(      # ("marines" is the old ca
     copy.deepcopy(DEFAULT_CONFIG["speedrun"]["curse_new"]),
     # v30 (XinRosa, Dec 6 22:59): her "marine path fixed" recording replaces the first one: four parts, cut at her
     # four jumps (the jumps are her marks, not played; T left out). The boss recording is untouched.
-    # v33 (XinRosa, Dec 7 15:54): part 1 gets "a 0.1 W+D between w1.62 and d1.99": W and D held together for the
-    # 0.1 s before the D hold began (inside the pause her recording had there, so nothing after it moves in time):
-    # W again from 2.806 to 2.906, and D starts at 2.806 instead of 2.906 (2.09 s instead of 1.99).
-    timeline={n: [{"gate": None, "gap": 0, "keys": [[0.0, "q", 0.138], [0.507, "q", 0.146], [1.05, "w", 1.62],
-                                                    [2.806, "w", 0.1], [2.806, "d", 2.09], [3.263, "w", 0.217]]},
-                  {"gate": 2, "gap": 0, "keys": [[0.0, "w", 0.436], [0.39, "a", 0.234], [0.618, "w", 2.289],
-                                                 [1.299, "q", 0.108]]},
-                  {"gate": 3, "gap": 0, "keys": [[0.0, "d", 3.302], [0.519, "q", 0.133], [1.085, "q", 0.118],
-                                                 [1.651, "q", 0.12]]},
-                  {"gate": 4, "gap": 0, "keys": [[0.0, "w", 3.419], [0.31, "q", 0.106], [2.052, "q", 0.112]]}]
+    # v33 (XinRosa, Dec 7 15:54): part 1 gets "a 0.1 W+D between w1.62 and d1.99" (that path is gone since v36).
+    # v36 (XinRosa, Dec 8 05:02, "Marine_new_path_v36.txt"): a new recording replaces the whole stage path: four
+    # parts, cut at her four jumps (the jumps are her marks, not played; Ctrl+R left out), each timed from its first
+    # key. Part 1 at the stage's start; parts 2, 3 and 4 when areas 2, 3 and 4 open (the area counter, as in every
+    # Marines part unless a part of your own says "when the enemies are cleared", v36). Boss and chest untouched.
+    timeline={n: [{"gate": None, "gap": 0, "keys": [[0.0, "q", 0.111], [0.37, "q", 0.118], [0.691, "w", 5.654],
+                                                    [2.691, "d", 3.673], [6.883, "a", 0.16]]},
+                  {"gate": 2, "gap": 0, "keys": [[0.0, "w", 1.001], [1.083, "d", 0.552], [1.665, "s", 0.923],
+                                                 [2.724, "a", 0.15], [3.051, "w", 1.972]]},
+                  {"gate": 3, "gap": 0, "keys": [[0.0, "d", 2.929], [0.924, "q", 0.104], [1.405, "q", 0.104],
+                                                 [1.912, "q", 0.117]]},
+                  {"gate": 4, "gap": 0, "keys": [[0.0, "w", 3.581], [0.325, "q", 0.122], [2.284, "q", 0.139]]}]
               for n in ("1", "2", "3")},
     # (the boss recording ends with the Left arrow held 0.563 s: the camera turns left)
     boss_timeline=[[0.0, "s", 0.892], [0.078, "q", 0.079], [0.438, "q", 0.109], [1.0, "d", 0.766],
@@ -397,6 +410,7 @@ DEFAULT_CONFIG["speedrun"]["marines_tl"]["chest_timeline"] = MARINES_CHEST
 # F4 / F7 once the hour's wins are used, until xx:00: "gems" / "geto" (v28), or "stay": stay on the results screen
 # and click Retry when the wins are back (v28: that keeps a raid that has rotated out of the raid menu)
 DEFAULT_CONFIG["wins_out"] = "gems"
+DEFAULT_CONFIG["keys_small"] = True     # v36: Both chests and out of raid keys: switch to Small chest by itself (see Brain.on_boss)
 DEFAULT_CONFIG["fast_cards"] = False     # "Fast Cards Pick" (Raids page): see Brain.fast_cards
 # where it clicks, as shares of the window (XinRosa's two marks, Dec 5; measured in his videos): the top left corner
 # of the right card (his second mark, 10:16: the first one, the card's middle, lay on an enemy while the champions
@@ -1006,12 +1020,18 @@ class Brain:
             # since every E at the big chest opens it again. Nothing else is clicked while it is up.
             if self.no_keys is None:
                 self.note("No raid key: the big chest asks for Robux. Closing that popup (X), skipping the big chest")
-                if self.cfg.get("chests") == "both":
+                if self.cfg.get("chests") == "both" and self.cfg.get("keys_small", True):
                     # out of raid keys: Small chest from now on (saved by the bot: chests_switched)
                     self.cfg["chests"] = "small"
                     self.chests_switched = True
                     self.note("Chests: out of raid keys, switched to Small chest (change it back on the Raids page "
                               "when you have keys again)")
+                elif self.cfg.get("chests") == "both":
+                    # v36 (XinRosa, Dec 8: "some people wanna use their keys right away"): the switch under Both
+                    # chests is off: Both chests stays on, only this raid's big chest is skipped; a key obtained
+                    # later is used at the next boss, as Both chests always does
+                    self.note("Chests: Both chests stays on (your choice on Raids & Paths): a raid key you get is used "
+                              "at the next boss")
             self.no_keys = now
             if popup[0] == "x" and self._cool("popup-x", now, 1.5):
                 return [("click", popup[1], "close the Robux popup (X)")]
@@ -1848,9 +1868,11 @@ class Brain:
         area = obs.hud.get("area")
         have = area[0] if area and area[1] == self.raid_total else None
         skull = self.skull_look(obs, have == need - 1 if need else False)
-        if self.raid_kind in RAID_NO_SKULL:
+        if not part_by_skull(part, self.raid_kind):
             # v31 (XinRosa, Dec 7): Marines sends reinforcements after the skull has gone down to 0, so there a 0
-            # doesn't mean the area is cleared: only the area counter opens the next part (as before v28)
+            # doesn't mean the area is cleared: only the area counter opens the next part (as before v28).
+            # v36: a part of your own can say which: "when area N opens" (the counter) or "when the enemies are
+            # cleared" (the skull, the counter as its backup), see part_by_skull
             skull = False
         if need and self.cfg.get("sections", True):
             if self.gate_wait is None:

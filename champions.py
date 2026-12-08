@@ -2821,9 +2821,17 @@ def units_home(sct, rect):
     return int(cv2.countNonZero(cv2.inRange(hsv, (38, 110, 110), (90, 255, 255))))
 
 
+GEM_PLACE = {"gem": None, "next": None}   # v36: where the gem number and the currency right of it stand (see below)
+
+
 def gems_from_lines(lines):
     """The gem total in the currency bar at the bottom (coins, gems, medals, stars): in the row that holds the
-    coins (the long number), the next number to its right. None if it can't be found."""
+    coins (the long number), the next number to its right. None if it can't be found.
+    v36 (XinRosa: "Gems is the only thing needs to be counted there"): when the gem number itself isn't read on a
+    look, the next currency along (the red one) used to be taken for it. Now the bar's layout is remembered from
+    the looks that read both: how far right of the coins the gems and the currency after them stand (in units of
+    the coins' text height, so it holds at any window size). A lone number that stands nearer the next currency's
+    place than the gems' place is not the gems: None."""
     nums = []
     for text, r in lines:
         t = text.replace(" ", "").replace(".", ",")
@@ -2836,7 +2844,15 @@ def gems_from_lines(lines):
     cy, ch = (c[1][1] + c[1][3]) / 2, max(1, c[1][3] - c[1][1])
     right = sorted((n for n in nums if n[1][0] > c[1][2] and abs((n[1][1] + n[1][3]) / 2 - cy) < 0.8 * ch),
                    key=lambda n: n[1][0])
-    return right[0][0] if right else None
+    if not right:
+        return None
+    gx = (right[0][1][0] - c[1][2]) / ch               # (the first number's distance from the coins' right end)
+    if len(right) >= 2:
+        GEM_PLACE["gem"], GEM_PLACE["next"] = gx, (right[1][1][0] - c[1][2]) / ch
+    elif GEM_PLACE["gem"] is not None and GEM_PLACE["next"] is not None:
+        if gx > (GEM_PLACE["gem"] + GEM_PLACE["next"]) / 2:
+            return None                                 # (the gems weren't read: that is the currency after them)
+    return right[0][0]
 
 
 def read_gems(sct, rect):
@@ -6997,7 +7013,8 @@ def help_lines():
 # A path is Curse City's parts as exact timelines, like the built-in ones:
 #   {"raid": "curse", "stages": {"1": [part, ...], "2": [...], "3": [...]}, "boss": [[at, key, held], ...],
 #    "stuck": {"after": 45, "then": "off" | "replay" | "checkpoint" | "reset", "then2": "off" | "reset"}}
-#   part = {"gate": None | 2 | 3 (wait for that area to open), "gap": seconds after the part before,
+#   part = {"gate": None | 2 | 3 | 4 (wait for that area to open), "by": "area" | "skull" | absent (v36: how the gate
+#           opens: the area counter, or the enemies cleared (the skull); absent = the raid's usual way), "gap": seconds after the part before,
 #           "keys": [[seconds from the part's start, key, held], ...], "checkpoint": seconds or None}
 # Saved under "my_paths" in config.json; "path": "my:<name>" plays it. The built-in paths are never changed.
 
@@ -7153,8 +7170,14 @@ def clean_path(p):
             cp = part.get("checkpoint")
             if not 0 <= gap <= 300 or (cp is not None and not 0 <= float(cp) <= 300):
                 raise ValueError("times: 0 to 300 s")
-            stages[st].append({"gate": gate, "gap": round(gap, 3), "keys": clean_keys(part.get("keys") or []),
-                               "checkpoint": None if cp is None else round(float(cp), 3)})
+            by = part.get("by")             # (v36: how a gated part starts: "area" (the counter) / "skull" (enemies
+            if by not in (None, "area", "skull"):   # cleared); None = the raid's usual way, see logic.part_by_skull)
+                raise ValueError("a part starts when its area opens, or when the enemies are cleared")
+            cleaned = {"gate": gate, "gap": round(gap, 3), "keys": clean_keys(part.get("keys") or []),
+                       "checkpoint": None if cp is None else round(float(cp), 3)}
+            if gate and by:
+                cleaned["by"] = by
+            stages[st].append(cleaned)
     stuck = p.get("stuck") if isinstance(p.get("stuck"), dict) else {}
     then, then2 = stuck.get("then", "off"), stuck.get("then2", "off")
     if then not in ("off", "replay", "checkpoint", "reset") or then2 not in ("off", "reset"):
@@ -8841,15 +8864,29 @@ def window_put(hwnd, place):
     time.sleep(0.5)
 
 
-def rejoin_wait_game(place=None):
+REJOIN_APP_AFTER = 15.0   # v36: the browser way: Roblox not open this long after the link -> the Roblox app is asked
+
+
+def rejoin_wait_game(place=None, fallback=None):
     """After opening the server: the Roblox window, then the game loaded (its Travel button on the left).
-    Returns the window, or None (not in after 4 minutes, or Roblox said it can't join)."""
+    Returns the window, or None (not in after 4 minutes, or Roblox said it can't join).
+    fallback (v36): called once when no Roblox window has come up REJOIN_APP_AFTER seconds after the link was
+    opened (XinRosa's RDP, Dec 7 21:37: a browser only lets a page start Roblox once without a click in it, so the
+    browser way opened the link three times and Roblox never came): it asks the Roblox app directly."""
     t0 = mono()
     hwnd = None
     while mono() - t0 < 90:
         hwnd = find_roblox_window()
         if hwnd:
             break
+        if fallback is not None and mono() - t0 >= REJOIN_APP_AFTER:
+            try:
+                fallback()
+            except Stopped:
+                raise
+            except Exception as exc:
+                log(f"!! Rejoin: the Roblox app couldn't be asked either: {exc}")
+            fallback = None
         pause(2.0)
     if not hwnd:
         log("!! Rejoin: Roblox didn't open")
@@ -8899,12 +8936,42 @@ def result_colour(brain):
     return {"lost": 0xFF6B6B, "timeout": 0xFFB020}.get(getattr(brain, "last_result", None), 0x7EE081)
 
 
+WINS_OUT_POST = {"for": None}    # v36: the hour (raids_back) the "Out of raid wins" post was made for
+
+
+def wins_out_post(cfg, brain, hwnd):
+    """v36 (XinRosa, Dec 7 18:36, a member's suggestion): the moment the hour's raid wins are used up, one post:
+    "Out of raid wins. They refill in about N minutes. Running <what> until then." Once per hour (WINS_OUT_POST),
+    with the usual stats and screenshot under it."""
+    back = getattr(brain, "raids_back", None)
+    if back is None or not brain.raids_out() or WINS_OUT_POST["for"] == back:
+        return
+    WINS_OUT_POST["for"] = back
+    mins = max(1, int(round((back - time.time()) / 60)))
+    if QUEUE["on"] and not QUEUE.get("auto"):
+        doing = "the queue's other steps (Geto, gem farm)"
+    else:
+        want = wins_out(cfg)
+        doing = {"gems": "Gem farm", "geto": "Geto + Gem farm",
+                 "stay": "nothing: staying on the results screen, then Retry"}.get(want, "Gem farm")
+    webhook_send(cfg, "✅ Out of raid wins", 0x7EE081, hwnd,
+                 text=f"They refill in about **{mins}** minute{'' if mins == 1 else 's'} "
+                      f"({time.strftime('%H:%M', time.localtime(back))}). Running {doing} until then.")
+
+
 def webhook_after_raid(cfg, brain, hwnd):
-    """After each counted raid: the regular update (every N raids) and the losses-in-a-row alert."""
+    """After each counted raid: the regular update (every N raids), the losses-in-a-row alert, and (v36) the
+    "Out of raid wins" post."""
     if not webhook_ok(cfg.get("webhook_url", "")):
         return
     WEBHOOK["progress"] = mono()
     WEBHOOK["stuck_told"] = False
+    try:
+        wins_out_post(cfg, brain, hwnd)
+    except Stopped:
+        raise
+    except Exception as exc:
+        log(f"(the 'Out of raid wins' post couldn't be made: {type(exc).__name__})")
     if brain.last_result in ("lost", "timeout"):
         WEBHOOK["streak"] += 1
         if WEBHOOK["streak"] == 3 and cfg.get("webhook_alerts", True):
@@ -10380,7 +10447,11 @@ def main():
             except (OSError, ValueError) as exc:
                 log(f"!! Rejoin: couldn't open Roblox: {exc}")
             else:
-                new = rejoin_wait_game(place)
+                def via_app():
+                    log(f"Rejoin: Roblox hasn't opened {REJOIN_APP_AFTER:g}s after the link (the browser may be "
+                        "holding it back): asking the Roblox app directly")
+                    os.startfile(uri)
+                new = rejoin_wait_game(place, fallback=via_app if cfg.get("rejoin_via", "browser") == "browser" else None)
             if new:
                 break
             if attempt == 3:
@@ -11292,6 +11363,16 @@ def main():
                 if getattr(brain, "chests_switched", False):
                     brain.chests_switched = False
                     save_user_config({"chests": "small"})     # (out of raid keys: Small chest, kept after a restart)
+                    try:                                      # (v36: and a Discord note, so a phone sees why)
+                        rejoin_webhook(cfg, "Chests: switched to Small chest", "Out of raid keys: the big chest asked "
+                                       "for Robux. Both chests is off until you turn it back on (Raids & Paths, or "
+                                       "the Discord panel's chest list). Untick \"switch to Small chest by itself\" "
+                                       "there if you'd rather keep Both chests on and use a key the moment you get one.",
+                                       0xFFB020, runner.hwnd or find_roblox_window())
+                    except Stopped:
+                        raise
+                    except Exception as exc:
+                        log(f"(the chest note couldn't be posted: {type(exc).__name__})")
                 if brain.seen_cards:
                     seen, brain.seen_cards = brain.seen_cards, []
                     try:

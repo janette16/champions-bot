@@ -86,6 +86,13 @@ NOTES = {22: [
     "Discord & Webhook page: the set-up steps open from a big button now, so it is easy to find.",
     "Pause now has a key: F2 (it shows on the Pause button). It freezes everything exactly where it is — a 5-second walk paused at 2.6s finishes the last 2.4s on resume — and the area-reset, stuck and reconnect timers don't count the paused time. Change or clear F2 on the Hotkeys page.",
     "Discord panel: new \"Reset Character\" button (also !reset). It stops whatever is running and takes your character to Champion City — Forfeit if you're in a raid, Return on a results screen, or Travel there if you're already out in a town.",
+], 39: [
+    "Curse City has one built-in path now: a new Default. Four parts a stage: part 2 follows part 1 at once, and parts 3 and 4 each wait until the enemies of the area before are cleared (the skull at 0), so it doesn't run ahead of your team. Default (Stairs Stage 3) and Default (Fast - if it works it works) are gone, and so is the old Default: whoever had one of them picked plays the new Default. Paths you made yourself are untouched.",
+    "Cards page, new switch \"Second Wind first when a champion is knocked\" (off unless you turn it on): while one of your champions is KNOCKED, Second Wind is picked ahead of everything on your card list, if the cards offer it. The macro spots the red KNOCKED label by its picture. Not with Fast Cards Pick, which never looks at the cards.",
+    "Fast reader: the Standard backup no longer steps in right after a long walk. It counted the walk as time with nothing recognised, and on a slow PC that one needless look cost 3 to 7 seconds. Now only the time the macro was really looking counts.",
+    "Fast reader, Windows' English reading pack: Install now does all of it. Windows asks for permission once (answer Yes), the macro waits for Windows, looks for itself and says on the Customize page when Fast is ready. No window to read, and no restart unless Windows asks for one. When Windows refuses, the page and the log say why.",
+    "Picking Fast on a PC without that pack now asks right away whether to install it, and picks Fast for you once it is ready. \"Check again\" says what it found.",
+    "Discord & Webhook page: in the set-up steps the Developer Portal's address is a link (it opens in your own browser), and the webhook guide is bigger.",
 ], 38: [
     "Customize page, \"Screen reader\": a second reader, Fast. It is Windows' own text reader, much lighter on a slow PC than the Standard one the macro has always had (about 8 times less work for the processor each look). With it the top bar (stage, area, enemies left) is told by its shapes instead of being read. What it needs is downloaded once, by itself (a few MB). Tested in Curse City, Fire Clan, Geto and the gem farm; Marines and Ant Hive not yet.",
     "\"Let the macro pick the reader for this PC\" (on): the macro starts with Standard, and on a PC where reading the screen takes over 2 seconds, five looks in a row, it switches to Fast by itself. It says so in the log, on the Customize page (with Undo) and on Discord. After Undo, or once you pick a reader yourself, it never switches by itself again.",
@@ -279,6 +286,7 @@ def clean_cfg(cfg):
         "raid_priority": C.logic.raid_priority(cfg),
         "auto_raid": C.raid_choice(cfg)[0],
         "fast_cards": bool(cfg.get("fast_cards")),
+        "revive_first": bool(cfg.get("revive_first")),      # (v39) Cards page: Second Wind first when a champion is knocked
         "geto_wait": int(float(cfg.get("geto_wait", 60) or 0)),
         "queue_private": bool(cfg.get("queue_private")),
         "heal_wait": float(cfg.get("heal_wait", 0) or 0),
@@ -329,7 +337,7 @@ def clean_cfg(cfg):
 
 
 def path_key(cfg):
-    """The path in use: a built-in one's key ("1", "fixed", "new") or "my:<name>" (one of your own, if it still
+    """The path in use: the built-in one's key ("1") or "my:<name>" (one of your own, if it still
     exists); anything else: the default path. (v28: "fixed" used to come out as "new", so the window showed
     Default (Fast) picked while Default (Stage 3 fixed) was played.)"""
     key = str(cfg.get("path", C.DEFAULT_PATH))
@@ -340,7 +348,7 @@ def path_key(cfg):
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = ("queue", "queue_private", "geto_wait", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "path", "heal_wait", "chests", "keys_small", "farm_mode", "gem_spot", "gem_geto", "wins_out",
+PROFILE_KEYS = ("queue", "queue_private", "geto_wait", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "heal_wait", "chests", "keys_small", "farm_mode", "gem_spot", "gem_geto", "wins_out",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -559,7 +567,9 @@ def snapshot(since):
                  "text": C.FREE_REC["text"], "file": C.FREE_REC["file"]},
         "health": health_rows(cfg), "profile": profiles()[0], "profiles": list(profiles()[1]),
         "reader": {"use": C.READER["use"], "state": C.READER["state"], "note": reader_note(),
-                   "comparing": bool(C.READER["comparing"]), "lang_ask": bool(C.READER.get("lang_ask")),
+                   "comparing": bool(C.READER["comparing"]),
+                   "lang_ask": reader_lang_ask(),
+                   "lang_job": dict(C.READER["lang_job"]), "check": dict(C.READER["check"]),
                    "switched": (cfg.get("reader_switched") if isinstance(cfg.get("reader_switched"), dict)
                                 and cfg.get("reader") == "fast" else None)},
         "camps": {"sets": {n: len(p) for n, p in C.camp_sets().items()}, "use": cfg.get("camp_set"),
@@ -888,6 +898,13 @@ def save_group(name, v):
             raise
         if was and not want:
             say("Game inside the macro window: off: the game and this window on their own again")
+    elif name == "revive":          # v39 (XinRosa, Dec 9: "This is a TOGGLE btw! Not on by default", Cards page)
+        on = bool(v.get("revive_first"))
+        if on != bool(cfg.get("revive_first")):
+            cfg_set({"revive_first": on})
+            say("Second Wind first when a champion is knocked: " + (
+                "on: while one of your champions is KNOCKED, Second Wind is picked ahead of your card list, if the "
+                "cards offer it" if on else "off: your card list decides, always"))
     elif name == "reader":          # v38: Standard (the one it always had) or Fast (Windows' own reader)
         want = v.get("reader", "standard")
         if want not in ("standard", "fast"):
@@ -896,6 +913,16 @@ def save_group(name, v):
         if want == "fast" and C.READER["state"] != "ready":
             cfg_set(dict(both, reader="standard"))
             C.reader_apply({"reader": "standard"}, quiet=True)
+            if C.READER["state"] == "no_language":
+                # v39 (XinRosa's call with a user, Dec 9): Fast picked on a PC without Windows' English reading
+                # pack: the page asks right away whether to install it, and Fast is picked once it is ready.
+                if C.READER["lang_job"]["state"] in C.LANG_RUNNING:
+                    C.READER["lang_job"]["fast"] = True
+                    raise ValueError("Windows' English reading pack is being installed: Fast is picked for you the "
+                                     "moment it is ready")
+                C.READER["lang_ask"] = "pick"
+                raise ValueError("Fast needs Windows' English reading pack, which this PC doesn't have: Install "
+                                 "adds it (one click)")
             raise ValueError("Fast isn't ready on this PC: " + reader_note())
         if want != cfg.get("reader", "standard"):
             both["reader_switched"] = None       # (picked by hand: the note about the macro's own switch goes)
@@ -912,9 +939,31 @@ def reader_note():
             "installing": "its helper is being downloaded (once): try again in a minute",
             "ready": f"ready ({r['note']})",
             "no_package": r["note"],
-            "no_language": ("Windows has no English reading pack on this PC. To add it: open PowerShell as "
-                            f"administrator, run  {C.FAST_LANG_FIX}  and restart the PC"),
+            "no_language": "Windows has no English reading pack on this PC: press Install above",
             }.get(r["state"], r["note"] or r["state"])
+
+
+OPEN_LINKS = {"discord_dev": "https://discord.com/developers/applications"}     # (v39: see "open_link")
+
+
+def reader_lang_ask():
+    """Which question about Windows' English reading pack the page should ask now: "slow" (the macro wanted to
+    switch this slow PC to Fast), "pick" (v39: Fast was picked), or False (none, or it is being installed)."""
+    if C.READER["lang_job"]["state"] in C.LANG_RUNNING:
+        return False
+    ask = C.READER.get("lang_ask")
+    return "pick" if ask == "pick" else "slow" if ask else False
+
+
+def reader_lang_ready():
+    """v39: Windows' English reading pack was just installed and the Fast reader is ready. When Fast had been
+    picked (that is what started the install), it is picked now."""
+    if not C.READER["lang_job"].get("fast"):
+        return
+    cfg = C.SHARED.get("cfg") or {}
+    if cfg.get("reader", "standard") != "fast":
+        cfg_set({"reader": "fast", "reader_auto": False, "reader_switched": None})
+    C.reader_apply({"reader": "fast"})
 
 
 def reader_compare_run():
@@ -1201,6 +1250,11 @@ def do(req):
     elif a == "setup_cancel":
         C.CAMP_SETUP.update(i=None, set=None, points=[], street=False)
         say("Camp setup cancelled.")
+    elif a == "open_link":               # v39: a link on the page, opened in the PC's own browser (only these)
+        link = OPEN_LINKS.get(str(req.get("which")))
+        if not link:
+            raise ValueError("unknown link")
+        C.os.startfile(link)
     elif a == "discord_panel":           # the Discord & Webhook page's button: post the panel of buttons again
         if not C.discord_set():
             raise ValueError("fill in the bot token, the channel ID and your user ID, and switch it on first")
@@ -1214,14 +1268,13 @@ def do(req):
         C.reader_apply({"reader": "standard"})
         say("Reader: back to Standard. \"Let the macro pick\" is off now, so it won't switch by itself again.")
     elif a == "reader_lang_install":     # v38: Windows' English reading pack (the Fast reader needs it)
-        C.READER["lang_ask"] = False
-        if not C.fast_lang_install():
-            raise ValueError("the install wasn't started: answer Yes to Windows' question, or open PowerShell as "
-                             "administrator and run  " + C.FAST_LANG_FIX)
+        C.READER["lang_ask"] = False         # (v39: the macro runs the install, waits for it and looks itself)
+        if not C.fast_lang_install(fast=bool(req.get("fast")), on_ready=reader_lang_ready):
+            raise ValueError("it is being installed already: watch this card")
     elif a == "reader_lang_later":       # (the question was answered "not now": not asked again this run)
         C.READER["lang_ask"] = False
     elif a == "reader_check":            # v38: look again whether the Fast reader is ready (after an install)
-        threading.Thread(target=C.fast_prepare, daemon=True, name="fast-prepare").start()
+        threading.Thread(target=C.fast_recheck, daemon=True, name="fast-prepare").start()     # (v39: and say so)
     elif a == "reader_compare":          # v38, Customize page: the saved reference pictures read by both readers
         if C.ENABLED:
             raise ValueError("stop the macro first")

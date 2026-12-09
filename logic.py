@@ -47,6 +47,7 @@ DEFAULT_CONFIG = {
                                   # after the boss (no raid key: the Robux popup switches it to "small" by itself)
     "big_chest_wait": 45,         # seconds to try for the big chest (it needs a key) before retrying anyway
     "max_e": 60,                  # stop pressing E after this many tries
+    "revive_first": False,        # (v39) Cards page: Second Wind first while a champion of yours is KNOCKED
     "cards": [                    # first match wins; none of these: a random card
         {"name": "Elemental Fury (super effective x4)", "words": ["elemental fury", "super effective"]},
         {"name": "Killer Instinct (crit x6)", "words": ["killer instinct", "critical hits"]},
@@ -144,8 +145,9 @@ DEFAULT_CONFIG = {
 # paths to pick from in the window ("path": "1" or "2"); Marines is the same for both. Nothing here is
 # shared with the Consistent routes above: these are separate copies, changed only on purpose.
 DEFAULT_CONFIG["route"] = "speedrun"   # (always: the Consistent / Speedrun switch is gone)
-DEFAULT_CONFIG["path"] = "1"           # Curse City (v28): "1" = Default (the default), "fixed" = Default (Stairs Stage 3),
-                                       # "new" = Default (Fast - if it works it works), "my:<name>" = one of your own
+DEFAULT_CONFIG["path"] = "1"           # Curse City: "1" = Default (the only built-in path since v39), "my:<name>" =
+                                       # one of your own. (The keys "fixed" = Default (Stairs Stage 3) and "new" =
+                                       # Default (Fast - if it works it works) were removed in v39: they play Default.)
 DEFAULT_CONFIG["speedrun"] = {
     # Marines: the same castle-banner click, then your speedrun recording right away (no walk-up wait: your Qs are
     # in the recording). The boss part is an exact copy of the Consistent one (its own copy, changed separately).
@@ -291,6 +293,28 @@ DEFAULT_CONFIG["speedrun"]["curse_path1"] = dict(
     timeline={n: [{"gate": None, "gap": 0, "keys": copy.deepcopy(_NEW_P1)},
                   {"gate": None, "gap": 0.452, "keys": copy.deepcopy(_STB_P2)},
                   {"gate": 2, "gap": 0, "keys": copy.deepcopy(_STB_P34)}]
+              for n in ("1", "2", "3")})
+
+# DEFAULT, v39 (XinRosa, Dec 9 05:00: "delete all paths of curse raid, make XinRosa2 > Default, and it's gonna be the
+# default", "for everyone, new users and existing users"). Curse City has ONE built-in path now. Part 1 is the one
+# every built-in path had. Parts 2, 3 and 4 are her "xinrsao 2" recording of Dec 9 04:55, cut after its first and
+# second jump (her three pieces; the jumps are played, as in the path "XinRosa 2" she tested), each part's keys
+# timed from its first key: part 2 right after part 1 (no gap), part 3 when area 1's enemies are cleared (the skull
+# at 0), part 4 when area 2's are. The same parts in stages 1, 2 and 3. The boss and everything else as before.
+# Default (Stable) Improved (above, the Default of v28 to v38), Default (Stairs Stage 3) and Default (Fast - if it
+# works it works) are no longer choices; whoever had one of them picked plays this one (champions.BUILTIN_PATHS).
+_X2_P2 = [[0.0, "a", 0.7], [0.68, "w", 0.788], [0.883, "q", 0.128], [1.429, "a", 0.258], [1.635, "w", 2.033],
+          [2.575, "q", 0.125], [3.626, "a", 1.964], [3.791, "q", 0.134], [4.418, "q", 0.137], [5.541, "w", 0.529],
+          [6.079, "space", 0.308]]
+_X2_P3 = [[0.0, "q", 0.136], [0.432, "w", 1.676], [0.578, "a", 0.567], [1.616, "d", 0.057], [2.222, "space", 0.123]]
+_X2_P4 = [[0.0, "q", 0.153], [0.424, "q", 0.155], [0.654, "w", 4.594], [1.538, "d", 0.145], [1.814, "d", 0.401],
+          [2.27, "d", 0.227], [2.551, "d", 2.212], [4.239, "space", 0.309]]
+DEFAULT_CONFIG["speedrun"]["curse_path1"] = dict(
+    copy.deepcopy(DEFAULT_CONFIG["speedrun"]["curse_new"]),
+    timeline={n: [{"gate": None, "gap": 0, "keys": copy.deepcopy(_NEW_P1)},
+                  {"gate": None, "gap": 0, "keys": copy.deepcopy(_X2_P2)},
+                  {"gate": 2, "by": "skull", "gap": 0, "keys": copy.deepcopy(_X2_P3)},
+                  {"gate": 3, "by": "skull", "gap": 0, "keys": copy.deepcopy(_X2_P4)}]
               for n in ("1", "2", "3")})
 
 # FIRE CLAN (a second raid, v24; its one built-in path, "Default").
@@ -732,6 +756,33 @@ def card_rank(card, priorities):
     return None
 
 
+# v39 (XinRosa, Dec 9, a user's idea: "when there's a KNOCKED unit in your team, make the priority for picking card
+# Second Wind - the revive one"). The game writes KNOCKED on a champion that is down. While one was read in the stage
+# just played (or on its card screen), Second Wind goes to the top of the card list for that pick. It is a switch on
+# the Cards page ("revive_first"), off unless switched on (her: "This is a TOGGLE btw! Not on by default").
+SECOND_WIND = {"name": "Second Wind (revive)", "words": ["second wind"]}
+KNOCKED_WORDS = ("knocked", "knockedout")
+
+
+def knocked_line(lines):
+    """The piece of text (text, rect) that says a champion is knocked: the word on its own (a countdown after it is
+    fine: "KNOCKED 12s"), read well enough. Not the word inside a sentence: Steady Footing's card says "Cannot be
+    knocked back or stunned", and "Locked" / "Blocked" are other words."""
+    for text, rect in lines:
+        word = re.sub(r"[\d:.]+s?$", "", re.sub(r"[^a-z0-9:.]", "", str(text).lower()))
+        word = normalize(word)
+        if 6 <= len(word) <= 11 and any(abs(len(word) - len(w)) <= 1 and SequenceMatcher(None, w, word).ratio() >= 0.85
+                                        for w in KNOCKED_WORDS):
+            return text, rect
+    return None
+
+
+def cards_with_revive(priorities):
+    """The card list with Second Wind first (the user's own entry for it if the list has one)."""
+    own = [e for e in priorities if any(normalize(w) == "secondwind" for w in e.get("words", []))]
+    return (own[:1] or [SECOND_WIND]) + [e for e in priorities if e not in own]
+
+
 def choose_card(cards, priorities, rng=random):
     """(card, why): the best card by priority, else a random one."""
     ranked = [(card_rank(c, priorities), i, c) for i, c in enumerate(cards)]
@@ -805,6 +856,7 @@ class Brain:
         self.last_timed = False    # the last counted raid was followed from its first stage
         self.log = []  # notes for the window: what it decided and why
         self.known_at = None  # when a raid screen was last recognized
+        self.knocked_at = None  # (v39) when a KNOCKED champion was last read in this stage (see card_list)
         self.cont_spot = None
         self.reset_run()
 
@@ -856,9 +908,7 @@ class Brain:
                 if sp.get(own):
                     return sp[own]
             if name == "curse" and self.path_mode == "1" and sp.get("curse_path1"):
-                return sp["curse_path1"]          # Default (Stable)
-            if name == "curse" and self.path_mode == "fixed" and sp.get("curse_fixed"):
-                return sp["curse_fixed"]          # Default (Stage 3 fixed)
+                return sp["curse_path1"]          # Default
             if name == "curse" and self.path_mode.startswith("my:"):
                 # one of your own paths (Paths page): Default (New)'s settings with your parts and boss recording
                 mine = (self.cfg.get("my_paths") or {}).get(self.path_mode[3:])
@@ -869,10 +919,9 @@ class Brain:
                                 timeline={st: [p for p in parts if p.get("keys")]      # (a cleared part: skipped)
                                           for st, parts in mine["stages"].items()},
                                 boss_timeline=mine.get("boss") or base.get("boss_timeline"))
-            if name == "curse" and self.path_mode == "new" and sp.get("curse_new"):
-                return sp["curse_new"]            # Default (Fast - if it works it works)
             if name == "curse" and (sp.get("curse_path1") or sp.get("curse_new")):
-                # (v28: any old, removed path choice: the default path, Default, which was Default (Stable) Improved)
+                # (any old, removed path choice plays the default path, Default. v39: also "new" = Default (Fast - if
+                # it works it works) and "fixed" = Default (Stairs Stage 3), which were removed.)
                 return sp.get("curse_path1") or sp["curse_new"]
             return sp.get(name) or {}
         return self.cfg.get(name) or {}
@@ -1015,6 +1064,15 @@ class Brain:
             self.known_at = now
         if obs.hud.get("title") or has_phrase(lines, "choose a card", 0.75) or has_phrase(lines, "raid completed", 0.8):
             self.known_at = now
+        if self.cfg.get("revive_first"):       # (v39, a switch on the Cards page, off unless switched on)
+            plate = obs.hud.get("knocked")     # (the red KNOCKED label, found by its picture: champions.knocked_pic)
+            down = knocked_line(lines) if lines and not plate else None
+            if plate or down:
+                if self.knocked_at is None:
+                    self.note("A champion is knocked (" + ("its red KNOCKED label is on the screen" if plate else
+                                                           f"read {down[0]!r}")
+                              + "): Second Wind is picked first if this stage's cards offer it")
+                self.knocked_at = now
         popup = self.buy_popup(lines, obs.size)
         if popup:
             # no raid key for the big chest: close the Robux popup (its X only) and stop pressing E this raid,
@@ -1432,8 +1490,7 @@ class Brain:
             tier = self.last_tier   # (not read this time: same raid, most likely the same tier)
         self.last_raid, self.last_tier = raid, tier
         path = self.path_mode if self.route_mode is not None else str(self.cfg.get("path", "1"))
-        self.last_path = ("Default (Fast - if it works it works)" if path == "new" else "Default (Stairs Stage 3)" if path == "fixed"
-                          else path[3:] if path.startswith("my:") else "Default"
+        self.last_path = (path[3:] if path.startswith("my:") else "Default"
                           ) if total == 3 and not own_path else (
             self.raid_path_name(named or self.raid_kind) if total else None)
         self.reset_run()
@@ -1474,8 +1531,14 @@ class Brain:
         return [("click", spot, "Confirm Retry")]
 
     # -- cards --
+    def card_list(self):
+        """The card list for this pick: yours, with Second Wind first while a champion is knocked (v39)."""
+        on = self.cfg.get("revive_first") and self.knocked_at is not None
+        return cards_with_revive(self.cfg["cards"]) if on else self.cfg["cards"]
+
     def on_cards(self, obs):
         now = obs.now
+        prio = self.card_list()
         if self.cards_seen_at is None:
             self.cards_seen_at = now
         # a card is already chosen (it says CHOSEN) or the Next Stage button is up: the pick is done, go on
@@ -1501,10 +1564,10 @@ class Brain:
         elapsed = now - self.cards_seen_at
         # only what reads like a card, or is on your list: your champions' name tags stand in the same band of the
         # screen, and a "random card" used to land on one of those (a click on nothing, then again, and again)
-        cards = [c for c in cards if c["card"] or card_rank(c, self.cfg["cards"]) is not None]
+        cards = [c for c in cards if c["card"] or card_rank(c, prio) is not None]
         noisy = len(cards) < 2 or any(re.search(r"\d\s*xp", c["text"].lower()) for c in cards)
-        best = choose_card(cards, self.cfg["cards"], self.rng) if len(cards) >= 2 else None
-        wanted = best is not None and card_rank(best[0], self.cfg["cards"]) is not None
+        best = choose_card(cards, prio, self.rng) if len(cards) >= 2 else None
+        wanted = best is not None and card_rank(best[0], prio) is not None
         # let the cards finish appearing (and the floating "+XP" text go away) before choosing
         # (v32: not when the cards were recognised by their pictures: those only match once a card has landed in
         #  its place, and what is "read" then is what was read off that very card before)
@@ -1521,13 +1584,17 @@ class Brain:
             x = self.rng.choice([0.24, 0.5, 0.75])
             point, why = (int(x * w), int(0.54 * h)), "couldn't read the cards: picking one at random"
         else:
-            ranked = sorted(cards, key=lambda c: (card_rank(c, self.cfg["cards"]) is None,
-                                                  card_rank(c, self.cfg["cards"]) or 0))
+            ranked = sorted(cards, key=lambda c: (card_rank(c, prio) is None,
+                                                  card_rank(c, prio) or 0))
             if self.card_clicks > 1:  # the click did not take: the same card again first, then the next best
                 idx = min((self.card_clicks - 1) // 2, len(ranked) - 1)
                 card, why = ranked[idx], f"click {self.card_clicks}: again"
             else:
                 card, why = best
+                if prio is not self.cfg["cards"]:
+                    mine = card_rank(card, self.cfg["cards"])     # (the log counts in YOUR list, not the shifted one)
+                    why = ("Second Wind: a champion is knocked" if card_rank(card, prio) == 0 else
+                           f"#{mine + 1} on the list: {self.cfg['cards'][mine]['name']}" if mine is not None else why)
             point = card["point"]
             self.seen_cards = [c["text"] for c in cards]   # (champions.py writes unknown ones to new_cards.txt)
             self.note("Cards: " + " | ".join(c["text"][:60] for c in cards))
@@ -1812,6 +1879,7 @@ class Brain:
         self.script_on = kind != "boss" and not self.walks and str(kind) in self.cfg.get("scripts", {})
         ctl = curse.get("timeline", {}).get(str(kind)) if kind != "boss" and self.raid_total in (3, 4) else None
         self.skull_pos = self.skull_zero = self.skull_last = None   # (the skull rule, see skull_look)
+        self.knocked_at = None                                      # (v39: a new stage: nobody is known to be knocked)
         self.stay_until = self.stay_clicked = None                  # (a raid is on: the wait for the wins is over)
         self.stay_clicks = 0
         self.gate_fired = obs.now

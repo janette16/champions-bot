@@ -7332,7 +7332,14 @@ READER = {"use": "standard",        # the reader read_lines uses right now: "sta
                                     #       "no_language", "error"
           "note": "",               # a sentence for the page and the log about that state
           "lang": None, "version": None, "fails": 0, "told": None, "jobs": None, "thread": None,
-          "tried_install": False, "comparing": False, "lock": threading.Lock(), "lang_ask": False}
+          "tried_install": False, "comparing": False, "lock": threading.Lock(), "lang_ask": False,
+          # v39: the install of Windows' English reading pack, as the page shows it: "state" None (never started),
+          # "asking" (Windows' question is up), "installing", "checking", then how it ended: "ready", "reopen",
+          # "restart", "declined", "failed"; "text" a sentence about it; "n" goes up with every change;
+          # "fast": Fast was picked when it was started (the page's choice follows once it is ready)
+          "lang_job": {"state": None, "text": "", "n": 0, "fast": False},
+          # v39: "Check again" on the page: what it found ("n" goes up when a check has ended)
+          "check": {"n": 0, "text": "", "ok": False}}
 FAST_PACKAGES = ("winrt-runtime", "winrt-Windows.Foundation", "winrt-Windows.Foundation.Collections",
                  "winrt-Windows.Globalization", "winrt-Windows.Graphics.Imaging", "winrt-Windows.Media.Ocr",
                  "winrt-Windows.Storage.Streams")
@@ -7559,24 +7566,183 @@ def fast_install():
     return True
 
 
-def fast_lang_install():
-    """Starts Windows' own install of its English reading pack: PowerShell as administrator (Windows asks first),
-    in a window that stays open until Enter. True when it was started."""
-    ps = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-    args = ("-NoProfile -Command \"Add-WindowsCapability -Online -Name 'Language.OCR~~~en-US~0.0.1.0'; Write-Host ''; "
-            "Write-Host 'Done. Restart the PC, then open the macro again.'; Read-Host 'Press Enter to close'\"")
+FAST_LANG_CAP = "Language.OCR~~~en-US~0.0.1.0"
+LANG_RUNNING = ("asking", "installing", "checking")
+# Why Windows refused, in plain words, by the code its installer ended with (the ones seen most for a language pack).
+LANG_CODES = {
+    0x800F0954: "this PC gets its Windows updates from a company or school server that doesn't offer it",
+    0x800F0950: "Windows couldn't get the pack from Windows Update",
+    0x800F081F: "Windows couldn't find the pack's files (Windows Update isn't reachable from this PC)",
+    0x800F0906: "Windows couldn't download the pack (check the internet connection, a VPN or a firewall)",
+    0x8024402C: "Windows Update couldn't be reached (check the internet connection, a VPN or a firewall)",
+    0x80072EE2: "Windows Update didn't answer in time (check the internet connection)",
+    0x80072EE7: "Windows Update couldn't be reached (check the internet connection)",
+    0x80072EFD: "Windows Update couldn't be reached (check the internet connection, a VPN or a firewall)",
+    0x80070005: "Windows said this account isn't allowed to install it",
+    5: "Windows said this account isn't allowed to install it",
+    740: "it wasn't started as administrator",
+    87: "this Windows is too old for it",
+}
+LANG_SETTLE = [4, 3.0, 200]      # looks after the installer ended, seconds between them, looks when it gave no code
+LANG_BY_HAND = ("By hand: Windows Settings > Time & language > Language & region > Add a language > English (United "
+                "States), with \"Optical character recognition\" ticked; or PowerShell as administrator:  ")
+
+
+def lang_code_text(code):
+    """A sentence for the code Windows' installer ended with."""
+    code = int(code) & 0xFFFFFFFF
+    shown = f"0x{code:08X}" if code > 0xFFFF else str(code)
+    return LANG_CODES.get(code, "Windows refused") + f" (code {shown})"
+
+
+def lang_tool():
+    """Windows' own installer for its optional parts (DISM), as this program has to start it: (path, arguments).
+    (From a 32-bit Python on 64-bit Windows "System32" would give the 32-bit one, which can't do this: Sysnative.)"""
+    root = os.environ.get("SystemRoot", r"C:\Windows")
+    native = os.path.join(root, "Sysnative", "dism.exe")
+    exe = native if os.path.exists(native) else os.path.join(root, "System32", "dism.exe")
+    return exe, f"/Online /Add-Capability /CapabilityName:{FAST_LANG_CAP} /NoRestart"
+
+
+def lang_run_elevated(exe, args, started=None, timeout=1500.0):
+    """Starts `exe` as administrator (Windows asks first) without a window, waits for it to end. Returns
+    ("declined", None) when the question was answered No, ("nostart", Windows' error) when it couldn't be started,
+    ("timeout", None) when it didn't end in `timeout` seconds, ("done", its exit code) otherwise (the code is None
+    when Windows gave no handle to wait on). `started` is called once it runs."""
+    class Info(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("fMask", wintypes.ULONG), ("hwnd", wintypes.HWND),
+                    ("lpVerb", wintypes.LPCWSTR), ("lpFile", wintypes.LPCWSTR), ("lpParameters", wintypes.LPCWSTR),
+                    ("lpDirectory", wintypes.LPCWSTR), ("nShow", ctypes.c_int), ("hInstApp", wintypes.HINSTANCE),
+                    ("lpIDList", ctypes.c_void_p), ("lpClass", wintypes.LPCWSTR), ("hkeyClass", wintypes.HKEY),
+                    ("dwHotKey", wintypes.DWORD), ("hIcon", wintypes.HANDLE), ("hProcess", wintypes.HANDLE)]
+
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(Info)]
+    shell32.ShellExecuteExW.restype = wintypes.BOOL
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    info = Info()
+    info.cbSize = ctypes.sizeof(Info)
+    info.fMask = 0x00000040 | 0x00000400          # SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI
+    info.lpVerb, info.lpFile, info.lpParameters, info.nShow = "runas", exe, args, 0      # (0: no window)
+    if not shell32.ShellExecuteExW(ctypes.byref(info)):
+        err = ctypes.get_last_error()
+        return ("declined", None) if err == 1223 else ("nostart", err)       # (1223: the question was answered No)
+    if started:
+        started()
+    handle = info.hProcess
+    if not handle:
+        return "done", None
     try:
-        shell = ctypes.windll.shell32.ShellExecuteW
-        shell.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.c_int]
-        shell.restype = ctypes.c_void_p
-        started = int(shell(None, "runas", ps, args, None, 1) or 0) > 32
+        t_end = time.monotonic() + timeout
+        while kernel32.WaitForSingleObject(handle, 500) == 0x102:            # (0x102: still running)
+            if time.monotonic() > t_end:
+                return "timeout", None
+        code = wintypes.DWORD(0)
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return "done", None
+        return "done", int(code.value)
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def lang_job_set(state, text):
+    job = READER["lang_job"]
+    job.update(state=state, text=text, n=job["n"] + 1)
+
+
+def fast_lang_install(fast=False, on_ready=None):
+    """v39: Windows' English reading pack, installed from start to end by the macro: Windows asks for permission
+    once, its own installer runs without a window, the macro waits for it, looks whether the Fast reader is ready
+    and says how it went (READER["lang_job"], the log). False when an install is running already. `fast`: the Fast
+    reader was picked; `on_ready` is called once it is ready (the page's code switches to it).
+    (V38 opened a PowerShell window that said "Done. Restart the PC" whatever had happened: a user restarted for
+    nothing after Windows had refused, XinRosa's call of Dec 9.)"""
+    with READER["lock"]:
+        if READER["lang_job"]["state"] in LANG_RUNNING:
+            return False
+        READER["lang_job"]["fast"] = bool(fast)
+        lang_job_set("asking", "Windows is asking for permission: answer Yes")
+    threading.Thread(target=lang_job_run, args=(on_ready,), daemon=True, name="lang-install").start()
+    return True
+
+
+def lang_job_run(on_ready=None):
+    try:
+        lang_job_do(on_ready)
     except Exception as exc:
-        log(f"(Fast reader: the install couldn't be started: {type(exc).__name__}: {exc})")
-        return False
-    log("Fast reader: Windows' English reading pack: the install was started (answer Windows' question, wait for "
-        "\"Done\", then restart the PC)." if started else
-        "Fast reader: the install wasn't started (the question was answered No, or Windows wouldn't).")
-    return started
+        lang_job_set("failed", f"the install stopped ({type(exc).__name__}: {str(exc)[:120]}). " + LANG_BY_HAND + FAST_LANG_FIX)
+        log(f"Fast reader: Windows' English reading pack: the install stopped ({type(exc).__name__}: {str(exc)[:200]})")
+
+
+def lang_job_do(on_ready=None):
+    exe, args = lang_tool()
+    log("Fast reader: Windows' English reading pack: installing it (Windows asks for permission once; a minute or "
+        "two, nothing to do meanwhile).")
+    how, code = lang_run_elevated(exe, args, started=lambda: lang_job_set(
+        "installing", "Installing Windows' English reading pack: a minute or two, nothing to do meanwhile"))
+    if how == "declined":
+        lang_job_set("declined", "Not installed: Windows' question was answered No (or this account may not install "
+                                 "things on this PC). Press Install to try again")
+        log("Fast reader: Windows' English reading pack: not installed, Windows' question was answered No.")
+        return
+    if how == "nostart":
+        lang_job_set("failed", "Windows couldn't start its installer (" + lang_code_text(code) + "). " + LANG_BY_HAND + FAST_LANG_FIX)
+        log(f"Fast reader: Windows' English reading pack: Windows couldn't start its installer ({lang_code_text(code)}).")
+        return
+    if how == "timeout":
+        lang_job_set("failed", "Windows' installer is still running after 25 minutes: leave it, and press Check again "
+                               "later")
+        log("Fast reader: Windows' English reading pack: Windows' installer is still running after 25 minutes.")
+        return
+    lang_job_set("checking", "Windows' installer has ended: looking whether the Fast reader is ready")
+    fast_prepare(install=True)
+    # Windows can need a few seconds before it offers a pack it just installed. (No exit code: Windows gave nothing
+    # to wait on, so the installer may still be running: looked at for ten minutes.)
+    for _ in range(LANG_SETTLE[0] if code is not None else LANG_SETTLE[2]):
+        if READER["state"] != "no_language":
+            break
+        time.sleep(LANG_SETTLE[1])
+        fast_prepare(install=True)
+    good = code in (0, 3010) or code is None
+    if READER["state"] == "ready":
+        PICK["told"] = None          # (a slow PC the macro wanted to switch: it does on the next slow looks)
+        lang_job_set("ready", "Windows' English reading pack is installed: the Fast reader is ready")
+        log("Fast reader: Windows' English reading pack is installed: the Fast reader is ready. No restart needed.")
+        if on_ready:
+            on_ready()
+    elif READER["state"] == "no_language" and good:
+        if code == 3010:
+            lang_job_set("restart", "Installed. Windows needs a restart to finish it: restart the PC, then open the "
+                                    "macro again")
+            log("Fast reader: Windows' English reading pack is installed; Windows needs a restart to finish it.")
+        else:
+            lang_job_set("reopen", "Installed. Close the macro and open it again. (If this still shows then, restart "
+                                   "the PC once.)")
+            log("Fast reader: Windows' English reading pack is installed, but this run of the macro doesn't see it "
+                "yet: close the macro and open it again (restart the PC if it still isn't seen).")
+    elif READER["state"] == "no_language":
+        why = lang_code_text(code)
+        lang_job_set("failed", f"Not installed: {why}. " + LANG_BY_HAND + FAST_LANG_FIX)
+        log(f"!! Fast reader: Windows' English reading pack wasn't installed: {why}. Send me this line.")
+    else:
+        lang_job_set("failed", "The pack is there, but the Fast reader isn't ready: " + (READER["note"] or READER["state"]))
+        log(f"Fast reader: Windows' English reading pack is there, but the Fast reader isn't ready ({READER['note'] or READER['state']}).")
+
+
+def fast_recheck():
+    """v39, "Check again" on the page: looks again whether the Fast reader is ready and says what it found
+    (V38's button only wrote "Looking again...")."""
+    fast_prepare(install=True)
+    ok = READER["state"] == "ready"
+    READER["check"] = {"n": READER["check"]["n"] + 1, "ok": ok,
+                       "text": "The Fast reader is ready" if ok else
+                               "Still not ready: " + (READER["note"] or READER["state"])}
 
 
 def fast_prepare(install=True):
@@ -7606,8 +7772,8 @@ def fast_prepare(install=True):
         if exc.args and exc.args[0] == "no_language":
             READER["state"] = "no_language"
             READER["note"] = "Windows has no English reading pack on this PC"
-            log("Fast reader: not ready: Windows has no English reading pack on this PC. To add it: PowerShell as "
-                f"administrator, then  {FAST_LANG_FIX}  and restart the PC.")
+            log("Fast reader: not ready: Windows has no English reading pack on this PC. Customize > Screen reader > "
+                f"Install adds it (or by hand: PowerShell as administrator, then  {FAST_LANG_FIX} ).")
         else:
             READER["state"], READER["note"] = "error", str(exc.args[0] if exc.args else exc)
             log(f"(Fast reader: not ready: {READER['note']})")
@@ -7638,8 +7804,31 @@ def reader_apply(cfg, quiet=False):
 PICK_SLOW = 2.0          # (XinRosa, Dec 9: 2, not 3: Mane's laptop read in 1.6 to 2.8 s and lost 4 of 5 raids)
 PICK_LOOKS = 5
 PICK = {"slow": 0, "sum": 0.0, "told": None, "backup_at": -1e9, "backup_told": -1e9}
-BACKUP_AFTER = 12.0      # seconds without a known raid screen before the Standard reader has a look too
+BACKUP_AFTER = 12.0      # seconds of looking without a known raid screen before the Standard reader has a look too
 BACKUP_EVERY = 20.0      # ...and at most this often
+# v39: only the time the macro was LOOKING counts towards BACKUP_AFTER. While a path part is walked (or any other
+# job runs) nothing is looked at, so after a 13 s walk the clock said "nothing recognised for 13 s" and the Standard
+# reader was called for nothing: 0.7 s on a quick PC, 3 to 7.5 s on a slow one (zinglebob's, PRTS's and Mane's logs,
+# Dec 8-9). A stretch of more than BACKUP_GAP seconds without any look is such a job and isn't counted.
+BACKUP_GAP = 2.5
+LOOKED = {"end": None, "gaps": []}       # when the last look ended; the recent stretches without a look (from, to)
+
+
+def look_begins():
+    now, end = mono(), LOOKED["end"]
+    if end is not None and now - end > BACKUP_GAP:
+        LOOKED["gaps"] = (LOOKED["gaps"] + [(end, now)])[-40:]
+
+
+def look_ended():
+    LOOKED["end"] = mono()
+
+
+def looking_since(known, now):
+    """The seconds between `known` and `now` in which the macro was looking at the screen (the stretches it was
+    busy with something else, see BACKUP_GAP, taken off)."""
+    away = sum(max(0.0, min(to, now) - max(frm, known)) for frm, to in LOOKED["gaps"] if to > known)
+    return max(0.0, now - known - away)
 
 
 def reader_pick(read_secs):
@@ -7665,7 +7854,7 @@ def reader_pick(read_secs):
         if PICK["told"] != READER["state"]:
             PICK["told"] = READER["state"]
             if READER["state"] == "no_language":
-                READER["lang_ask"] = True         # (the page asks whether to install Windows' English reading pack)
+                READER["lang_ask"] = "slow"       # (the page asks whether to install Windows' English reading pack)
                 log(f"!! Reader: reading the screen takes {took:.1f}s a look on this PC. The Fast reader would be much "
                     "lighter, but Windows has no English reading pack here: the Customize page (Screen reader) can "
                     "install it.")
@@ -7695,19 +7884,23 @@ def reader_pick(read_secs):
 
 def reader_backup_due(brain):
     """True when this whole look should be read by the Standard reader although Fast is in use: "Use Standard as a
-    backup" is on (it is unless switched off), and no raid screen has been recognised for BACKUP_AFTER seconds
-    (the Fast reader may be missing what is on the screen). At most every BACKUP_EVERY seconds."""
+    backup" is on (it is unless switched off), and no raid screen has been recognised for BACKUP_AFTER seconds of
+    looking (the Fast reader may be missing what is on the screen; v39: the time a path part was walked isn't
+    counted, see BACKUP_GAP). At most every BACKUP_EVERY seconds."""
     cfg = SHARED.get("cfg") or {}
     if READER["use"] != "fast" or not cfg.get("reader_backup", True) or not ENABLED:
         return False
     known, now = getattr(brain, "known_at", None), mono()
     if known is None or now - known < BACKUP_AFTER or now - PICK["backup_at"] < BACKUP_EVERY:
         return False
+    unseen = looking_since(known, now)
+    if unseen < BACKUP_AFTER:
+        return False
     PICK["backup_at"] = now
     if now - PICK["backup_told"] > 300:
         PICK["backup_told"] = now
-        log(f"(Fast reader: no raid screen recognised for {now - known:.0f}s: this look is read by the Standard reader "
-            "as a backup; again every 20s while that lasts)")
+        log(f"(Fast reader: no raid screen recognised in {unseen:.0f}s of looking: this look is read by the Standard "
+            "reader as a backup; again every 20s while that lasts)")
     return True
 
 
@@ -8248,9 +8441,27 @@ PTEST = {"on": False}
 PATH_CODE = "XRPATH2:"
 # v28 (XinRosa, Dec 6): this order in the window's list, and these names. The keys stay (saved settings use them).
 # (v24 names: Default (Stable) Improved, Default (Stage 3 fixed), Default (Fast); before: Default (Stable), Default (New))
-BUILTIN_PATHS = {"1": ("Default", "curse_path1"), "fixed": ("Default (Stairs Stage 3)", "curse_fixed"),
-                 "new": ("Default (Fast - if it works it works)", "curse_new")}
+# v39 (XinRosa, Dec 9): Curse City has ONE built-in path, Default (her "XinRosa 2", see logic.py). First she had
+# Default (Fast - if it works it works), key "new", removed (people took it for the Fast screen reader and lost raids
+# on it); then (05:00) Default (Stairs Stage 3), key "fixed", and the Default of v28-v38 too. The removed paths' data
+# (speedrun "curse_new", "curse_fixed") stays in logic.py: your own paths are built on curse_new's settings.
+BUILTIN_PATHS = {"1": ("Default", "curse_path1")}
 DEFAULT_PATH = "1"       # the path for anyone who never picked one
+REMOVED_PATHS = {"new": "Default (Fast - if it works it works)", "fixed": "Default (Stairs Stage 3)"}
+
+
+def removed_path_upgrade(user):
+    """v39: Curse City's "Default (Fast - if it works it works)" and "Default (Stairs Stage 3)" were removed.
+    Whoever had one of them picked, also inside a saved profile, is on Default from now on. Paths of your own aren't
+    touched. Returns the changes to save ({} if there is nothing to change)."""
+    changes = {}
+    if user.get("path") in REMOVED_PATHS:
+        changes["path"] = DEFAULT_PATH
+    profs = user.get("profiles")
+    if isinstance(profs, dict) and any(isinstance(p, dict) and p.get("path") in REMOVED_PATHS for p in profs.values()):
+        changes["profiles"] = {name: (dict(p, path=DEFAULT_PATH) if isinstance(p, dict) and p.get("path") in REMOVED_PATHS
+                                      else p) for name, p in profs.items()}
+    return changes
 
 
 EXE_ICON_VERSION = "2"        # (ChampionsBot.exe with the XinRosa X icon, v22)
@@ -8432,8 +8643,8 @@ def builtin_path(key, raid="curse"):
 
 
 def path_get(key, raid="curse"):
-    """The path for a "path" setting: "new", "1" or "my:<name>" (None if there is no such path). With raid "fire":
-    Fire Clan's path, which only Default (Fast) has (None for any other key)."""
+    """The path for a "path" setting: "1" or "my:<name>" (None if there is no such path). With raid "fire"
+    / "marines" / "ant": that raid's own path (its key is "new"; None for any other key)."""
     p = my_paths().get(key[3:]) if isinstance(key, str) and key.startswith("my:") else None
     if p is not None:                     # (v30: one of your own: only for the raid it was made for)
         p = clean_path(p)
@@ -11007,6 +11218,151 @@ def cards_coming(brain, size):
     return not (getattr(brain, "picked_at", None) is not None or mono() < brain.tl_end)
 
 
+# v39: the red KNOCKED label the game puts on a champion that is down (XinRosa's cut-out of Dec 9 05:12, 83x22). It is
+# found by its looks, not by reading: white letters about 10 pixels tall on a moving 3-D scene are too small to
+# count on any reader for. A crimson plate of the label's shape is looked for (its darker frame keeps it apart from
+# a red background), then the white letters in it are compared with the cut-out's, whatever size the label is
+# drawn in. On her 85 reference pictures nothing is taken for it; pasted into them at 0.7x to 1.9x its size it is
+# found 97% of the time (the misses: the cut-out's cut-off lower edge touching something crimson).
+KNOCKED_PIC_DATA = (
+    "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")
+KNOCK = {"ref": None, "at": -1e9, "bad": False}
+KNOCK_SIZE = (72, 12)        # the letters, brought to this size to be compared
+KNOCK_FIT = 0.6              # how alike the letters must be (the same label: 0.9 and up; anything else: no letters)
+KNOCK_EVERY = 0.5            # seconds between two looks for it
+
+
+def knocked_text(img, hsv, box):
+    """The white letters inside a plate (x0, y0, x1, y1), as a small gray picture of KNOCK_SIZE; None when the box
+    has no line of white letters across it."""
+    x0, y0, x1, y1 = box
+    sub = hsv[y0:y1, x0:x1]
+    white = ((sub[:, :, 1] <= 90) & (sub[:, :, 2] >= 185)).astype(np.uint8)
+    if white.sum() < 0.08 * white.size:
+        return None
+    cols, rows = np.where(white.sum(axis=0) > 0)[0], np.where(white.sum(axis=1) > 0)[0]
+    tx0, tx1, ty0, ty1 = int(cols[0]), int(cols[-1]) + 1, int(rows[0]), int(rows[-1]) + 1
+    if tx1 - tx0 < 0.6 * (x1 - x0) or not 0.3 * (y1 - y0) <= ty1 - ty0 <= 0.85 * (y1 - y0):
+        return None
+    gray = cv2.cvtColor(img[y0 + ty0:y0 + ty1, x0 + tx0:x0 + tx1], cv2.COLOR_BGR2GRAY)
+    return cv2.resize(gray, KNOCK_SIZE, interpolation=cv2.INTER_AREA if gray.shape[1] > KNOCK_SIZE[0] else cv2.INTER_LINEAR)
+
+
+def knocked_ref():
+    if KNOCK["ref"] is None and not KNOCK["bad"]:
+        try:
+            tpl = cv2.imdecode(np.frombuffer(base64.b64decode(KNOCKED_PIC_DATA), np.uint8), cv2.IMREAD_COLOR)
+            KNOCK["ref"] = knocked_text(tpl, cv2.cvtColor(tpl, cv2.COLOR_BGR2HSV), (0, 0, tpl.shape[1], tpl.shape[0]))
+        except Exception:
+            KNOCK["ref"] = None
+        KNOCK["bad"] = KNOCK["ref"] is None
+    return KNOCK["ref"]
+
+
+def knocked_pic(img):
+    """Where the KNOCKED label is in this picture of the game window, (x0, y0, x1, y1), or None. Any error: None
+    (the macro plays on as if the switch were off)."""
+    try:
+        ref = knocked_ref()
+        if ref is None or img is None or img.ndim != 3:
+            return None
+        bgr = img[:, :, :3]
+        hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+        hue, sat, val = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
+        plate = (((hue >= 170) | (hue <= 3)) & (sat >= 150) & (val >= 125) & (val <= 215)).astype(np.uint8)
+        count, _labels, stats, _centres = cv2.connectedComponentsWithStats(plate, 8)
+        best, where = KNOCK_FIT, None
+        for i in range(1, count):
+            x, y, w, h, area = (int(v) for v in stats[i])
+            if not (36 <= w <= 220 and 9 <= h <= 60 and 2.4 <= w / h <= 6.0 and area >= 0.18 * w * h):
+                continue
+            letters = knocked_text(bgr, hsv, (x, y, x + w, y + h))
+            if letters is None:
+                continue
+            fit = float(cv2.matchTemplate(letters, ref, cv2.TM_CCOEFF_NORMED)[0][0])
+            if fit >= best:
+                best, where = fit, (x, y, x + w, y + h)
+        return where
+    except Exception:
+        return None
+
+
+def knocked_look(img, cfg):
+    """v39, "Second Wind first when a champion is knocked" (Cards page, off unless switched on): the label's place in
+    this look's picture, or None. Looked for at most every KNOCK_EVERY seconds, and never with the switch off."""
+    if not cfg.get("revive_first") or mono() - KNOCK["at"] < KNOCK_EVERY:
+        return None
+    KNOCK["at"] = mono()
+    return knocked_pic(img)
+
+
+def knocked_check_due(brain, seen):
+    """v39 (Second Wind first while a champion is knocked, see logic.knocked_line): the cards on the screen are known
+    by their pictures, so nothing would be read. When Second Wind is one of them and no knocked champion was read in
+    this stage, the window is read once (once per card screen) to look for one. True then."""
+    if not (SHARED.get("cfg") or {}).get("revive_first"):
+        return False                     # (the switch is off: nothing changes)
+    if getattr(brain, "knocked_at", None) is not None or CARDS_MEM.get("knock_checked") == brain.stage_since:
+        return False
+    if not any("secondwind" in logic.normalize(text) for text, _rect in seen):
+        return False
+    CARDS_MEM["knock_checked"] = brain.stage_since
+    return True
+
+
 def cards_soon(brain, size):
     """v32: cards_coming, and a first card screen was learned: the time in which card_see looks for known cards
     many times a second."""
@@ -11288,7 +11644,16 @@ def speed_note():
 
 
 def look(sct, runner, brain, cfg, shot=False):
-    """One look at the window: reading only, no clicks. Returns the Observation (or None)."""
+    """One look at the window: reading only, no clicks. Returns the Observation (or None). (v39: when it began and
+    ended is kept, so the Fast reader's backup counts only the time the macro was looking: BACKUP_GAP.)"""
+    look_begins()
+    try:
+        return look_inner(sct, runner, brain, cfg, shot)
+    finally:
+        look_ended()
+
+
+def look_inner(sct, runner, brain, cfg, shot=False):
     hwnd = runner.window()
     if hwnd is None:
         return None, None, None, None
@@ -11339,6 +11704,8 @@ def look(sct, runner, brain, cfg, shot=False):
         seen = card_see(img)
         over = seen is None and pic_there(img, "leave") is not None
         full = seen is None and mono() - LAST_FULL_READ[0] >= (0.4 if over else 2.5)
+        if seen is not None and knocked_check_due(brain, seen):
+            seen, full = None, True       # (v39: Second Wind is offered: one read, is a champion knocked?)
     if after and window_up is not None:
         # (the results window: its text (title, wins left, raid and tier, the buttons) is there from the start, so
         #  it is read while the rewards and numbers fill in: see below. Again every 0.3 s while it stays up.)
@@ -11406,6 +11773,9 @@ def look(sct, runner, brain, cfg, shot=False):
     if after and window_up is not None and PICS["since"] is not None:
         hud["results_since"] = PICS["since"]      # (when the results window came up: the brain's 1 s starts there)
     h, w = img.shape[:2]
+    down = knocked_look(img, cfg)             # (v39: the KNOCKED label, by its picture; only with the switch on)
+    if down is not None:
+        hud["knocked"] = down
     obs = logic.Observation(lines, hud, (w, h), mono(),
                             green=lambda: find_green(img), yellow=lambda: find_yellow(img),
                             red=lambda: red_share(img), wins=lambda: wins_look(img, lines))
@@ -11459,6 +11829,13 @@ def main():
     renamed = builtin_names_upgrade(load_user_config() or {})
     if renamed:
         save_user_config(renamed)
+    had_path = (load_user_config() or {}).get("path")
+    unpathed = removed_path_upgrade(load_user_config() or {})
+    if unpathed:
+        save_user_config(unpathed)
+        if "path" in unpathed:
+            log(f"V39: the Curse City path \"{REMOVED_PATHS.get(had_path, had_path)}\" was removed. You had it picked: "
+                "you are on Default now, which is a new path in V39. (Your own paths are still there.)")
     was_fast = bool((load_user_config() or {}).get("fast_cards"))
     unfast = fast_cards_upgrade(load_user_config() or {})
     if unfast:

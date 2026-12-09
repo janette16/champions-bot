@@ -246,6 +246,9 @@ details.more[open] summary.btn{margin-bottom:12px}
 .banner.steps .st-dot.done{opacity:1;border-color:rgba(74,222,128,.6);color:#86efac}
 .banner.steps .st-dot.now{opacity:1;border-color:rgba(var(--acc-rgb),.9);background:rgba(var(--acc-rgb),.22);font-weight:600}
 .banner.steps .st-say{font-size:13.5px;line-height:1.45}
+.banner.steps .st-link{font-weight:700;color:var(--acc-mid);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.banner.steps .st-link:hover{color:var(--text)}
+.card p.help.big{font-size:15px;line-height:1.5;color:var(--text)}
 .banner.rec{background:rgba(248,113,113,.12);border-color:rgba(248,113,113,.5);color:#fecaca}
 .banner.rec::before{content:"";width:10px;height:10px;border-radius:50%;background:#f87171;box-shadow:0 0 8px #f87171;animation:tw 1.2s ease-in-out infinite}
 .tl{position:relative;border-radius:12px;background:var(--deep);border:1px solid var(--edge2);overflow:hidden}
@@ -934,6 +937,8 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
         <div class="head"><h2>Priority <small>best first</small></h2><span class="note" id="n-cards"></span></div>
         <div class="list" id="clist"></div>
         <div class="row" style="margin-top:6px"><button class="btn small" id="cards-reset">Back to the default order</button></div>
+        <div class="row" style="margin-top:14px" data-search="second wind knocked revive champion down priority card"><label for="revive_first">Second Wind first when a champion is knocked<br><small class="unit">While one of your champions is KNOCKED, Second Wind (the card that revives your team) is picked ahead of everything on your list, if the cards offer it. Not with Fast Cards Pick: that one never looks at the cards.</small></label><span class="sw"><input type="checkbox" id="revive_first" data-g="revive" data-k="revive_first"><span></span></span></div>
+        <div class="note" data-note="revive"></div>
       </div>
       <div class="card">
         <h2>Not used <small>click one to add it</small></h2>
@@ -986,7 +991,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
         <div class="row" data-search="discord webhook url"><label for="webhook_url">Webhook URL</label><input class="in wide secret" id="webhook_url" data-g="webhook" data-k="webhook_url" data-secret="webhook_url_set" autocomplete="off" spellcheck="false"></div>
         <div class="row"><span class="lab"></span><button class="btn small" id="whtest">Send a test</button><button class="link" data-remove="webhook_url">Remove the URL</button></div>
         <div class="note" data-note="webhook"></div>
-        <p class="help">Discord: your channel &gt; Edit Channel &gt; Integrations &gt; Webhooks &gt; New Webhook &gt; Copy URL. Keep the URL private: anyone with it can post there.</p>
+        <p class="help big">Discord: your channel &gt; Edit Channel &gt; Integrations &gt; Webhooks &gt; New Webhook &gt; Copy URL. Keep the URL private: anyone with it can post there.</p>
       </div>
       <div class="card">
         <h2>When to post</h2>
@@ -1093,7 +1098,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
       <div class="row" data-search="let the macro pick the reader slow pc automatic switch"><label for="reader_auto">Let the macro pick the reader for this PC<br><small class="unit">It starts with Standard. If reading the screen takes over 2 seconds, five looks in a row, it switches to Fast by itself and tells you here, in the log and on Discord. Picking a reader yourself turns this off.</small></label><span class="sw"><input type="checkbox" id="reader_auto" data-g="reader" data-k="reader_auto"><span></span></span></div>
       <div class="row" data-search="use standard as a backup"><label for="reader_backup">Use Standard as a backup<br><small class="unit">With Fast in use: when no raid screen has been recognised for 12 seconds, the Standard reader has a look too (every 20 seconds at most), so a screen Fast can't read doesn't leave the macro stuck.</small></label><span class="sw"><input type="checkbox" id="reader_backup" data-g="reader" data-k="reader_backup"><span></span></span></div>
       <div class="row" id="reader-switched" hidden><label id="reader-switched-text"></label><button class="btn small" id="reader-undo" type="button">Undo</button></div>
-      <div class="row" id="reader-lang" hidden><label>Windows has no English reading pack on this PC<br><small class="unit">The Fast reader needs it. Install starts Windows' own install (Windows asks for permission); restart the PC when it says Done.</small></label><span style="display:flex;gap:6px"><button class="btn small" id="reader-lang-install" type="button">Install</button><button class="btn small" id="reader-check" type="button">Check again</button></span></div>
+      <div class="row" id="reader-lang" hidden><label>Windows has no English reading pack on this PC<br><small class="unit">The Fast reader needs it. Install does it all: Windows asks for permission once (answer Yes), then it takes a minute or two and this card says when Fast is ready.</small><br><small class="unit" id="reader-lang-state"></small></label><span style="display:flex;gap:6px"><button class="btn small" id="reader-lang-install" type="button">Install</button><button class="btn small" id="reader-check" type="button">Check again</button></span></div>
       <div class="row" data-search="compare readers test"><label>Compare readers<br><small class="unit">Reads your saved reference pictures with both readers and writes what each one read, and how long it took, into the log and into <code>reader_compare.txt</code> in the macro folder. Stop the macro first.</small></label><button class="btn small" id="reader-compare" type="button">Compare readers</button></div>
       <div class="note" data-note="reader"></div>
       <p class="help" id="reader-state"></p>
@@ -2021,6 +2026,17 @@ function dcInvite() {
   };
   row.style.marginTop = "8px"; row.append(inp, go); return row;
 }
+// v39 (XinRosa, Dec 9: a user missed the address in step 1): the Developer Portal's address is bold and a link. A click
+// asks the macro to open it in the PC's own browser (where the user is logged in to Discord), not in this window.
+const DC_LINK = "discord.com/developers/applications";
+function dcSay(text) {
+  const say = el("div", "st-say"), at = text.indexOf(DC_LINK);
+  if (at < 0) { say.textContent = text; return say; }
+  const a = el("a", "st-link", DC_LINK); a.href = "https://" + DC_LINK; a.target = "_blank"; a.rel = "noopener";
+  a.onclick = async e => { e.preventDefault(); const r = await post({ a: "open_link", which: "discord_dev" }); if (!r.ok) window.open(a.href, "_blank", "noopener"); };
+  say.append(text.slice(0, at), a, text.slice(at + DC_LINK.length));
+  return say;
+}
 function drawDc() {
   const b = $("#dc-box"), n = DC_STEPS.length; b.textContent = "";
   const top = el("div", "st-top"), all = el("button", "link", dcAll ? "One step at a time" : "View all steps");
@@ -2028,12 +2044,12 @@ function drawDc() {
   top.append(el("span", "", dcAll ? "All " + n + " steps" : "Step " + (dcStep + 1) + " of " + n + " \u00b7 " + DC_STEPS[dcStep][0]), el("span", "spacer"), all);
   b.append(top);
   if (dcAll) {
-    DC_STEPS.forEach((st, i) => { const say = el("div", "st-say"); say.append(el("b", "", (i + 1) + ". " + st[0] + ": "), st[1]); say.style.marginBottom = "8px"; b.append(say); if (i === 3) b.append(dcInvite()); });
+    DC_STEPS.forEach((st, i) => { const say = dcSay(st[1]); say.prepend(el("b", "", (i + 1) + ". " + st[0] + ": ")); say.style.marginBottom = "8px"; b.append(say); if (i === 3) b.append(dcInvite()); });
     return;
   }
   const dots = el("div", "st-dots");
   DC_STEPS.forEach((st, i) => { const d = el("button", "st-dot" + (i < dcStep ? " done" : i === dcStep ? " now" : ""), String(i + 1)); d.title = st[0]; d.setAttribute("aria-label", "Step " + (i + 1) + ": " + st[0]); d.onclick = () => { dcStep = i; drawDc(); }; dots.append(d); });
-  b.append(dots, el("div", "st-say", DC_STEPS[dcStep][1]));
+  b.append(dots, dcSay(DC_STEPS[dcStep][1]));
   if (dcStep === 3) b.append(dcInvite());
   const nav = el("div", "pbar"), back = el("button", "btn small", "Back"), next = el("button", "btn small", dcStep === n - 1 ? "Start over" : "Next");
   back.disabled = dcStep === 0; back.onclick = () => { dcStep = Math.max(0, dcStep - 1); drawDc(); };
@@ -2043,15 +2059,20 @@ function drawDc() {
 drawDc();
 $("#reader").addEventListener("change", () => { const a = $("#reader_auto"); if (a) { a.checked = false; a.dataset.dirty = "1"; } });   // (v38: a reader picked by hand: the macro no longer picks)
 $("#reader-undo").onclick = async () => { const r = await post({ a: "reader_undo" }); note("reader", r.ok ? "Back to Standard" : r.error, r.ok ? "ok" : "bad"); if (r.ok) { $("#reader").value = "standard"; $("#reader_auto").checked = false; delete lastSaved.reader; } };
-$("#reader-lang-install").onclick = async () => { const r = await post({ a: "reader_lang_install" }); note("reader", r.ok ? "The install was started: answer Windows' question, wait for Done, then restart the PC" : r.error, r.ok ? "" : "bad"); };
-$("#reader-check").onclick = async () => { await post({ a: "reader_check" }); note("reader", "Looking again...", "ok"); };
-let langAsked = false, swSeen = null;
-async function askLang() {            // (v38: the macro wanted to switch this slow PC to Fast, and Windows has no English reading pack)
-  if (langAsked) return; langAsked = true;
-  const yes = await ask("This PC reads the screen slowly. The Fast reader would be much lighter, but Windows has no English reading pack here. Install it now?", "Windows asks for permission, then installs it (a minute or two). Restart the PC when it says Done.", { readOnly: true, rows: 2, ok: "Install" });
-  if (yes === null) { post({ a: "reader_lang_later" }); return; }
-  const r = await post({ a: "reader_lang_install" });
-  note("reader", r.ok ? "The install was started: answer Windows' question, wait for Done, then restart the PC" : r.error, r.ok ? "" : "bad");
+// v39: the macro runs the install itself, waits for it and looks whether Fast is ready; the card says how it goes (render).
+$("#reader-lang-install").onclick = async () => { const r = await post({ a: "reader_lang_install", fast: false }); note("reader", r.ok ? "" : r.error, r.ok ? "" : "bad"); };
+$("#reader-check").onclick = async () => { await post({ a: "reader_check" }); note("reader", "Looking again...", ""); };   // (v39: what it found follows, see render)
+let langOpen = false, langSlowAsked = false, swSeen = null, langJobSeen = null, checkSeen = null;
+async function askLang(kind) {        // "slow" (v38): the macro wanted to switch this slow PC to Fast; "pick" (v39): Fast was picked. Windows has no English reading pack.
+  if (langOpen || (kind === "slow" && langSlowAsked)) return;
+  langOpen = true; if (kind === "slow") langSlowAsked = true;
+  const pick = kind === "pick";
+  const yes = await ask(pick ? "The Fast reader needs Windows' English reading pack, and this PC doesn't have it. Install it now?"
+                             : "This PC reads the screen slowly. The Fast reader would be much lighter, but Windows has no English reading pack here. Install it now?",
+                        "Windows asks for permission once: answer Yes. Then it takes a minute or two, and the macro tells you here when Fast is ready. Nothing else to do.", { readOnly: true, rows: 3, ok: "Install" });
+  const r = yes === null ? await post({ a: "reader_lang_later" }) : await post({ a: "reader_lang_install", fast: pick });
+  langOpen = false;
+  if (yes !== null && !r.ok) note("reader", r.error, "bad");
 }
 $("#reader-compare").onclick = async () => { const r = await post({ a: "reader_compare" }); note("reader", r.ok ? "Comparing: watch the log (it takes a minute)" : r.error, r.ok ? "ok" : "bad"); };   // v38
 $("#discord-panel").onclick = async () => { const r = await post({ a: "discord_panel" }); note("discord", r.ok ? "Posted: look in your Discord channel" : r.error, r.ok ? "ok" : "bad"); };
@@ -2118,8 +2139,20 @@ function render(s) {
     const sw = s.reader.switched; $("#reader-switched").hidden = !sw;
     if (sw) setText("reader-switched-text", "The macro switched this PC to Fast (" + sw.at + "): reading the screen took " + sw.secs + " s a look with Standard.");
     if (sw && sw.at !== swSeen) { swSeen = sw.at; const d = $("#reader"); if (d) { d.value = "fast"; delete d.dataset.dirty; delete lastSaved.reader; } }   // (XinRosa's test, Dec 9: the choice still said Standard after the macro's own switch, because it had been picked by hand a moment before)
-    $("#reader-lang").hidden = s.reader.state !== "no_language";
-    if (s.reader.lang_ask) askLang();
+    const job = s.reader.lang_job || {}, busy = ["asking", "installing", "checking"].includes(job.state);   // (v39: the install of Windows' English reading pack)
+    $("#reader-lang").hidden = s.reader.state !== "no_language" && !busy;
+    const lb = $("#reader-lang-install"); if (lb) lb.disabled = busy;
+    setText("reader-lang-state", job.state && job.state !== "ready" ? job.text + (busy ? "..." : ".") : "");
+    if (job.n !== langJobSeen) {
+      const first = langJobSeen === null; langJobSeen = job.n;
+      if (!first && job.state === "ready") {
+        note("reader", job.text + (job.fast ? ". Fast is picked." : ". Pick Fast above to use it."), "");
+        if (job.fast) { const d = $("#reader"), a = $("#reader_auto"); if (d) { d.value = "fast"; delete d.dataset.dirty; } if (a) { a.checked = false; delete a.dataset.dirty; } delete lastSaved.reader; }
+      }
+    }
+    const chk = s.reader.check || {};
+    if (chk.n !== checkSeen) { const first = checkSeen === null; checkSeen = chk.n; if (!first) note("reader", chk.text, chk.ok ? "" : "bad"); }
+    if (s.reader.lang_ask) askLang(s.reader.lang_ask);
   }
   const running = s.enabled || s.farming || s.busy, mb = $("#mainbtn");
   mb.disabled = !s.ready;

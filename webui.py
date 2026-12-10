@@ -30,7 +30,20 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what End and the queue's gem step do (more 
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {22: [
+NOTES = {41: [
+    "Marines on the Fast reader: the top bar is told by its shapes now, as in the other raids. V40 had the Standard reader read it on every look there, which is the slow way (on a slow PC, seconds each time). The Standard reader is only a net now: it reads the area counter when the Fast reader couldn't tell it for a whole second while the macro waits for an area to open. In testing that never happened.",
+    "Fast reader, all raids: an 8 or a 9 on the skull (enemies left) is told now. Before, the macro took those two numbers as \"not read\".",
+    "Fast reader, all raids: the area counter is told when its first number touches the slash (\"2/4\", \"2/3\" drawn tight). It used to come out as \"not read\" there, for seconds at a time in Marines and on some PCs in every raid.",
+    "PCs that draw the game's text a little differently (a member's 24 pictures): V40 handed the whole top bar back to the Standard reader there, which is slow on exactly those PCs. The Fast reader's shapes now fit them too: the boss bar is known, a 6 on the skull is told, and the stage's number is told from the end of the title alone, where Stage 1, 2 and 3 really differ. Only a PC that fits worse than his still gets the Standard reader for the bar.",
+    "Retry can never land on Next Tier. When the yellow Retry is found neither by its word nor by its colour, the macro clicks one fixed place as a last resort; in a won raid's window that place was the green Next Tier button. It is now a place that is on Retry in both windows (after a win and after a loss).",
+    "Slow PCs on the Fast reader: no Standard backup look while the stage the macro asked for is loading (after Next Stage, after Retry). On a slow PC the loading takes longer than the backup's 12 seconds, so the Standard reader was called right when the stage began and the stage's first keys waited for it (16 to 40 seconds in members' logs).",
+    "Geto: his health bar is known by its look when its name and numbers can't be read. On two members' PCs the macro wrote \"no health bar yet\" on every visit and gave up while it was still fighting him. Read as text first, as always; when that gives nothing, the bar's colours tell whether he is there and how much health he has left.",
+    "Game interface with icons only (the buttons without their names): the macro reads those names to find Travel, Auto and the Boss marker, so trips, the gem farm and rejoin don't work with that interface. The macro now notices it (the Travel button's planet is there, no name under it) and says so on the Health card and in the log: switch the game's interface back to the normal one.",
+    "Updates: when Windows wouldn't let the macro save its new files (\"version 40 couldn't be installed (PermissionError)\"), the update was given up at once. Something else on the PC was holding a file for a moment. The updater now tries again for a few seconds, and if it still can't, the message says what clears it: close the macro, restart your PC, open the macro again.",
+    "Quick trips (the remembered Travel click): the macro waits until the buttons on the left stand still before it clicks. After a landing they slide in from the side for a fraction of a second, and the Summon button passes the place where Travel ends up. It costs 0.06 seconds a trip.",
+    "Closing the Travel menu: the click on its red X lay just beside the X (measured on three pictures of the menu), so a menu the macro wanted closed could stay open. It is on the X now. The macro only closes that menu itself when a trip can't be made, which is rare.",
+    "\"What's new\" shows this version's notes only. A folder that had missed a few versions used to get all of them in one long list.",
+], 22: [
     "A whole new window: dashboard, pages on the left, search (Ctrl+F), themes in Customize. Every change saves by itself.",
     "Pause: stops on the spot and carries on from exactly there.",
     "Paths: make your own copy of a path, record a part, test it, edit it on a timeline, share it as a code.",
@@ -497,10 +510,12 @@ def first_look():
         STATE["wizard"] = True                 # (it stays up until finished, also once a setting is saved in it)
         return {"kind": "wizard", "v": v}
     seen = int(user.get("seen_version", 0) or 0)
-    if seen < v and v in NOTES:        # (everything new since the version last seen, the newest first)
+    if seen < v and v in NOTES:
+        # v41 (XinRosa, Dec 10, a folder last opened on V36 showing 51 lines: "feels like it repeated some old
+        # stuff"): only this version's notes, not everything since the version last seen (the window's title
+        # always said "What's new in version N").
         thanks = next((THANKS[ver] for ver in sorted(THANKS, reverse=True) if seen < ver <= v), None)
-        return {"kind": "new", "v": v, "thanks": thanks, "notes": [n for ver in sorted(NOTES, reverse=True) if seen < ver <= v
-                                                                   for n in NOTES[ver]]}
+        return {"kind": "new", "v": v, "thanks": thanks, "notes": list(NOTES[v])}
     return None
 
 

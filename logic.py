@@ -460,6 +460,13 @@ DEFAULT_CONFIG["fast_cards"] = False     # "Fast Cards Pick" (Raids page): see B
 FAST_CARD_SPOT = (0.528, 0.28)
 FAST_NEXT_SPOT = (0.5005, 0.268)
 CONFIRM_SPOT = (0.549, 0.598)             # the green Retry of the "Retry Raid?" question (same videos)
+# v41 (XinRosa, Dec 10: "It shud never hit next tier, ever"). The yellow Retry found neither by its word nor by its
+# colour: the place clicked as a last resort was (0.664, 0.764) of the window. That is Retry in a lost raid's window
+# (two buttons), but in a won raid's window (three buttons) it is the green Next Tier button (her picture: green
+# there). The two windows' Retry buttons overlap in a strip 27 pixels wide (won: 463-682, lost: 655-1066 across, in
+# the 1280x720 window; both 548-583 down): the last resort is the middle of that strip now. On her three pictures of
+# those windows it is yellow; Next Tier starts 36 pixels to its right, a lost raid's Return ends 39 to its left.
+RETRY_SPOT = (0.5234, 0.786)
 # v40 (Gosey's son's logs, Dec 9: "Retry did not take: clicking it again" after every raid on his slow PC, although
 # the question's green Retry had been clicked: his results screen is simply still up 4 s later, while the raid
 # loads). Once the green Retry was clicked, the raid IS being restarted: the yellow Retry is left alone for this
@@ -1343,7 +1350,7 @@ class Brain:
         spot = center(retry[1]) if retry else obs.yellow()
         if spot is None:
             w, h = obs.size
-            spot = (int(0.664 * w), int(0.764 * h))
+            spot = (int(RETRY_SPOT[0] * w), int(RETRY_SPOT[1] * h))
         self.stay_clicks += 1
         self.stay_clicked = now
         self.raids_back = None
@@ -1462,7 +1469,7 @@ class Brain:
         guess = None
         if spot is None:
             w, h = obs.size
-            spot = (int(0.664 * w), int(0.764 * h))
+            spot = (int(RETRY_SPOT[0] * w), int(RETRY_SPOT[1] * h))
             seen = [f"{t.strip()[:20]!r} at {center(r)[0]},{center(r)[1]}" for t, r in obs.lines
                     if phrase_score("return", normalize(t)) >= 0.8 or phrase_score("raidcompleted", normalize(t)) >= 0.8][:3]
             # v40 (zinglebob's and Mane's logs, Dec 8-9, Fast reader): this used to be written the moment the RAID

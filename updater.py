@@ -9,6 +9,7 @@ import ast
 import json
 import os
 import shutil
+import time
 import urllib.request
 from pathlib import Path
 
@@ -60,6 +61,27 @@ def _get(url, timeout=10):
     req = urllib.request.Request(url, headers={"User-Agent": "champions-bot", "Cache-Control": "no-cache"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()
+
+
+# v41 (Sincy, Dec 10: "version 40 couldn't be installed (PermissionError): still on version 39", his macro in an
+# ordinary folder in Downloads; it went through after he restarted the PC). Windows refuses to write or swap a file
+# while something else holds it: an antivirus looking at the fresh download, a copy of the macro that is still
+# closing. That usually lasts a moment, so each file is tried again for up to BUSY_FOR seconds before the update is
+# given up, and the message then says what worked for him.
+BUSY_FOR = 6.0
+
+
+def _busy(do):
+    """do(), tried again while Windows says "access denied / in use" (PermissionError), for up to BUSY_FOR seconds."""
+    until, rest = time.monotonic() + BUSY_FOR, 0.25
+    while True:
+        try:
+            return do()
+        except PermissionError:
+            if time.monotonic() >= until:
+                raise
+            time.sleep(rest)
+            rest = min(1.0, rest * 2)
 
 
 def _checked(name, data):
@@ -194,20 +216,35 @@ def check(say=print):
         backup.mkdir(parents=True, exist_ok=True)
         for name in FILES + ASSETS:
             if (ROOT / name).exists():
-                shutil.copy2(ROOT / name, backup / name)
+                _busy(lambda n=name: shutil.copy2(ROOT / n, backup / n))
         for name, data in new.items():
             tmp = ROOT / (name + ".new")
-            tmp.write_bytes(data)
-            os.replace(tmp, ROOT / name)
-        VERSION_FILE.write_text(str(remote), encoding="utf-8")
+            _busy(lambda t=tmp, d=data: t.write_bytes(d))
+            _busy(lambda t=tmp, n=name: os.replace(t, ROOT / n))
+        _busy(lambda: VERSION_FILE.write_text(str(remote), encoding="utf-8"))
         extras(url, say)
     except Exception as exc:
         say(f"Update failed while installing ({exc}): putting the old files back.")
+        left = []
         for name in FILES + ASSETS:
-            if (backup / name).exists():
-                shutil.copy2(backup / name, ROOT / name)
-        _note("bad", f"version {remote} couldn't be installed ({type(exc).__name__}): still on version {have}. Is the "
-                     "macro folder unzipped and not in a protected place?")
+            try:
+                if (backup / name).exists():
+                    _busy(lambda n=name: shutil.copy2(backup / n, ROOT / n))
+                tmp = ROOT / (name + ".new")
+                if tmp.exists():
+                    tmp.unlink()
+            except Exception:
+                left.append(name)       # (v41: one file that can't be put back no longer stops the others)
+        if isinstance(exc, PermissionError):
+            _note("bad", f"version {remote} couldn't be installed: Windows wouldn't let the macro save its files "
+                         f"(something else on this PC was holding them). Still on version {have}. Close the macro, "
+                         "restart your PC and open the macro again: that clears it. If it says this again after a "
+                         "restart, the macro folder is in a place Windows protects: move the whole folder to Downloads.")
+        else:
+            _note("bad", f"version {remote} couldn't be installed ({type(exc).__name__}): still on version {have}. Is the "
+                         "macro folder unzipped and not in a protected place?")
+        if left:
+            say(f"Couldn't put back: {', '.join(left)}.")
         return False
     say(f"Updated to version {remote}. Restarting the macro...")
     _note("ok", f"updated from version {have} to {remote}")

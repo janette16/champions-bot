@@ -4055,6 +4055,97 @@ def raid_buttons(sct, rect):
     return bool(logic.has_phrase(left, "forfeit", 0.85)) and not logic.has_phrase(left, "travel", 0.8)
 
 
+# v41 (Sincy's log and XinRosa's picture, Dec 10): the game can show its buttons as icons only, without their names.
+# The macro finds Travel, Auto and the Boss marker by those names: with that UI every landing waited its full 12
+# seconds, the gem farm never found the Boss marker, and a rejoin said "the game didn't finish loading" for two and
+# a half hours. XinRosa: "only normal ui works", and the macro should say so. When the word Travel can't be read on
+# the left, the Travel button's green planet is looked for by its picture (cut from her own town picture): it is
+# there but no white name stands under it (her normal pictures: 21% of that strip is white; her icons-only picture:
+# none) = the icons-only UI. Said in the log and on the Health card until the name is read again. Nothing else
+# changes: the macro doesn't use the picture to click.
+UI_PLANET_PNG = (
+    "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"
+)
+UI_PLANET_FIT = 0.8         # how alike (her normal pictures: 1.00, her icons-only picture: 0.885)
+UI_NAME_WHITE = 0.04        # at most this share of white under the planet for "no name there"
+UI_ICONS = {"at": None, "told": -1e9, "pic": None}
+UI_ICONS_TEXT = ("the game shows its buttons without their names (icons only). The macro reads those names to find "
+                 "Travel, Auto and the Boss marker, so trips, the gem farm and rejoin don't work like this. Switch the "
+                 "game's interface back to the normal one, with the names under the buttons.")
+
+
+def ui_icons_only(img):
+    """True when the window picture has the Travel button's planet on the left with no name under it (see above)."""
+    try:
+        if img is None or (img.shape[1], img.shape[0]) != FIXED_SIZE:
+            return False
+        t = UI_ICONS["pic"]
+        if t is None:
+            t = UI_ICONS["pic"] = cv2.imdecode(np.frombuffer(base64.b64decode("".join(UI_PLANET_PNG)), np.uint8), cv2.IMREAD_COLOR)
+        h, w = img.shape[:2]
+        y0 = int(0.1 * h)
+        strip = img[y0:int(0.8 * h), 0:int(0.2 * w), :3]
+        _lo, fit, _p, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(np.ascontiguousarray(strip), t, cv2.TM_CCOEFF_NORMED))
+        if not np.isfinite(fit) or fit < UI_PLANET_FIT:
+            return False
+        th, tw = t.shape[:2]
+        under = strip[y + th + 1:y + th + 19, max(0, x - 6):x + tw + 6]
+        if under.shape[0] < 12:
+            return False
+        return float((under.min(axis=2) > 200).mean()) <= UI_NAME_WHITE
+    except Exception:
+        return False
+
+
+def ui_icons_look(sct, rect, who=None):
+    """Called when the word Travel can't be read on the left: notes the icons-only UI if that is why."""
+    try:
+        found = ui_icons_only(grab(sct, rect))
+    except Stopped:
+        raise
+    except Exception:
+        found = False
+    if not found:
+        return False
+    UI_ICONS["at"] = mono()
+    if mono() - UI_ICONS["told"] > 600:
+        UI_ICONS["told"] = mono()
+        log("!! " + (f"{who}: " if who else "") + UI_ICONS_TEXT)
+    return True
+
+
 def town_travel(sct, rect, town, key, open_menu=True, who="Go to gem spot"):
     """town_travel_once, up to three times: a trip that didn't happen (the game froze for a moment after the click
     on Travel, so no loading screen came) is tried again from the Travel button. If the first try did get there
@@ -4086,10 +4177,12 @@ def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot")
             in_raid_told(who)           # (v34: a raid's buttons: no Travel there, and Store sits in its place)
             return False
         if hit:
+            UI_ICONS["at"] = None       # (v41: the name is read: not the icons-only UI, or no longer)
             a, b, c, d = word_in_piece(hit[0], hit[1], "travel")     # (v40: "Travel Summon" read as one piece)
             places["button"] = ((a + c) // 2, int(b - 1.6 * (d - b)))
             click_quick(*places["button"])
         else:
+            ui_icons_look(sct, rect, who)                            # (v41: is it the icons-only UI?)
             goto_click(sct, rect, "travel", ["travel"], region=(0, 0.1, 0.2, 0.8), quick=True)
         pause(0.7)                      # (the menu's list slides in: 0.5 s in his video; was 1.5)
         return True
@@ -4273,6 +4366,36 @@ def travel_return_seen(sct, rect, pt):
         return False
 
 
+HUD_STILL = 3.0         # the picture at the Travel button changes by less than this (0-255, on average) when it stands still
+HUD_LOOKS = 8           # ...looked at this many times at most, HUD_EVERY seconds apart
+HUD_EVERY = 0.06
+
+
+def hud_settled(sct, rect, pt):
+    """v41 (XinRosa, Dec 10: "make it wait cus its really fast anyway not worth the risk"). After a landing, and
+    after a menu is closed, the buttons on the left slide in from the side for about 0.2 s; the Summon button passes
+    the place where Travel ends up. The quick trip clicks Travel's remembered place without reading: this waits
+    until the picture there has stopped changing (two looks HUD_EVERY apart that are the same: the middle of the
+    button, where nothing of the game shows through). True when it stands still; False when it still moved after
+    HUD_LOOKS looks (the click is made anyway, as before)."""
+    try:
+        half = max(8, int(0.014 * rect["width"]))
+        box = {"left": max(rect["left"], int(pt[0]) - half), "top": max(rect["top"], int(pt[1]) - half),
+               "width": 2 * half, "height": 2 * half}
+        before = grab(sct, box).astype(np.int16)
+        for _ in range(HUD_LOOKS):
+            pause(HUD_EVERY)
+            now = grab(sct, box).astype(np.int16)
+            if now.shape == before.shape and float(np.abs(now - before).mean()) < HUD_STILL:
+                return True
+            before = now
+        return False
+    except Stopped:
+        raise
+    except Exception:
+        return False
+
+
 def travel_fast(sct, rect, town, key, who):
     """A trip by the remembered places (v25, XinRosa: "trips much faster"): the Travel button, the town in the
     list, its Travel button, clicked one after the other without reading, when all three were found by reading on
@@ -4311,6 +4434,7 @@ def travel_fast(sct, rect, town, key, who):
             #  goes as before, without a reading)
             in_raid_told(who)
             return False
+        hud_settled(sct, rect, pts[0])  # (v41: not while the left buttons are still sliding in)
         click_snap(*pts[0])
         pause(0.55)                     # (the menu's list slides in: 0.5 s in XinRosa's video)
     # v40: the town must be where it was before its place is clicked (see travel_town_there). Looked at twice, a
@@ -4349,10 +4473,17 @@ def travel_fast(sct, rect, town, key, who):
 def travel_menu_open(sct, rect):
     return goto_find(sct, rect, ["coming soon", "home base"], (0, 0.15, 0.3, 1.0)) is not None
 
+# v41: where the Travel menu's red X is clicked. It was (0.982, 0.09) of the window = (1257, 65) at 1280x720: on
+# XinRosa's three pictures of the menu (Dec 10) the X's red body is 1211-1253 across and 69-104 down, so that click
+# lay outside it, on the dark sky (measured: not red on any of them). (0.961, 0.121) = (1230, 87) is on the X in
+# all three.
+TRAVEL_X = (0.961, 0.121)
+
+
 def close_travel_menu(sct, rect):
     # (v40: a menu the Fast reader doesn't see stayed open, and every click after it went wrong: see fast_missed)
     if travel_menu_open(sct, rect) or fast_missed(sct, rect, ["coming soon", "home base"], (0, 0.15, 0.3, 1.0)):
-        click_at(rect["left"] + int(0.982 * rect["width"]), rect["top"] + int(0.09 * rect["height"]))
+        click_at(rect["left"] + int(TRAVEL_X[0] * rect["width"]), rect["top"] + int(TRAVEL_X[1] * rect["height"]))
         pause(1.0)
 
 
@@ -5592,8 +5723,71 @@ def set_auto_attack(sct, rect, want, who, was=None):
     return on == want
 
 
+# v41 (Pulse's and damwyd's logs, Dec 8-9: "no health bar yet" on every visit to Geto, on both PCs; one visit was
+# given up while the screen said "In combat | 348DPS"). His bar was only known by reading its name and its numbers.
+# It is also known by its look now, in the 1280x720 window, where it always sits at the same place: a long bar under
+# the top of the window, light blue where he has health left and dark blue where he doesn't, with its yellow
+# numbers in the middle. XinRosa's two pictures of it (Dec 10: nearly full, and at 0): the bar's colours cover 90%
+# and 94% of that strip and there are 256 and 181 yellow pixels where the numbers stand; on the 120 other pictures
+# kept so far the strip is covered 53% at most with no yellow, or has yellow with 19% covered. How much of the bar
+# is light gives his health as a share (hers: 100% and 0%).
+GETO_BAR_ROWS = (86, 93)        # the health bar's rows and columns in the 1280x720 window
+GETO_BAR_COLS = (410, 872)
+GETO_BAR_MID = (590, 700)       # ...the numbers stand over this part of it
+GETO_NUM_BOX = (560, 78, 720, 100)
+GETO_BAR_COVER = 0.75           # this much of the strip has the bar's two colours
+GETO_BAR_YELLOW = 60            # this many yellow pixels where the numbers are
+GETO_BAR_TOLD = {"pic": False}
+
+
+def geto_bar_look(img):
+    """Geto's health bar by its look: the share of health left (0.0 to 1.0), or None when no such bar is there (or
+    this isn't the 1280x720 window)."""
+    try:
+        if img is None or (img.shape[1], img.shape[0]) != FIXED_SIZE:
+            return None
+        (y0, y1), (x0, x1) = GETO_BAR_ROWS, GETO_BAR_COLS
+        sub = img[y0:y1, x0:x1, :3].astype(np.int16)
+        b, g, r = sub[..., 0], sub[..., 1], sub[..., 2]
+        light = (b > 200) & (g > 140) & (r > 80) & (b - r > 60)
+        dark = (b > 60) & (b < 115) & (g > 25) & (g < 60) & (r > 15) & (r < 45)
+        keep = np.ones(x1 - x0, bool)
+        keep[GETO_BAR_MID[0] - x0:GETO_BAR_MID[1] - x0] = False
+        bar = (light | dark)[:, keep]
+        if float(bar.mean()) < GETO_BAR_COVER:
+            return None
+        nx0, ny0, nx1, ny1 = GETO_NUM_BOX
+        box = img[ny0:ny1, nx0:nx1, :3].astype(np.int16)
+        yellow = int(((box[..., 2] > 225) & (box[..., 1] > 140) & (box[..., 1] < 235) & (box[..., 0] < 90)).sum())
+        if yellow < GETO_BAR_YELLOW:
+            return None
+        return float(light[:, keep].sum()) / max(1, int(bar.sum()))
+    except Exception:
+        return None
+
+
 def geto_bar(sct, rect):
-    """Geto's health bar at the top ("Spirit User", 48,513/48,513): (hp, max) or None."""
+    """Geto's health bar at the top ("Spirit User", 48,513/48,513): (hp, max) or None. Read as text; where that
+    gives nothing, by its look (v41, see geto_bar_look): then as (percent, 100)."""
+    got = geto_bar_text(sct, rect)
+    if got is not None:
+        return got
+    try:
+        share = geto_bar_look(grab(sct, rect))
+    except Stopped:
+        raise
+    except Exception:
+        share = None
+    if share is None:
+        return None
+    if not GETO_BAR_TOLD["pic"]:
+        GETO_BAR_TOLD["pic"] = True
+        log("(Geto: his health bar is there but its name or numbers couldn't be read: it is told by its look, his "
+            "health as a share of the bar)")
+    return (0 if share < 0.02 else max(1, int(round(share * 100)))), 100
+
+
+def geto_bar_text(sct, rect):
     lines = lines_in(sct, rect, (0.2, 0.0, 0.8, 0.2))
     if not logic.has_phrase(lines, "spirit user", 0.8):
         return None
@@ -5791,7 +5985,8 @@ def geto_run(hwnd, rect, who="Geto", in_champion=False, give_up_at=None):
                 if mono() - told1 > 30:
                     told1 = mono()
                     b2 = geto_bar(sct, rect)
-                    log(f"{who}: still fighting" + (f" ({b2[0]:,}/{b2[1]:,})" if b2 else ""))
+                    log(f"{who}: still fighting" + ((f" (about {b2[0]}% of his health left)" if b2[1] == 100
+                                                     else f" ({b2[0]:,}/{b2[1]:,})") if b2 else ""))
                 pause(0.7)              # (v34: no gem reading during the fight: before it, while waiting for him, and
                 #                          after it by whatever runs next: the gem farm, a raid's stage 1, the next wait)
         if just_died is None:
@@ -7385,97 +7580,107 @@ def read_hud(img, read=None, fast=None):
 # A piece that fits no known digit well and clearly gives "not read" for that number (never a guess: a wrong 0 would
 # say the area is cleared). On XinRosa's 26 pictures with a top bar it was never wrong, and right in 3 where the
 # Standard reader read nothing. The shapes below were cut from those pictures (0 to 6 and "/"), the 7 from her first
-# Curse City raid with the Fast reader (where it had come out as "not read", as it should). 8 and 9 come when
-# pictures with them are there; until then an 8 or 9 is "not read", which the macro takes as it takes a look that
-# read nothing.
+# Curse City raid with the Fast reader (where it had come out as "not read", as it should).
+# v41: the 8 and the 9 from her Marines pictures (Dec 10: marines_skull_8, two with a 9). Checked on all 122
+# pictures kept so far (hers, Denn's): nothing that was told before is told differently, the smallest lead of a told
+# digit over the next best is 0.24.
 BAR_PILLS = {"skull": (540, 48, 569, 72), "area": (726, 48, 763, 72)}      # the text part of the two pills
 BAR_GW, BAR_GH = 12, 16          # every piece is brought to this size before it is compared
 BAR = {"shapes": None, "titles": None, "bad": False, "misses": 0, "told": False}
+# how well a piece must fit: the title's picture; a digit's shape (a 0 more strictly); its lead over the next best
+# shape; the stage's number at the end of the title and its lead over the other two numbers.
+# v41 (Denn_8's 24 pictures: his PC draws the game's text a touch differently). Until V40 these were 0.85 / 0.82 /
+# 0.90 / 0.12 and the stage was the title picture that fitted best as a whole. On his PC that left "Raid - Boss"
+# unknown (it fits at 0.84), a 6 on the skull untold (0.80, the next best shape 0.63) and "Stage 3" ahead of "Stage 1"
+# by 0.011 only, so his PC was sent back to the Standard reader for the whole bar (bar_weak). Now: 0.82 / 0.78 /
+# 0.90 with a lead of 0.15 (wider than before: on the 160 pictures and clip frames kept so far the smallest lead of
+# a told digit is 0.24 on hers and 0.17 on his, his 6), and the stage's number is told from the title's last
+# characters alone (bar_stage), where
+# the three titles really differ: its lead over the next number is 0.31 or more on XinRosa's pictures and 0.27 or
+# more on his. With these, every one of his pictures is told as it is named, and nothing of hers is told differently.
+BAR_NEED = {"title": 0.82, "char": 0.78, "zero": 0.90, "lead": 0.15, "stage": 0.80, "stage_lead": 0.15}
+BAR_TAIL = 16           # the title's last columns: where its number stands
 BAR_SHAPES_DATA = (
-    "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"
+    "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"
 )
 
 
@@ -7528,14 +7733,50 @@ def bar_glyphs(gray, which, dx=0, dy=0):
     return out
 
 
+def bar_unmerge(gray, pieces, dx=0, dy=0):
+    """v41: the area counter's first digit and its slash come out as ONE bright piece when they touch: the 2 of
+    "2/3" on Denn_8's PC (two of his pictures), and "2/4" in XinRosa's Marines clip of Dec 10 whenever the orange
+    roof stood behind the pill (3 seconds of it in stage 2). Exactly that case is cut apart here: two tall pieces,
+    the first as wide as two characters, the second a character. The wide one is cut at its darkest column and the
+    three pieces are given back, left to right; each still has to fit a known shape as well and as clearly as any
+    other (bar_char), and together they have to make "digit/digit". None for anything else."""
+    tall = [g for g in pieces if g[3] >= 8]
+    if len(tall) != 2:
+        return None
+    (x, y, w, h, _p), last = tall[0], tall[1]
+    if not (13 <= w <= 17 and 11 <= h <= 13 and 4 <= y <= 8 and 10 <= last[3] <= 13 and 4 <= last[1] <= 8
+            and 3 <= last[2] <= 10 and last[0] >= x + w):
+        return None
+    x0, y0, x1, y1 = BAR_PILLS["area"]
+    g = gray[y0 + dy:y1 + dy, x0 + dx:x1 + dx].astype(np.float32)
+    lo, hi = np.percentile(g, 25), np.percentile(g, 99)
+    sub = np.clip((g[y:y + h, x:x + w] - lo) / max(1.0, hi - lo), 0, 1)
+    cut = int(np.argmin(sub.sum(axis=0)[5:w - 5])) + 5
+    out = []
+    for part, off in ((sub[:, :cut], 0), (sub[:, cut:], cut)):
+        rows, cols = np.where(part.max(axis=1) > 0.5)[0], np.where(part.max(axis=0) > 0.5)[0]
+        if len(rows) == 0 or len(cols) == 0:
+            return None
+        b = part[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]
+        if not (10 <= b.shape[0] <= 13 and 3 <= b.shape[1] <= 10):
+            return None
+        p = cv2.resize(b, (BAR_GW, BAR_GH), interpolation=cv2.INTER_AREA)
+        p = p - p.mean()
+        norm = float(np.linalg.norm(p))
+        if norm <= 0:
+            return None
+        out.append((x + off + int(cols[0]), y + int(rows[0]), int(b.shape[1]), int(b.shape[0]), p / norm))
+    return out + [last]
+
+
 def bar_char(glyph, shapes):
     """The character a bright piece is, or None when no known shape fits it well and clearly."""
     _x, _y, w, _h, p = glyph
     scores = sorted(((float((t * p).sum()) - 0.08 * max(0.0, abs(w - tw) - 1), ch) for ch, (t, tw) in shapes.items()),
                     reverse=True)
     best, second = scores[0], scores[1]
-    need = 0.90 if best[1] == "0" else 0.82          # (a wrong 0 would say "all enemies are down")
-    return best[1] if best[0] >= need and best[0] - second[0] >= 0.12 else None
+    need = BAR_NEED["zero"] if best[1] == "0" else BAR_NEED["char"]      # (a wrong 0 would say "all enemies are down")
+    return best[1] if best[0] >= need and best[0] - second[0] >= BAR_NEED["lead"] else None
 
 
 def bar_title(gray, titles):
@@ -7554,6 +7795,29 @@ def bar_title(gray, titles):
     return best
 
 
+def bar_stage(gray, titles, dx=0, dy=0):
+    """The stage's number (1, 2 or 3) told from the end of the title alone, or None when it isn't clear (see
+    BAR_NEED). dx, dy: how far the title stands from its usual place (bar_title)."""
+    scores = []
+    for key in ("1", "2", "3"):
+        picture, counts, (tx, ty) = titles[key]
+        h, w = picture.shape
+        t, m = picture[:, w - BAR_TAIL:], counts[:, w - BAR_TAIL:]
+        x, y, best = tx + dx + w - BAR_TAIL, ty + dy, -1.0
+        for ox in (-1, 0, 1):
+            for oy in (-1, 0, 1):
+                win = gray[y + oy:y + oy + h, x + ox:x + ox + BAR_TAIL]
+                if win.shape != t.shape:
+                    continue
+                r = np.nan_to_num(cv2.matchTemplate(win, t, cv2.TM_CCOEFF_NORMED, mask=m), nan=-1.0, posinf=-1.0, neginf=-1.0)
+                best = max(best, float(r[0, 0]))
+        scores.append((best, key))
+    scores.sort(reverse=True)
+    if scores[0][0] < BAR_NEED["stage"] or scores[0][0] - scores[1][0] < BAR_NEED["stage_lead"]:
+        return None
+    return int(scores[0][1])
+
+
 def bar_shapes(img):
     """The top bar by its shapes: {"title", "area", "enemies", "timer": None} like logic.parse_hud gives (a number
     that can't be told is None), or None when no top bar is there, it is still sliding in, or this isn't the
@@ -7565,10 +7829,15 @@ def bar_shapes(img):
         return None
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
     t = bar_title(gray, titles)
-    if t is None or t[1] < 0.85 or abs(t[2][0]) > 2 or abs(t[2][1]) > 2:
+    if t is None or t[1] < BAR_NEED["title"] or abs(t[2][0]) > 2 or abs(t[2][1]) > 2:
         return None
     key, _fit, (dx, dy) = t
     BAR["fit"] = _fit                    # (v40: how well the title fits on this PC, see fast_hud)
+    if key != "boss":
+        stage = bar_stage(gray, titles, dx, dy)      # (v41: the number by the title's end alone)
+        if stage is None:
+            return None
+        key = str(stage)
     hud = {"title": ("boss",) if key == "boss" else ("stage", int(key)), "area": None, "enemies": None, "timer": None}
     for which in ("skull", "area"):
         pieces = bar_glyphs(gray, which, dx, dy)
@@ -7576,7 +7845,9 @@ def bar_shapes(img):
             continue
         chars = [g for g in pieces if 10 <= g[3] <= 13 and 4 <= g[1] <= 8 and 3 <= g[2] <= 10]
         if len(chars) != len([g for g in pieces if g[3] >= 8]):
-            continue                                  # (something else bright in the pill: not believed)
+            chars = bar_unmerge(gray, pieces, dx, dy) if which == "area" else None     # (v41: "2/" in one piece)
+            if not chars:
+                continue                              # (something else bright in the pill: not believed)
         text = [bar_char(g, shapes) for g in chars]
         if not text or None in text:
             continue
@@ -7785,7 +8056,11 @@ def bar_as_lines(hud):
 # titles all fit under BAR_WEAK_GOOD draws the text that way: there the Standard reader reads the top bar for the
 # rest of the run, as it did before v38 (a small piece of the window; everything else stays on Fast). One title
 # fitting at BAR_WEAK_GOOD or better settles that the shapes fit this PC, for the whole run.
-BAR_WEAK_GOOD = 0.95
+# v41: with the wider limits and the stage's number told from the title's end (BAR_NEED, bar_stage), a PC like his
+# is told right by the shapes: every one of his 24 pictures comes out as it is named. So the line below which a PC
+# is handed back to the Standard reader moves from 0.95 down to 0.86 (his titles: 0.88 to 0.90): only a PC that
+# fits worse than his still goes that way.
+BAR_WEAK_GOOD = 0.86
 BAR_WEAK_LOOKS = 20
 BAR_WEAK = {"n": 0, "good": False, "off": False, "best": 0.0}
 
@@ -7804,7 +8079,7 @@ def bar_weak(fit):
         return False
     BAR_WEAK["off"] = True
     log(f"(top bar: on this PC the game's text is drawn a little differently (the bar's title fits its picture at "
-        f"{BAR_WEAK['best']:.2f} at best in {BAR_WEAK['n']} looks; {BAR_WEAK_GOOD} or more on most PCs): the Standard "
+        f"{BAR_WEAK['best']:.2f} at best in {BAR_WEAK['n']} looks; {BAR_WEAK_GOOD} or more is needed): the Standard "
         "reader reads the top bar for the rest of this run. Send me this line.)")
     return True
 
@@ -8468,16 +8743,35 @@ def reader_pick(read_secs):
     threading.Thread(target=post, daemon=True, name="reader-note").start()
 
 
+def stage_coming(brain, now):
+    """v41 (Denn_8's and Gosey's son's logs, Dec 9: Standard backups of 16 to 40 s on their PCs). True while the
+    macro is waiting for the stage it asked for itself: it clicked Next Stage or Retry (or picked the card) and the
+    game is loading. Nothing is recognised then because there is nothing to recognise, and on a slow PC that takes
+    longer than BACKUP_AFTER: the Standard reader was called right when the stage began, and the stage's first keys
+    waited for it. No backup in that stretch: the brain's own window for it (25 s after Next Stage, 90 s after
+    Retry: expect_for), after which the backup counts again."""
+    try:
+        since, span = getattr(brain, "expect_since", None), getattr(brain, "expect_for", 0) or 0
+        want = getattr(brain, "expect", None)
+        return bool(want in (1, 2, 3, "boss") and since is not None and 0.0 <= now - since < span
+                    and getattr(brain, "stage", None) != want)
+    except Exception:
+        return False
+
+
 def reader_backup_due(brain):
     """True when this whole look should be read by the Standard reader although Fast is in use: "Use Standard as a
     backup" is on (it is unless switched off), and no raid screen has been recognised for BACKUP_AFTER seconds of
     looking (the Fast reader may be missing what is on the screen; v39: the time a path part was walked isn't
-    counted, see BACKUP_GAP). At most every BACKUP_EVERY seconds."""
+    counted, see BACKUP_GAP; v41: not while the stage the macro asked for is loading, see stage_coming). At most
+    every BACKUP_EVERY seconds."""
     cfg = SHARED.get("cfg") or {}
     if READER["use"] != "fast" or not cfg.get("reader_backup", True) or not ENABLED:
         return False
     known, now = getattr(brain, "known_at", None), mono()
     if known is None or now - known < BACKUP_AFTER or now - PICK["backup_at"] < BACKUP_EVERY:
+        return False
+    if stage_coming(brain, now):
         return False
     unseen = looking_since(known, now)
     if unseen < BACKUP_AFTER:
@@ -10556,6 +10850,8 @@ def startup_checks():
             out.append(("Update", upd[0], upd[1]))
     except Exception:
         pass
+    if UI_ICONS["at"] is not None:          # (v41: the game's icons-only UI was seen and the name not read since)
+        out.append(("Game interface", "bad", UI_ICONS_TEXT))
     if CRASH.get("ocr_died", 0) >= 2:       # (v37: the screen reader's loading died at the last starts)
         out.append(("Screen reader", "bad", f"the last {CRASH['ocr_died']} starts stopped while it loaded. "
                     + OCR_FIX))
@@ -12627,27 +12923,61 @@ def look(sct, runner, brain, cfg, shot=False):
 
 
 # v40 (Denn_8's log, Dec 9 22:10-22:23, his first Marines raids on the Fast reader): in every stage the wait for
-# area 2 ended after 20 s with "can't see area 2 opening" or only when the counter already said 3/4 (the top bar's
-# 1/4 and 2/4 weren't told by their shapes; 3/4 and 4/4 were), and the boss stage's bar wasn't known at all: 13 s,
-# then the Standard backup. The shapes were cut from Curse City and Fire Clan pictures (x/3); Marines is the one
-# raid with x/4 and there is no picture of it yet. Until there is: in Marines the top bar is read by the Standard
-# reader, as it always was before v38. The Fast reader still reads everything else.
+# area 2 ended after 20 s with "can't see area 2 opening". V40 answered with a patch: in Marines the whole top bar
+# was read by the Standard reader on every look. His pictures then showed it was his PC (it draws the game's text
+# differently, see bar_weak), not Marines.
+# v41 (XinRosa's Marines pictures, Dec 10, 32 of them: every area of every stage, the boss, the skull 0 to 9): on a
+# PC like hers the shapes tell Marines' bar as they tell the others': the title, 1/4, 2/4, 3/4, the boss's 1/1 and
+# (with the 8 and 9 added) every skull number. One thing they can't: when area 4 opens, a bright blue sparkle of the
+# game lies over the left of the area pill in all three of her pictures (the pin and the first 4), and the pieces
+# can't be cut apart. The Standard reader read "4/4" on exactly those pictures in her runs. So the patch is gone and
+# only this is left: in a raid whose areas open by the counter (Marines: four areas), while a part is waiting for
+# an area to open and the bar's shapes give the title but not the area counter, the Standard reader reads the bar
+# for that look and its area counter is taken.
+# Her clips of the same day (one Marines raid on this build, 60 pictures a second) then showed what the sparkle
+# is: a flash of about a tenth of a second at the moment the counter changes, twice more in the next second, and
+# the counter is told by its shape on every picture in between. So the next look, a quarter of a second later,
+# tells it, and asking the Standard reader at once (as the first build of this did: once in her raid) only costs
+# time, seconds on a slow PC. It is asked only when the counter has stayed untold for BAR_TEXT_AFTER seconds of
+# such looks: the net for whatever isn't known yet.
 BAR_TEXT_RAIDS = ("marines",)
-BAR_TEXT = {"told": False}
+BAR_TEXT_AFTER = 1.0            # the counter untold this long (title told, a part waiting): the Standard reader
+BAR_TEXT_EVERY = 0.4            # seconds between two such reads at most
+BAR_TEXT = {"told": False, "at": -1e9, "n": 0, "since": None}
 
 
-def bar_by_text(brain):
-    """True when, with the Fast reader in use, this raid's top bar has to be read by the Standard reader (see
-    above): the raid being played is one of BAR_TEXT_RAIDS, or its stages have four areas."""
-    if READER["use"] != "fast":
+def bar_area_due(brain, hud, gate):
+    """True when the Standard reader should read the area counter on this look (see above)."""
+    if (READER["use"] != "fast" or not gate or BAR_WEAK["off"] or BAR["misses"] >= 3
+            or not hud or hud.get("title") is None or hud.get("area") is not None
+            or (getattr(brain, "raid_kind", None) not in BAR_TEXT_RAIDS and getattr(brain, "raid_total", None) != 4)):
+        BAR_TEXT["since"] = None        # (not on Fast, nothing waited for, the counter is told, or no bar)
         return False
-    if getattr(brain, "raid_kind", None) not in BAR_TEXT_RAIDS and getattr(brain, "raid_total", None) != 4:
-        return False
+    now = mono()
+    if BAR_TEXT["since"] is None:
+        BAR_TEXT["since"] = now
+    return now - BAR_TEXT["since"] >= BAR_TEXT_AFTER and now - BAR_TEXT["at"] >= BAR_TEXT_EVERY
+
+
+def bar_area_text(img, hud, hud_lines):
+    """The same look with the area counter as the Standard reader reads it: (hud, lines). Unchanged when it reads
+    no counter either."""
+    BAR_TEXT["at"] = mono()
+    try:
+        got, _lines = read_hud(img, read=standard_lines, fast=False)
+    except Stopped:
+        raise
+    except Exception:
+        return hud, hud_lines
+    area = got.get("area") if got else None
+    if not area:
+        return hud, hud_lines
+    BAR_TEXT["n"] += 1
     if not BAR_TEXT["told"]:
         BAR_TEXT["told"] = True
-        log("(Marines on the Fast reader: its top bar is read by the Standard reader; the Fast reader's shapes for "
-            "the bar don't know this raid's x/4 counter yet)")
-    return True
+        log(f"(top bar: the area counter couldn't be told by its shape for {BAR_TEXT_AFTER:g} second: the Standard "
+            f"reader read it: {area[0]}/{area[1]}. Only such looks are read that way. Send me this line.)")
+    return dict(hud, area=area), list(hud_lines) + [(f"{area[0]}/{area[1]}", BAR_PILLS["area"])]
 
 
 def look_inner(sct, runner, brain, cfg, shot=False):
@@ -12780,10 +13110,12 @@ def look_inner(sct, runner, brain, cfg, shot=False):
             hud["cards_pic"] = True                   # (the brain: these cards have landed, no waiting for them)
     elif loaded is False and not full:
         hud, hud_lines = logic.parse_hud([]), []      # (v33: the old stage / the loading screen: no bar to believe)
-    elif backup or bar_by_text(brain):
+    elif backup:
         hud, hud_lines = read_hud(img, read=standard_lines, fast=False)
     else:
         hud, hud_lines = read_hud(img)
+        if bar_area_due(brain, hud, gate):            # (v41: Marines' area counter under the sparkle)
+            hud, hud_lines = bar_area_text(img, hud, hud_lines)
     if loaded is not None:
         hud["loaded"] = loaded
     if after and window_up is not None and PICS["since"] is not None:

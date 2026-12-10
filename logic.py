@@ -317,6 +317,24 @@ DEFAULT_CONFIG["speedrun"]["curse_path1"] = dict(
                   {"gate": 3, "by": "skull", "gap": 0, "keys": copy.deepcopy(_X2_P4)}]
               for n in ("1", "2", "3")})
 
+# PATH FOR SLOW PC/LAPTOP, v40 (XinRosa, Dec 10 02:22: "same pathes and everything as default, only difference is the
+# part 4. Because in default laggy people have trouble with part 4, so here's a good part 4 for laggy people";
+# "Name this path: Path for Slow PC/Laptop"). Curse City's second built-in path: Default's parts 1, 2 and 3, its
+# boss and its settings; part 4 is her recording "part 4 curse for laggy ppl" of 02:20 (two dashes, a short W,
+# then W and D held together for 3.2 s: no single key taps to miss on a PC that stutters), brought in by the
+# macro's own importer (champions.recording_keys). It waits for area 2's enemies to be cleared, as Default's does.
+_SLOW_P4 = [[0.0, "q", 0.143], [0.642, "q", 0.146], [1.76, "w", 0.54], [2.788, "w", 3.168], [2.793, "d", 3.181]]
+DEFAULT_CONFIG["speedrun"]["curse_slow"] = dict(
+    copy.deepcopy(DEFAULT_CONFIG["speedrun"]["curse_path1"]),
+    timeline={n: [{"gate": None, "gap": 0, "keys": copy.deepcopy(_NEW_P1)},
+                  {"gate": None, "gap": 0, "keys": copy.deepcopy(_X2_P2)},
+                  {"gate": 2, "by": "skull", "gap": 0, "keys": copy.deepcopy(_X2_P3)},
+                  {"gate": 3, "by": "skull", "gap": 0, "keys": copy.deepcopy(_SLOW_P4)}]
+              for n in ("1", "2", "3")})
+# Curse City's built-in paths: the key saved as "path" -> (its name, its section in "speedrun"). In this order in
+# the window's list. (champions.BUILTIN_PATHS is this.)
+CURSE_PATHS = {"1": ("Default", "curse_path1"), "slow": ("Path for Slow PC/Laptop", "curse_slow")}
+
 # FIRE CLAN (a second raid, v24; its one built-in path, "Default").
 # v33 (XinRosa, Dec 7 17:12): her "Fire camp entire raid excluding boss" recording replaces the path of Dec 5 (W
 # 5.55 s from the stage's start, then W 3.71 s when area 2 opened). Three parts, cut at her three jumps (the jumps
@@ -442,6 +460,11 @@ DEFAULT_CONFIG["fast_cards"] = False     # "Fast Cards Pick" (Raids page): see B
 FAST_CARD_SPOT = (0.528, 0.28)
 FAST_NEXT_SPOT = (0.5005, 0.268)
 CONFIRM_SPOT = (0.549, 0.598)             # the green Retry of the "Retry Raid?" question (same videos)
+# v40 (Gosey's son's logs, Dec 9: "Retry did not take: clicking it again" after every raid on his slow PC, although
+# the question's green Retry had been clicked: his results screen is simply still up 4 s later, while the raid
+# loads). Once the green Retry was clicked, the raid IS being restarted: the yellow Retry is left alone for this
+# long. Still on the results screen after that: it is clicked again, as it always was.
+CONFIRM_TOOK = 12.0
 DEFAULT_CONFIG["auto_raid"] = "curse"      # the raid Auto raid goes into (and whose path the raid macro plays):
 DEFAULT_CONFIG["fire_tier"] = 1            # "curse" (tier: auto_tier), "fire" (fire_tier), "ant" (ant_tier),
 DEFAULT_CONFIG["ant_tier"] = 1             # "marines" (marines_tier)
@@ -547,6 +570,34 @@ def has_phrase(lines, phrase, threshold=0.8):
 def center(rect):
     x0, y0, x1, y1 = rect
     return ((x0 + x1) // 2, (y0 + y1) // 2)
+
+
+def tier_of(text):
+    """The N of "(Tier N)" in a piece of text read off the results window, 1 to 30, or None. The "Next Tier"
+    button is not a tier (v40, see on_results)."""
+    if "nexttier" in normalize(text):
+        return None
+    m = re.search(r"tier\W*([0-9oO]{1,2})\b", text, re.I)
+    if not m:
+        return None
+    digits = m.group(1).replace("o", "0").replace("O", "0")
+    return int(digits) if digits.isdigit() and 1 <= int(digits) <= 30 else None
+
+
+# v40 (XinRosa's own log, Dec 9 20:32: her first lost raid on the Fast reader. The "Out of Time" window stood there
+# for 8 minutes and Retry was never clicked). A lost raid's window has no "Raid Completed" title: it was known only
+# by the words on its two buttons, and Windows' reader doesn't read white letters on the yellow Retry button (her
+# reader comparison: "Retry" not read on any picture at any zoom; "Return" only at the biggest). What it does read,
+# at every zoom, is what the window is made of: these headings. "Obtained Rewards" and two more of them = the
+# results window, whatever its title and buttons came out as.
+RESULTS_BODY = ("your stats", "current party", "your mvps", "damage dealt", "enemies defeated")
+
+
+def results_body(lines):
+    """True when the text read shows the results window by its headings (see RESULTS_BODY)."""
+    if not has_phrase(lines, "obtained rewards", 0.8):
+        return False
+    return sum(1 for p in RESULTS_BODY if has_phrase(lines, p, 0.8)) >= 2
 
 
 STAY_JUMP = 540     # "Stay and Retry": seconds between two jumps while it waits on the results screen (9 min)
@@ -796,9 +847,18 @@ def choose_card(cards, priorities, rng=random):
 # ---- the brain --------------------------------------------------------------------------------------------------
 
 class Observation:
-    def __init__(self, lines, hud, size, now, green=None, yellow=None, red=None, wins=None):
+    def __init__(self, lines, hud, size, now, green=None, yellow=None, red=None, wins=None, tier=None):
         self.lines, self.hud, self.size, self.now = lines, hud, size, now
-        self._green, self._yellow, self._red, self._wins = green, yellow, red, wins
+        self._green, self._yellow, self._red, self._wins, self._tier = green, yellow, red, wins, tier
+
+    def tier(self):
+        """v40: a closer look at the raid's line on the results window ("Curse City (Tier 13)"): the text lines read
+        there by the Standard reader, or None when that look wasn't taken (the Standard reader is the one in use and
+        has read the line already, or it isn't the results window)."""
+        try:
+            return self._tier() if self._tier else None
+        except Exception:
+            return None
 
     def wins(self):
         """A closer look at "Wins left N/15" on the results window: {"texts": [...], "boxes": lit boxes or None},
@@ -907,8 +967,11 @@ class Brain:
                 own = raid_builtin_paths(self.raid_kind)[pick][1]
                 if sp.get(own):
                     return sp[own]
-            if name == "curse" and self.path_mode == "1" and sp.get("curse_path1"):
-                return sp["curse_path1"]          # Default
+            if name == "curse" and self.path_mode in CURSE_PATHS:
+                # a built-in path: Default, or (v40) Path for Slow PC/Laptop
+                built = CURSE_PATHS[self.path_mode][1]
+                if sp.get(built) or DEFAULT_CONFIG["speedrun"].get(built):
+                    return sp.get(built) or DEFAULT_CONFIG["speedrun"][built]
             if name == "curse" and self.path_mode.startswith("my:"):
                 # one of your own paths (Paths page): Default (New)'s settings with your parts and boss recording
                 mine = (self.cfg.get("my_paths") or {}).get(self.path_mode[3:])
@@ -999,6 +1062,8 @@ class Brain:
         self.picked_at = None
         self.last_click = {}
         self.retry_at = None
+        self.confirm_job = None    # the quick click on the question's green Retry handed out last (the macro writes how it ended)
+        self.confirmed_at = None   # when that green Retry was clicked for this results screen (see CONFIRM_TOOK)
         self.left_at = None        # the queue's raid step is over: it left this results screen to Return (no Retry)
         self.out_at = None         # this raid used the hour's last win: Return, no Retry (see on_results)
         # v28 "Stay on the results screen, then Retry": the time.time() the wins are back (None: not staying), when
@@ -1140,7 +1205,13 @@ class Brain:
         # Retry clicked where it usually is. The Retreat button, bottom right in every fight, had come out as
         # "Return"): what stands in that corner is never the results screen's Return or Retry.
         mid = [(t, r) for t, r in lines if not (center(r)[0] >= 0.86 * obs.size[0] and center(r)[1] >= 0.84 * obs.size[1])]
-        if has_phrase(lines, "raid completed", 0.8) or (has_phrase(mid, "return", 0.9) and has_phrase(mid, "retry", 0.8)):
+        known = has_phrase(lines, "raid completed", 0.8) or (has_phrase(mid, "return", 0.9) and has_phrase(mid, "retry", 0.8))
+        if not known and results_body(lines):
+            # (v40: a lost raid's window on the Fast reader, see RESULTS_BODY; Retry is then found by its colour)
+            known = True
+            self._warn_once(f"results-body-{self.runs}", "Results window: known by its headings (the words on its "
+                            "buttons weren't read)")
+        if known:
             # "RAID COMPLETED - Your Big Chest is waiting": Retry now would throw the big chest away. Go and open it
             # first (it takes a key); once it is open the banner says "Retry, or regroup in Champion City".
             waiting = has_phrase(lines, "your big chest is waiting", 0.8) or has_phrase(lines, "chest is waiting", 0.85)
@@ -1358,6 +1429,15 @@ class Brain:
             return []       # (v25: was 2 s. The question's green Retry is clicked within a second of the yellow one
             #                  now, and the results window is still up for a moment after that: in XinRosa's run the
             #                  yellow Retry was clicked a second time into the loading, for nothing)
+        job = self.confirm_job
+        if job is not None and job.get("how") == "gone":
+            self.confirm_job = None
+            if self.retry_at is not None and 0 <= now - job.get("at", -1e9) < 20.0:
+                self.confirmed_at = job["at"]      # (the quick click got the green Retry, right after the yellow one)
+        if self.confirmed_at is not None:
+            if now - self.confirmed_at < CONFIRM_TOOK:
+                return []   # (v40: the green Retry was clicked: the raid is loading, see CONFIRM_TOOK)
+            self.confirmed_at = None
         if self.cont_seen is not None and now - self.cont_seen < 1.0 and self.cont_spot and self._cool("continue", now, 1.2):
             self.note("Items screen still up: clicking to continue before Retry")
             return [("click", self.cont_spot, "Click to continue")]
@@ -1379,15 +1459,21 @@ class Brain:
             if 0 < len(norm) <= 8 and phrase_score("retry", norm) >= 0.85:
                 retry = (text, rect)
         spot = center(retry[1]) if retry else obs.yellow()
+        guess = None
         if spot is None:
             w, h = obs.size
             spot = (int(0.664 * w), int(0.764 * h))
             seen = [f"{t.strip()[:20]!r} at {center(r)[0]},{center(r)[1]}" for t, r in obs.lines
                     if phrase_score("return", normalize(t)) >= 0.8 or phrase_score("raidcompleted", normalize(t)) >= 0.8][:3]
-            self._warn_once("retry-guess", "Retry button not found by text or colour: clicking where it normally is"
-                            + (f" (read: {'; '.join(seen)})" if seen else ""))
+            # v40 (zinglebob's and Mane's logs, Dec 8-9, Fast reader): this used to be written the moment the RAID
+            # COMPLETED banner showed without a readable Retry, although the macro went on to open the Results
+            # window and clicked the real Retry there. It is written only when this spot is really clicked now.
+            guess = ("Retry button not found by text or colour: clicking where it normally is"
+                     + (f" (read: {'; '.join(seen)})" if seen else ""))
         if again:
             self.retry_at = now
+            if guess:
+                self._warn_once("retry-guess", guess)
             self.note("Retry did not take: clicking it again")
             return [("click", spot, "Retry")] + self.quick_confirm(obs)
         # Retry from the Results window (Obtained Rewards, Your Stats), not from the RAID COMPLETED banner: the
@@ -1479,18 +1565,21 @@ class Brain:
         raid = (RAID_NAMES[named] if named else self.raid_label()) if total else None
         own_path = (named or self.raid_kind) in RAID_SECTIONS      # (a raid with one path of its own: "Default")
         tier = None   # "Curse City (Tier 10)" on the Results window (OCR may read a 0 as O)
-        for text, _rect in lines:
-            m = re.search(r"tier\W*([0-9oO]{1,2})\b", text, re.I)
-            if m:
-                digits = m.group(1).replace("o", "0").replace("O", "0")
-                if digits.isdigit() and 1 <= int(digits) <= 30:
-                    tier = int(digits)
-                    break
+        # v40 (zinglebob's and XinRosa's Discord updates, Dec 9: "Curse City Tier 8" over a picture saying Tier 14,
+        # "Tier 6" over Tier 13, both on the Fast reader). Windows' reader gives that line as "Curse" and "13)": it
+        # never reads "(Tier" there (her reader comparison, every zoom). The number came from the green button
+        # under it, "Next Tier >", with the arrow read as a digit. So: that button never counts, and on the Fast
+        # reader the raid's line is read by the Standard reader (obs.tier, a small piece) and only that is believed.
+        close = obs.tier() if hasattr(obs, "tier") else None
+        for text, _rect in (lines if close is None else close):
+            tier = tier_of(text)
+            if tier is not None:
+                break
         if tier is None and raid == self.last_raid:
             tier = self.last_tier   # (not read this time: same raid, most likely the same tier)
         self.last_raid, self.last_tier = raid, tier
         path = self.path_mode if self.route_mode is not None else str(self.cfg.get("path", "1"))
-        self.last_path = (path[3:] if path.startswith("my:") else "Default"
+        self.last_path = (path[3:] if path.startswith("my:") else CURSE_PATHS.get(path, CURSE_PATHS["1"])[0]
                           ) if total == 3 and not own_path else (
             self.raid_path_name(named or self.raid_kind) if total else None)
         self.reset_run()
@@ -1503,6 +1592,8 @@ class Brain:
             return []
         self.retry_at = now
         self.expect, self.expect_since, self.expect_for = 1, now, 90  # loading + the countdown: ignore old bars
+        if guess:
+            self._warn_once("retry-guess", guess)
         return [("click", spot, "Retry")] + self.quick_confirm(obs)
 
     def quick_confirm(self, obs):
@@ -1510,7 +1601,8 @@ class Brain:
         at its place (the macro waits there up to 2.5 s, watching only the colour). If it doesn't show, the next
         look reads the question and on_confirm clicks it, as before."""
         w, h = obs.size
-        return [("click", (int(CONFIRM_SPOT[0] * w), int(CONFIRM_SPOT[1] * h)), "Confirm Retry now")]
+        self.confirm_job = {"at": obs.now}     # (v40: the macro writes "how": "gone" into it when it clicked the green Retry)
+        return [("click", (int(CONFIRM_SPOT[0] * w), int(CONFIRM_SPOT[1] * h)), "Confirm Retry now", self.confirm_job)]
 
     def on_confirm(self, obs):
         """"Retry Raid? You will restart from the first stage." with Cancel and a green Retry: click the green one."""
@@ -1527,6 +1619,7 @@ class Brain:
             spot = (int(0.454 * w), int(0.455 * h))
             self._warn_once("confirm-guess", "Green Retry not found by text: clicking where it normally is")
         self.retry_at = now  # (don't count this raid twice or click the yellow Retry again)
+        self.confirmed_at = now    # (v40: and the yellow Retry is left alone while the raid loads, see CONFIRM_TOOK)
         self.note("Retry Raid? question: clicking the green Retry to confirm")
         return [("click", spot, "Confirm Retry")]
 
@@ -2003,7 +2096,8 @@ class Brain:
                     self._warn_once(f"tl-gate-{stage}-{need}", f"Stage {stage}: waiting for area {need} to open")
                     self.fast_gate = need
                     return []
-                self._warn_once(f"tl-late-{stage}-{need}", f"Stage {stage}: can't see area {need} opening: going on")
+                self._warn_once(f"tl-late-{stage}-{need}", f"Stage {stage}: can't see area {need} opening: going on"
+                                + self.gate_said(obs, blind))
         if now < ready:
             return []
         keys = part["keys"]
@@ -2063,6 +2157,24 @@ class Brain:
         if self.skull_pos is None or self.skull_pos < self.gate_fired:
             return counter_here and self.skull_zero >= 2
         return self.skull_last <= 3 or self.skull_zero >= 2
+
+    def gate_said(self, obs, blind):
+        """v40, for the log line "can't see area N opening: going on": why the wait ended, what the area counter
+        reads now, and what the skull read meanwhile (so a log shows whether the top bar wasn't read on that PC, or
+        the area really never opened)."""
+        now = obs.now
+        area = obs.hud.get("area")
+        if blind:
+            last = self.gate_seen if self.gate_seen is not None else self.gate_wait
+            why = f"the area counter wasn't read for {now - last:.0f}s"
+        else:
+            why = f"waited {now - (self.gate_wait if self.gate_wait is not None else now):.0f}s"
+        counter = f"{area[0]}/{area[1]}" if area else "not read"
+        try:
+            skull = " " + self.skull_said()
+        except Exception:
+            skull = ""
+        return f" ({why}; area counter now: {counter}).{skull}"
 
     def skull_said(self):
         """For the log, when an area opens: what the skull read since the last part started, in order, with the
@@ -2170,7 +2282,8 @@ class Brain:
                                                 f"before the next recorded movement")
                             self.gate_held = True
                             return []
-                        self._warn_once(f"gate-late-{stage}-{need}", f"Stage {stage}: can't see area {need} opening: going on")
+                        self._warn_once(f"gate-late-{stage}-{need}", f"Stage {stage}: can't see area {need} opening: going on"
+                                        + self.gate_said(obs, blind))
                     elif self.gate_open is None:
                         # (Curse City: already open when the piece was due, nothing to let settle: go now)
                         self.gate_open = now if self.raid_total != 3 or self.gate_held else now - 99

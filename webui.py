@@ -86,6 +86,33 @@ NOTES = {22: [
     "Discord & Webhook page: the set-up steps open from a big button now, so it is easy to find.",
     "Pause now has a key: F2 (it shows on the Pause button). It freezes everything exactly where it is — a 5-second walk paused at 2.6s finishes the last 2.4s on resume — and the area-reset, stuck and reconnect timers don't count the paused time. Change or clear F2 on the Hotkeys page.",
     "Discord panel: new \"Reset Character\" button (also !reset). It stops whatever is running and takes your character to Champion City — Forfeit if you're in a raid, Return on a results screen, or Travel there if you're already out in a town.",
+], 40: [
+    "The Fast reader is the default now. Once, the first time you open V40, the macro switches to it, whatever you had before. It is Windows' own text reader and much lighter than Standard. To go back: Customize > Screen reader > Undo (or pick Standard there); the macro won't switch you again.",
+    "On a PC where Windows has no English reading pack (the Fast reader needs it), the macro asks whether to install it every time it is opened, until the pack is there. Install does it all (Windows asks for permission once), and Fast is switched on as soon as it is ready. Until then the macro uses Standard. If Windows can't install the pack on that PC, the macro stops asking and the Customize page says why.",
+    "After a won raid, the log's warning \"Retry button not found by text or colour\" was written every time the RAID COMPLETED banner showed, although the macro went on to open Results and click the real Retry there. It is written only when the macro really clicks the place where Retry normally is.",
+    "Curse City has a second built-in path: Path for Slow PC/Laptop. It is Default with another part 4 (two dashes, then W and D held together), made for PCs that stutter and miss part 4's short key taps. Parts 1 to 3, the boss and everything else are Default's. Pick it on Raids & Paths; New (copy) makes your own from it.",
+    "A lost raid on the Fast reader: the macro stood on the \"Out of Time\" (or defeat) window and never clicked Retry, until the \"Nothing happened for 10 min\" warning. A lost raid's window was only known by the words on its two buttons, and Windows' reader can't read the white \"Retry\" on yellow (won raids were fine: they are known by their title). Now it is known without reading, by its red Return and yellow Retry buttons side by side (in the macro's 1280x720 window), and in any window size by the window's headings (Obtained Rewards, Your Stats...). Retry is clicked about a second after the window comes up, and the raid is counted as lost. The queue's Return, trips and Reset Character know that window too. This was in V38 and V39 as well, for anyone on Fast.",
+    "Discord raid update on the Fast reader: the title showed a wrong tier (\"Curse City Tier 8\" over a picture of Tier 14, \"Tier 6\" over Tier 13). Windows' reader doesn't read the word Tier on the raid's line, so the number was taken from the green \"Next Tier >\" button under it, its arrow read as a digit. The same wrong tier is the one the raid macro (F7) would have gone back into after the hour's wins. Now that button never counts, and the raid's line is read by the Standard reader (a small piece of the window, once per raid). If it can't be read, the tier read before is kept, or none is shown.",
+    "Marines on the Fast reader: in every stage the macro stood about 20 seconds at area 2 (\"can't see area 2 opening: going on\"), and the boss stage started up to half a minute late. Marines is the one raid with four areas, and the Fast reader's way of telling the top bar doesn't know its x/4 counter or its boss bar yet. Until it does, the top bar is read by the Standard reader in Marines, as it was before V38. Everything else there is still read by Fast.",
+    "Fast reader on a PC that draws the game's text a little differently (a member's pictures showed it): the top bar's shapes fit worse there, so the boss stage started up to 25 seconds late in every raid, the area counter couldn't be told at 2/3 or 2/4, and the skull's number was unreadable at times. The macro now measures how well the bar's title fits in the first 20 looks of a run; where it never fits well, the top bar is read by the Standard reader for that run (as before V38) and the log says so. On PCs where the shapes fit, nothing changes.",
+    "Rejoin page, \"Rejoin through\" has two choices now: Automatic and Roblox Account Manager. Automatic asks the Roblox app first; if that doesn't bring the game (Roblox doesn't open within 15 seconds, or the app shows its sign-in page), it opens your server through your browser, and it remembers which of the two worked. If you had Your browser or The Roblox app picked, you are on Automatic now and the one you had is tried first, so a rejoin that worked goes on as it did. Roblox Account Manager is unchanged.",
+    "Discord panel, Restart Roblox with nothing running, on Automatic: it opened the Roblox app and stopped there, so an app that isn't signed in showed its sign-in page every time. It is watched like a real rejoin now: the sign-in page, or no Roblox window after 15 seconds, and your server is opened through the browser. The way that got in is remembered and asked first the next time.",
+    "Discord panel, Restart Roblox pressed again while it is still waiting for the game (for example after closing Roblox by hand): it used to answer \"a restart is already going\" for up to four minutes and do nothing. Now it starts over at once. And on Automatic, the moment the Roblox app shows its sign-in page the browser is remembered as the way that works on this PC, so the next restart or rejoin goes straight through the browser.",
+    "Queue page, \"After a raid, rejoin my private server\": switched on without a server link saved, the switch used to look on while nothing was saved, so the macro just pressed Return after a raid. Now it goes back to off and says to paste the link on the Rejoin page first.",
+    "After Retry: once the question's green Retry was clicked, the macro leaves the yellow Retry alone for 12 seconds while the raid loads. On a slow PC it used to write \"Retry did not take: clicking it again\" and click again after every raid, because the results screen was still up 4 seconds later. If the question never showed, it clicks again after 4 seconds as before.",
+    "Auto raid, when your raid isn't one of today's: the macro sees that the raid menu is open and goes to the next raid on your priority list after about 2 to 3 seconds. Before, it took the missing raid for \"not at the gate yet\": small steps closer, E again, more looks, about 10 seconds.",
+    "Auto attack check: the place of the word Auto under the button is remembered on your PC after the first time it is read. From then on the macro looks whether those letters are still exactly there and measures the button's blue without reading. On a slow PC that read took 5 to 26 seconds at every start of a raid. If the button moved (another number of units) or something bright covers the word, it is read as before.",
+    "Raids & Paths, Import (now \"Import path or recording\"): a recording never replaces a part that has key presses. It becomes a new part at the end of the stage that is shown, or fills the shown part if that one is empty. Only the boss, which has a single part, is replaced (Undo brings the old one back).",
+    "Log: \"can't see area N opening: going on\" now says why (the area counter not read for 15 seconds, or the long wait), what the counter shows and what the skull read meanwhile.",
+    "Auto attack when the macro goes into a raid (from town, or back from the gem farm at xx:00): the Auto button was looked at once, the moment the raid came up, and that one look was trusted. In a member's log it read \"on\" there when auto attack was off (something blue was where the button is looked for), so nothing was pressed and that raid and every Retry after it were lost. Now: a reading far bluer than the button ever is doesn't count as the button; whatever was read or pressed on the way in, the button is looked at again after part 1 (up to three times) and T is pressed if auto attack is off; and a T pressed there is no longer followed by a second one that switches it off again on a PC where the switched-on button reads faint. And after any lost raid, the button is looked at in the next raid (after part 1) and switched on if it is off, so one wrong look can cost one raid, not a night of them.",
+    "Trips through the Travel menu (Auto raid, gem farm, Geto): the quick way clicked the place where the town was in the list the last time, without looking. When the list sat differently, that click hit the town next to it: the log said \"in Ant Invasion\" while you stood in Curse City, and the gem farm farmed nothing. Now the macro reads that one spot first and only clicks when the town's name is there; if not, it reads the whole menu and finds the town, as it did before the quick way existed.",
+    "Travel menu on the Fast reader: whatever the Fast reader doesn't find there (a town in the list, the Return / Travel button of its panel, that the menu is open) is now looked for once by the Standard reader before the macro gives up or clicks blind. In testing, Fast missed Blue Planet's name at its place and the word Travel now and then; the Standard reader found them. Only a small piece of the window is read, and only when Fast missed. The log says so when it happens.",
+    "Fast reader: the macro sometimes clicked Summon instead of Travel. The two words under those buttons stand close together and the Fast reader can hand them over as one piece, \"Travel Summon\"; the click went to the middle of it, which is the edge of the Summon button. The Summon window then covered everything and every click after it went wrong (this is what stopped a member's queue with \"3 steps in a row didn't work\"). The click now goes to the word Travel itself, wherever it stands in what was read.",
+    "Fast reader, after a trip: the macro sometimes stood at the landing for 12 seconds before going on (\"in Ant Invasion, landed after 14.5s\" in the log, where every other town took 5). It knows it has landed by reading the word Travel on the left, and the Fast reader doesn't always read it there. When Fast hasn't read it a second into the wait, the Standard reader looks at that small piece. The same after a rejoin and after Return from a raid.",
+    "Trips to the town you are already in (End or the gem farm started in Champion City, Geto started in Curse City): the quick way clicked the town's button without looking, and in your own town that button is Return. You were put back at the spawn, the macro waited for a trip that never came, opened the Travel menu again and pressed Return a second time. It looks at the button first now: in Champion City, Return is pressed once and it goes on (about 5 seconds sooner); in another town it doesn't press Return and goes through Champion City right away, as it always did, for a fresh landing.",
+    "Fast reader: after a raid that gave five rewards, Retry was clicked on the Gold coin instead, over and over (\"Retry did not take: clicking it again\"), and the macro stayed on the results. The Fast reader can't read the white word Retry on yellow, so the button is found by its colour, and the Gold coin in the fifth box is yellow too: the click went between the two. The button's own yellow is clicked now.",
+    "Auto raid, the tier list: the tiers are told by their shapes instead of being read as text, so finding your tier takes no time on any PC (on a slow one each look at the list took 4 to 6 seconds, and up to 99 seconds to scroll to a tier the first time). It only answers when it is sure: every row in view found, the numbers going up by one, open and locked rows looking as they should. Otherwise the list is read as before.",
+    "With \"Save reference pictures\" on: a picture of each view of the tier list is kept, a 9 on the skull gets a name of its own, and a few pictures are kept when the skull's number couldn't be told (for the 8 and 9 on the top bar in a later update). Nothing is sent anywhere.",
 ], 39: [
     "Curse City has one built-in path now: a new Default. Four parts a stage: part 2 follows part 1 at once, and parts 3 and 4 each wait until the enemies of the area before are cleared (the skull at 0), so it doesn't run ahead of your team. Default (Stairs Stage 3) and Default (Fast - if it works it works) are gone, and so is the old Default: whoever had one of them picked plays the new Default. Paths you made yourself are untouched.",
     "Cards page, new switch \"Second Wind first when a champion is knocked\" (off unless you turn it on): while one of your champions is KNOCKED, Second Wind is picked ahead of everything on your card list, if the cards offer it. The macro spots the red KNOCKED label by its picture. Not with Fast Cards Pick, which never looks at the cards.",
@@ -302,7 +329,7 @@ def clean_cfg(cfg):
         "rejoin_link_set": bool(str(cfg.get("rejoin_link", "")).strip()),
         "rejoin_then": cfg.get("rejoin_then", "same"),
         "rejoin_every_min": int(float(cfg.get("rejoin_every_min", 0) or 0)),
-        "rejoin_via": cfg.get("rejoin_via", "browser") if cfg.get("rejoin_via") in ("browser", "app", "ram") else "browser",
+        "rejoin_via": C.rejoin_via(cfg),      # (v40: "auto" or "ram"; a saved "browser" / "app" is Automatic now)
         "rejoin_ram_account": str(cfg.get("rejoin_ram_account", "")),
         "rejoin_ram_password_set": bool(str(cfg.get("rejoin_ram_password", "")).strip()),
         "autoclick_h": ms // 3600000, "autoclick_m": ms // 60000 % 60, "autoclick_s": ms // 1000 % 60,
@@ -736,7 +763,12 @@ def save_group(name, v):
     elif name == "queue_opts":
         w = num(v.get("geto_wait"), 0, 300, "Geto wait (seconds)")
         if v.get("queue_private") and not cfg.get("rejoin_link"):
-            raise ValueError("set your server link in Rejoin first")
+            # v40 (a user's screenshot, Dec 9: the switch looked on with a small red line under it, the macro just
+            # pressed Return after his raids): the page puts the switch back to off, and the line says what to do.
+            # (The Geto wait typed next to it is saved all the same.)
+            cfg_set({"geto_wait": w, "queue_private": False})
+            raise ValueError("Not switched on: there is no server link yet. Paste your private server's link on the "
+                             "Rejoin page first, then turn this on again.")
         cfg_set({"geto_wait": w, "queue_private": bool(v.get("queue_private"))})
     elif name == "heal":
         value = num(v.get("heal_wait"), 0, 60, "heal wait", float)
@@ -796,9 +828,9 @@ def save_group(name, v):
         link = str(cfg.get("rejoin_link", "")) if link is None else str(link).strip()      # (None = not retyped)
         pw = v.get("rejoin_ram_password")
         pw = str(cfg.get("rejoin_ram_password", "")) if pw is None else str(pw).strip()
-        on, via = bool(v.get("rejoin_on")), v.get("rejoin_via", "browser")
+        on, via = bool(v.get("rejoin_on")), v.get("rejoin_via", "auto")
         account = str(v.get("rejoin_ram_account", "")).strip()
-        if via not in ("browser", "app", "ram") or v.get("rejoin_then", "same") not in ("same", "farm"):
+        if via not in ("auto", "ram") or v.get("rejoin_then", "same") not in ("same", "farm"):
             raise ValueError("unknown choice")
         removed = v.get("rejoin_link") == "" and bool(cfg.get("rejoin_link"))
         if removed:
@@ -948,11 +980,21 @@ OPEN_LINKS = {"discord_dev": "https://discord.com/developers/applications"}     
 
 def reader_lang_ask():
     """Which question about Windows' English reading pack the page should ask now: "slow" (the macro wanted to
-    switch this slow PC to Fast), "pick" (v39: Fast was picked), or False (none, or it is being installed)."""
+    switch this slow PC to Fast), "pick" (v39: Fast was picked), "default" (v40: Fast is the default and this PC
+    can't use it yet), or False (none, or it is being installed)."""
     if C.READER["lang_job"]["state"] in C.LANG_RUNNING:
         return False
     ask = C.READER.get("lang_ask")
-    return "pick" if ask == "pick" else "slow" if ask else False
+    return ask if ask in ("pick", "default") else "slow" if ask else False
+
+
+def reader_lang_answered():
+    """The page's question about Windows' English reading pack was answered (Install, or not now). v40: the one
+    asked because Fast is the default isn't put again in this run; it comes back the next time the macro is opened,
+    until the pack is there (see champions.READER_ASKED_KEY)."""
+    if C.READER.get("lang_ask") == "default":
+        C.READER["lang_default_done"] = True
+    C.READER["lang_ask"] = False
 
 
 def reader_lang_ready():
@@ -1268,11 +1310,11 @@ def do(req):
         C.reader_apply({"reader": "standard"})
         say("Reader: back to Standard. \"Let the macro pick\" is off now, so it won't switch by itself again.")
     elif a == "reader_lang_install":     # v38: Windows' English reading pack (the Fast reader needs it)
-        C.READER["lang_ask"] = False         # (v39: the macro runs the install, waits for it and looks itself)
+        reader_lang_answered()               # (v39: the macro runs the install, waits for it and looks itself)
         if not C.fast_lang_install(fast=bool(req.get("fast")), on_ready=reader_lang_ready):
             raise ValueError("it is being installed already: watch this card")
     elif a == "reader_lang_later":       # (the question was answered "not now": not asked again this run)
-        C.READER["lang_ask"] = False
+        reader_lang_answered()
     elif a == "reader_check":            # v38: look again whether the Fast reader is ready (after an install)
         threading.Thread(target=C.fast_recheck, daemon=True, name="fast-prepare").start()     # (v39: and say so)
     elif a == "reader_compare":          # v38, Customize page: the saved reference pictures read by both readers

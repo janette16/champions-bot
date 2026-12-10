@@ -814,7 +814,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
       <div class="card">
         <h2><span class="raid-curse">Curse City path</span><span class="raid-fire">Fire Clan path</span><span class="raid-marines">Marines path</span><span class="raid-ant">Ant Hive path</span> <small>the one the macro plays</small></h2>
         <div class="row" data-search="path curse city fire clan marines ant hive default fast stable improved stage 3 fixed my own paths"><label for="pathsel">Path</label><select class="in" id="pathsel" style="flex:1 1 180px;min-width:0"></select></div>
-        <div class="pbar"><button class="btn small" id="p-new" title="Makes your own copy of the path shown, to record or edit">New (copy)</button><button class="btn small" id="p-rename">Rename</button><button class="btn small" id="p-delete">Delete</button><button class="btn small" id="p-import">Import</button><button class="btn small" id="p-share">Share path</button></div>
+        <div class="pbar"><button class="btn small" id="p-new" title="Makes your own copy of the path shown, to record or edit">New (copy)</button><button class="btn small" id="p-rename">Rename</button><button class="btn small" id="p-delete">Delete</button><button class="btn small" id="p-import" title="A path code from a friend, or a recording (.txt / .rec) that becomes a new part">Import path or recording</button><button class="btn small" id="p-share">Share path</button></div>
         <div class="note" data-note="path"></div>
         <p class="help raid-curse">It applies from the next raid. The Default paths can't be changed: make a copy and it is yours to record, edit and share.</p>
         <p class="help raid-own"><span class="raid-fire">Fire Clan</span><span class="raid-marines">Marines</span><span class="raid-ant">Ant Hive</span> has its own paths: the built-in ones can't be changed, but New (copy) makes one of your own for this raid to record, edit and share. Each raid keeps its own pick; the path you picked for Curse City stays with Curse City.</p>
@@ -968,8 +968,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
       </div>
       <div class="card">
         <h2>Rejoin through</h2>
-        <label class="opt" data-search="rejoin browser"><input type="radio" name="rejoin_via" value="browser" data-g="rejoin" data-k="rejoin_via"><span>Your browser<small>Be signed in on roblox.com. The first time, tick "Always allow" when it asks to open Roblox.</small></span></label>
-        <label class="opt" data-search="rejoin roblox app"><input type="radio" name="rejoin_via" value="app" data-g="rejoin" data-k="rejoin_via"><span>The Roblox app<small>Only if the app itself is signed in.</small></span></label>
+        <label class="opt" data-search="rejoin automatic browser roblox app"><input type="radio" name="rejoin_via" value="auto" data-g="rejoin" data-k="rejoin_via"><span>Automatic<small>The macro asks the Roblox app first. If that doesn't bring the game, it opens your server through your browser, and it remembers which of the two worked. Be signed in in the Roblox app or on roblox.com. With the browser: the first time, tick "Always allow" when it asks to open Roblox.</small></span></label>
         <label class="opt" data-search="rejoin roblox account manager ram web server"><input type="radio" name="rejoin_via" value="ram" data-g="rejoin" data-k="rejoin_via"><span>Roblox Account Manager<small>Its Web Server and "Allow LaunchAccount Method" must be on. Needs the long link.</small></span></label>
         <div class="row ram-only" data-search="account manager account name"><label for="rejoin_ram_account">Account Manager account</label><input class="in" id="rejoin_ram_account" data-g="rejoin" data-k="rejoin_ram_account" autocomplete="off" spellcheck="false"></div>
         <div class="row ram-only" data-search="account manager webserver password"><label for="rejoin_ram_password">Webserver password</label><input class="in secret" id="rejoin_ram_password" data-g="rejoin" data-k="rejoin_ram_password" data-secret="rejoin_ram_password_set" autocomplete="off" spellcheck="false"><button class="link" data-remove="rejoin_ram_password">Remove</button></div>
@@ -1094,8 +1093,8 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
     </div>
     <div class="card" data-search="screen reader ocr standard fast windows slow pc laptop speed compare readers">
       <h2>Screen reader</h2>
-      <div class="row"><label for="reader">Reader<br><small class="unit">How the macro reads the game's text. Standard is the one it has always had. Fast is Windows' own text reader: much lighter on a slow PC.</small></label><select class="in" id="reader" data-g="reader" data-k="reader" style="flex:1 1 220px;min-width:0"><option value="standard">Standard</option><option value="fast">Fast</option></select></div>
-      <div class="row" data-search="let the macro pick the reader slow pc automatic switch"><label for="reader_auto">Let the macro pick the reader for this PC<br><small class="unit">It starts with Standard. If reading the screen takes over 2 seconds, five looks in a row, it switches to Fast by itself and tells you here, in the log and on Discord. Picking a reader yourself turns this off.</small></label><span class="sw"><input type="checkbox" id="reader_auto" data-g="reader" data-k="reader_auto"><span></span></span></div>
+      <div class="row"><label for="reader">Reader<br><small class="unit">How the macro reads the game's text. Fast is Windows' own text reader: much lighter, and the default since V40. Standard is the one the macro had before.</small></label><select class="in" id="reader" data-g="reader" data-k="reader" style="flex:1 1 220px;min-width:0"><option value="standard">Standard</option><option value="fast">Fast (default)</option></select></div>
+      <div class="row" data-search="let the macro pick the reader slow pc automatic switch"><label for="reader_auto">Let the macro pick the reader for this PC<br><small class="unit">Only matters while Standard is in use: if reading the screen takes over 2 seconds, five looks in a row, it switches to Fast by itself and tells you here, in the log and on Discord. Picking a reader yourself turns this off.</small></label><span class="sw"><input type="checkbox" id="reader_auto" data-g="reader" data-k="reader_auto"><span></span></span></div>
       <div class="row" data-search="use standard as a backup"><label for="reader_backup">Use Standard as a backup<br><small class="unit">With Fast in use: when no raid screen has been recognised for 12 seconds, the Standard reader has a look too (every 20 seconds at most), so a screen Fast can't read doesn't leave the macro stuck.</small></label><span class="sw"><input type="checkbox" id="reader_backup" data-g="reader" data-k="reader_backup"><span></span></span></div>
       <div class="row" id="reader-switched" hidden><label id="reader-switched-text"></label><button class="btn small" id="reader-undo" type="button">Undo</button></div>
       <div class="row" id="reader-lang" hidden><label>Windows has no English reading pack on this PC<br><small class="unit">The Fast reader needs it. Install does it all: Windows asks for permission once (answer Yes), then it takes a minute or two and this card says when Fast is ready.</small><br><small class="unit" id="reader-lang-state"></small></label><span style="display:flex;gap:6px"><button class="btn small" id="reader-lang-install" type="button">Install</button><button class="btn small" id="reader-check" type="button">Check again</button></span></div>
@@ -1263,7 +1262,8 @@ async function saveGroup(group) {
   const r = await post({ a: "save", group, values });
   if (r.ok) { note(group, "Saved", "ok"); for (const i of $$('[data-g="' + group + '"][data-secret]')) { i.value = ""; delete i.dataset.touched; delete i.dataset.clear; } lastSaved[group] = JSON.stringify(groupValues(group)); }
   else { note(group, r.error || "not saved", "bad"); if (group === "reader") { const d = $("#reader"); if (d) { d.value = "standard"; delete d.dataset.dirty; } }   // (v38: Fast isn't ready on this PC: the choice shows Standard, as saved)
-    if (group === "dock") { const d = $("#dock"); if (d) { d.checked = false; delete d.dataset.dirty; } } }   // (v37: the dock couldn't go on, e.g. the screen is too small: the switch shows off, as saved)
+    if (group === "dock") { const d = $("#dock"); if (d) { d.checked = false; delete d.dataset.dirty; } }   // (v37: the dock couldn't go on, e.g. the screen is too small: the switch shows off, as saved)
+    if (group === "queue_opts" && /server link/.test(r.error || "")) { const d = $("#queue_private"); if (d) { d.checked = false; delete d.dataset.dirty; } } }   // (v40: no server link yet: the switch shows off, as saved; it looked on before and the macro never rejoined)
 }
 function changed(i, now) {
   const g = i.dataset.g; if (!g) return;
@@ -1659,13 +1659,23 @@ $("#p-share").onclick = async () => {
   catch (e) { await ask("Copy this code and send it to a friend", r.code, { rows: 6, readOnly: true, ok: "Done", note: "It holds the path only, nothing about you." }); }
 };
 $("#p-import").onclick = async () => {
-  const code = await ask("Paste a path code (XRPATH2:…), a Free recorder recording, or an old .rec / .txt recording", "", { rows: 8, ok: "Import", file: true, note: "A recording goes into the part that is shown." }); if (!code) return;
+  const code = await ask("Paste a path code (XRPATH2:…), a Free recorder recording, or an old .rec / .txt recording", "", { rows: 8, ok: "Import", file: true, note: "A recording becomes a new part at the end of the stage that is shown. Nothing is replaced (only the boss has a single part: there it takes its place)." }); if (!code) return;
   if (!code.replace(/\s/g, "").startsWith("XRPATH")) {
     const k = await post({ a: "recording_keys", text: code }); if (!k.ok) return note("path", k.error, "bad");
     if (!pMine()) return note("path", "Make your own copy first (New), then import the recording into a part", "bad");
-    pChange(() => { if (pStage === "boss") P.path.boss = k.keys; else { pPartObj().keys = k.keys; pPartObj().checkpoint = null; } pSel = -1; });
+    // v40 (XinRosa, Dec 9: "Um it rreplaced my Part 1 ... Should make it when you add a recording it becomes a new" part): a
+    // recording never takes the place of a part that has key presses. It fills the shown part when that one is empty,
+    // otherwise it becomes a new part at the end of the stage. (The boss has one part only: there it takes its place.)
+    let where = "";
+    if (pStage === "boss") { pChange(() => { P.path.boss = k.keys; pSel = -1; }); where = "the boss part (it took the place of what was there: Undo brings that back)"; }
+    else {
+      const parts = P.path.stages[pStage], empty = !(pPartObj().keys || []).length;
+      if (!empty && parts.length >= 12) return note("path", "This stage has 12 parts already (the most): delete one, or clear the part you want the recording in, then import again", "bad");
+      pChange(() => { if (empty) { pPartObj().keys = k.keys; pPartObj().checkpoint = null; } else { parts.push({ gate: null, gap: 0, keys: k.keys, checkpoint: null }); pPart = parts.length - 1; } pSel = -1; });
+      where = empty ? "stage " + pStage + ", part " + (pPart + 1) + " (it was empty)" : "a new part at the end (stage " + pStage + ", part " + (pPart + 1) + "; nothing was replaced, and the arrows move it)";
+    }
     const jumps = k.keys.filter(x => x[1] === "space").length;
-    return note("path", "Recording loaded into " + (pStage === "boss" ? "the boss part" : "stage " + pStage + ", part " + (pPart + 1)) + ": " + k.keys.length + " key presses" + (jumps && pStage !== "boss" ? ". It has " + jumps + (jumps === 1 ? " jump" : " jumps") + ": press \"Split at jumps\" below to cut it into parts there." : ""), "ok");
+    return note("path", "Recording loaded into " + where + ": " + k.keys.length + " key presses" + (jumps && pStage !== "boss" ? ". It has " + jumps + (jumps === 1 ? " jump" : " jumps") + ": press \"Split at jumps\" below to cut it into parts there." : ""), "ok");
   }
   const r = await post({ a: "path_import", code }); if (!r.ok) return note("path", r.error, "bad"); pathsSig = "";
   note("path", r.raid === pRaid() ? "Imported: pick it in the list to see and use it" : "Imported: it is a " + r.raid_name + " path. Pick " + r.raid_name + " under Auto raid to see and use it.", "ok"); };
@@ -2063,11 +2073,12 @@ $("#reader-undo").onclick = async () => { const r = await post({ a: "reader_undo
 $("#reader-lang-install").onclick = async () => { const r = await post({ a: "reader_lang_install", fast: false }); note("reader", r.ok ? "" : r.error, r.ok ? "" : "bad"); };
 $("#reader-check").onclick = async () => { await post({ a: "reader_check" }); note("reader", "Looking again...", ""); };   // (v39: what it found follows, see render)
 let langOpen = false, langSlowAsked = false, swSeen = null, langJobSeen = null, checkSeen = null;
-async function askLang(kind) {        // "slow" (v38): the macro wanted to switch this slow PC to Fast; "pick" (v39): Fast was picked. Windows has no English reading pack.
+async function askLang(kind) {        // "slow" (v38): the macro wanted to switch this slow PC to Fast; "pick" (v39): Fast was picked; "default" (v40): Fast is the default, asked once a run until the pack is there. Windows has no English reading pack.
   if (langOpen || (kind === "slow" && langSlowAsked)) return;
   langOpen = true; if (kind === "slow") langSlowAsked = true;
   const pick = kind === "pick";
   const yes = await ask(pick ? "The Fast reader needs Windows' English reading pack, and this PC doesn't have it. Install it now?"
+                             : kind === "default" ? "The Fast reader is the macro's default now. It is much lighter than Standard: on a slow PC the macro reacts right after every area and card, not half a minute later. It needs Windows' English reading pack, and this PC doesn't have it. Install it now? Until it is installed the macro uses Standard, and asks again the next time it is opened."
                              : "This PC reads the screen slowly. The Fast reader would be much lighter, but Windows has no English reading pack here. Install it now?",
                         "Windows asks for permission once: answer Yes. Then it takes a minute or two, and the macro tells you here when Fast is ready. Nothing else to do.", { readOnly: true, rows: 3, ok: "Install" });
   const r = yes === null ? await post({ a: "reader_lang_later" }) : await post({ a: "reader_lang_install", fast: pick });
@@ -2137,7 +2148,8 @@ function render(s) {
     setText("reader-state", "In use now: " + (s.reader.use === "fast" ? "Fast" : "Standard") + ". Fast on this PC: " + s.reader.note + ".");
     const rb = $("#reader-compare"); if (rb) rb.disabled = !!s.reader.comparing;
     const sw = s.reader.switched; $("#reader-switched").hidden = !sw;
-    if (sw) setText("reader-switched-text", "The macro switched this PC to Fast (" + sw.at + "): reading the screen took " + sw.secs + " s a look with Standard.");
+    if (sw) setText("reader-switched-text", sw.v40 ? "Fast is the default since V40: the macro switched this PC to it (" + sw.at + "). Undo goes back to Standard."
+                                                   : "The macro switched this PC to Fast (" + sw.at + "): reading the screen took " + sw.secs + " s a look with Standard.");
     if (sw && sw.at !== swSeen) { swSeen = sw.at; const d = $("#reader"); if (d) { d.value = "fast"; delete d.dataset.dirty; delete lastSaved.reader; } }   // (XinRosa's test, Dec 9: the choice still said Standard after the macro's own switch, because it had been picked by hand a moment before)
     const job = s.reader.lang_job || {}, busy = ["asking", "installing", "checking"].includes(job.state);   // (v39: the install of Windows' English reading pack)
     $("#reader-lang").hidden = s.reader.state !== "no_language" && !busy;
@@ -2146,7 +2158,7 @@ function render(s) {
     if (job.n !== langJobSeen) {
       const first = langJobSeen === null; langJobSeen = job.n;
       if (!first && job.state === "ready") {
-        note("reader", job.text + (job.fast ? ". Fast is picked." : ". Pick Fast above to use it."), "");
+        note("reader", job.text + (job.fast || s.reader.use === "fast" ? ". Fast is picked." : ". Pick Fast above to use it."), "");   // (v40: "in use": the macro's own switch to its default followed the install)
         if (job.fast) { const d = $("#reader"), a = $("#reader_auto"); if (d) { d.value = "fast"; delete d.dataset.dirty; } if (a) { a.checked = false; delete a.dataset.dirty; } delete lastSaved.reader; }
       }
     }

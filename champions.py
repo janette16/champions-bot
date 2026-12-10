@@ -3223,17 +3223,47 @@ GEM_WALK = [[0.0, "w", 7.99]] + [[t, "q", h] for t, h in ((1.342, 0.112), (1.989
 GOTO_SPOTS = {"travel": (95 / 1920, 343 / 1080), "curse": (1601 / 1920, 576 / 1080), "go": (1180 / 1920, 821 / 1080)}
 
 
-def goto_find(sct, rect, words, region=None):
+def word_in_piece(text, rect, phrase):
+    """v40 (XinRosa's test, Dec 10 01:09: the queue's Geto step clicked the Summon button instead of Travel, the
+    Summon window opened and every click after it went wrong: Mane's stopped queue of Dec 8-9, see fast_missed).
+    The words under those two buttons stand 16 pixels apart, about one text height: the Fast reader sometimes gives
+    them as one piece, "Travel Summon", and the middle of that piece is the edge of the Summon button.
+    The rectangle of `phrase` inside a piece of text that holds more words than it: by the words' share of the
+    piece's letters. `rect` itself when the piece is the phrase, or the phrase isn't one run of its words."""
+    words = text.split()
+    if len(words) < 2:
+        return rect
+    want = logic.normalize(phrase)
+    best = None
+    for i in range(len(words)):
+        for j in range(i + 1, len(words) + 1):
+            run = logic.normalize("".join(words[i:j]))
+            if not run:
+                continue
+            score = difflib.SequenceMatcher(None, want, run).ratio()
+            if best is None or score > best[0]:
+                best = (score, i, j)
+    if best is None or best[0] < 0.8 or (best[1] == 0 and best[2] == len(words)):
+        return rect
+    _score, i, j = best
+    total = sum(len(w) for w in words) + len(words) - 1
+    start = sum(len(w) + 1 for w in words[:i])
+    end = start + sum(len(w) for w in words[i:j]) + (j - i - 1)
+    x0, y0, x1, y1 = rect
+    return (x0 + int(round((x1 - x0) * start / total)), y0, x0 + int(round((x1 - x0) * end / total)), y1)
+
+
+def goto_find(sct, rect, words, region=None, exact=False):
     """Screen point of the first text that matches one of `words` (OCR), or None. region = (x0, y0, x1, y1) as
-    fractions of the window."""
+    fractions of the window. exact (v40): read by the Standard reader whatever reader is in use (see fast_missed)."""
     x0, y0, x1, y1 = region or (0, 0, 1, 1)
     box = {"left": rect["left"] + int(x0 * rect["width"]), "top": rect["top"] + int(y0 * rect["height"]),
            "width": int((x1 - x0) * rect["width"]), "height": int((y1 - y0) * rect["height"])}
-    lines = read_lines(grab(sct, box))
+    lines = (exact_lines if exact else read_lines)(grab(sct, box))
     for w in words:
         hit = logic.has_phrase(lines, w, 0.8)
         if hit:
-            a, b, c, d = hit[1]
+            a, b, c, d = word_in_piece(hit[0], hit[1], w)      # (v40: the word itself, not the middle of a longer piece)
             return box["left"] + (a + c) // 2, box["top"] + (b + d) // 2
     return None
 
@@ -3376,6 +3406,51 @@ def spot_forget(rect, *names):
             pass
 
 
+# v40 (Mane's log, Dec 8-9: the queue's Geto step, wins used, Geto dead for another minute: the step starts over
+# while the character stands in Curse City. On the Standard reader that went "already in Curse City: through
+# Champion City" 31 times out of 31. After the macro switched his PC to the Fast reader it failed 4 times out of 4:
+# "couldn't read the 'curse city' text: clicking where it normally is", then every reopening the same, "3 steps in a
+# row didn't work: stopping the queue", and Roblox kicked him for being idle. Same PC, same V39, only the reader
+# changed: Windows' reader misses something in the Travel menu when you are in that town already.)
+# So in the Travel menu, what the Fast reader doesn't find after its tries is looked for once by the Standard
+# reader before the macro gives up on it or clicks blind. A small piece of the window, and only when Fast missed.
+FAST_MISSED = {}
+
+
+def fast_missed(sct, rect, words, region):
+    """With the Fast reader in use: the screen point of `words` as the Standard reader finds them in `region`, or
+    None (also when the Standard reader is the one in use: it has read already)."""
+    if READER["use"] != "fast":
+        return None
+    try:
+        spot = goto_find(sct, rect, words, region, exact=True)
+    except Stopped:
+        raise
+    except Exception:
+        return None
+    if spot and mono() - FAST_MISSED.get(words[0], -1e9) > 600:
+        FAST_MISSED[words[0]] = mono()
+        log(f"(the Fast reader didn't read '{words[0]}': the Standard reader found it)")
+    return spot
+
+
+TRAVEL_LEFT = (0, 0.1, 0.2, 0.8)        # where the Travel button stands: the left buttons
+
+
+def travel_button_seen(sct, rect, waited=None):
+    """The Travel button is on the left = the game's buttons are back (landed, loaded): its word is read there.
+    v40 (XinRosa's test, Dec 10: "in Ant Invasion, landed after 14.5s", twice, and she watched the macro stand at
+    the landing "for so long": the loading screen's 2.5 s plus the whole 12 s this wait may take. Every other town
+    landed in 4 to 5.5 s. Windows' reader didn't read the word Travel there, and the wait ran to its end).
+    When the Fast reader hasn't read the word `waited` seconds into the wait (a second or more; None: right away),
+    the Standard reader looks at the same small piece of the window."""
+    if goto_find(sct, rect, ["travel"], TRAVEL_LEFT):
+        return True
+    if waited is not None and waited < 1.0:
+        return False
+    return bool(fast_missed(sct, rect, ["travel"], TRAVEL_LEFT))
+
+
 def goto_click(sct, rect, name, words, region=None, tries=6, quick=False):
     """quick: the click takes half the time (click_quick; the Travel menu, v25)."""
     GOTO_LAST["pt"] = None
@@ -3386,6 +3461,12 @@ def goto_click(sct, rect, name, words, region=None, tries=6, quick=False):
             GOTO_LAST["pt"] = spot
             return True
         pause(0.25 if quick else 0.5)
+    # (v40: before giving up or clicking blind. Only for the Travel menu's pieces, which come with a region.)
+    spot = fast_missed(sct, rect, words, region) if region is not None else None
+    if spot:
+        (click_quick if quick else click_at)(*spot)
+        GOTO_LAST["pt"] = spot
+        return True
     if name not in GOTO_SPOTS:
         log(f"(couldn't read the '{words[0]}' text)")
         return False
@@ -3723,7 +3804,7 @@ def wait_champion(sct, rect, most=45):
         gray = cv2.cvtColor(grab(sct, mid), cv2.COLOR_BGR2GRAY)
         if float(gray.mean()) < 45 and float(gray.std()) < 42:      # (the loading screen)
             seen = True
-        elif (seen or mono() - t0 > 6) and goto_find(sct, rect, ["travel"], (0, 0.1, 0.2, 0.8)):
+        elif (seen or mono() - t0 > 6) and travel_button_seen(sct, rect):
             return True
         pause(0.3)
     return False
@@ -3777,7 +3858,7 @@ def reset_to_champion(sct, hwnd, rect):
         if not focus(hwnd):
             log(f"!! {who}: lost the Roblox window")
             return False
-        lines = lines_in(sct, rect, full)
+        lines = lost_seen(sct, rect, lines_in(sct, rect, full))      # (v40: a lost raid's window, see lost_seen)
         ret = next((r for t, r in lines if logic.normalize(t) == "return"), None)
         forfeit = logic.has_phrase(lines, "forfeit", 0.8)
         travel = logic.has_phrase(lines, "travel", 0.8)
@@ -4005,7 +4086,7 @@ def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot")
             in_raid_told(who)           # (v34: a raid's buttons: no Travel there, and Store sits in its place)
             return False
         if hit:
-            a, b, c, d = hit[1]
+            a, b, c, d = word_in_piece(hit[0], hit[1], "travel")     # (v40: "Travel Summon" read as one piece)
             places["button"] = ((a + c) // 2, int(b - 1.6 * (d - b)))
             click_quick(*places["button"])
         else:
@@ -4041,9 +4122,14 @@ def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot")
             return False
         places["town"] = GOTO_LAST["pt"]
         pause(0.35)                     # (the town's panel flies in; was 1.0. It is looked for up to 8 times)
-        for _ in range(8):
+        for look in range(8):
             ret = goto_find(sct, rect, ["return"], region)
             go = None if ret else goto_find(sct, rect, ["travel", "teleport"], region)
+            if not (ret or go) and look in (2, 7):
+                # (v40: the Fast reader may not read the panel's button, see fast_missed: white "Return" on red
+                #  is one it doesn't read on the results window either)
+                ret = fast_missed(sct, rect, ["return"], region)
+                go = None if ret else fast_missed(sct, rect, ["travel", "teleport"], region)
             if ret or go:
                 break
             pause(0.2)
@@ -4107,8 +4193,7 @@ def travel_wait(sct, rect, town, who, first=8.0):
     t1 = mono()
     while mono() - t1 < 12:
         # (the Travel button on the left, and not the Travel menu: its title also says "Travel")
-        if (goto_find(sct, rect, ["travel"], (0, 0.1, 0.2, 0.8))
-                and not travel_menu_open(sct, rect)):
+        if travel_button_seen(sct, rect, mono() - t1) and not travel_menu_open(sct, rect):
             break
         pause(0.15)
     # (was 1.5; a first click the game ignores is caught: the menu is opened again. v32, Auto raid's way in: 0.2:
@@ -4117,6 +4202,75 @@ def travel_wait(sct, rect, town, who, first=8.0):
     pause(0.2 if TRAVEL_QUICK["on"] else 0.6)
     log(f"{who}: in {town}, landed after {mono() - t0:.1f}s")
     return True
+
+
+def travel_town_there(sct, rect, town, pt):
+    """v40 (PRTS's log and screenshot, Dec 9: "gem farm: in Ant Invasion, landed after 5.0s", and he stood in Curse
+    City: "It just randomly teleports to curse city instead of ant invasion ... Sometimes"). travel_fast clicked the
+    place where the town's name was read on an earlier trip without looking: when the Travel list sat differently
+    (scrolled, another order), that click hit the town next to it, a trip started all the same, and the macro
+    wrote the town it had meant.
+    True when the list shows `town`'s name at the remembered place `pt` (a small read around it; the name must be
+    where it was, a few pixels of slack, so a neighbour's name in the same piece doesn't count)."""
+    region = near_region(rect, pt, 0.12, 0.05, (0, 0.15, 0.3, 1.0))
+    if region is None:
+        return False
+    hit = goto_find(sct, rect, [town.lower()], region) or fast_missed(sct, rect, [town.lower()], region)
+    if not hit:
+        return False
+    return abs(hit[0] - pt[0]) <= 0.04 * rect["width"] and abs(hit[1] - pt[1]) <= 0.02 * rect["height"]
+
+
+# v40 (XinRosa's test and video, Dec 10 02:45: End pressed in Champion City: "it tried to go to champ city while I was
+# already in it, Twice"). In the town you stand in, the town's panel has a Return button where the others have
+# Travel. travel_fast clicked that place without looking: Return put her at the spawn, no loading screen came, "the
+# quick way didn't start a trip", the two places were forgotten, and the reading way opened the menu again and
+# clicked Return a second time. The button's word is looked at before the click now, by its shape: the white
+# letters of "Return" from her own Travel menu picture (Curse City's panel; in her video, on Champion City's panel,
+# they fit 0.95-0.97 from the moment the panel is in, the blue Travel button and everything else in the same video
+# under 0.45). Not seen: everything goes as it did.
+TRAVEL_RETURN_BITS = ("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD+AAAAAAAAAAAB/4AADgAAAAAAAf/AAA4AAAAAAAH/4AAOAAAAAAAB4eAADg"
+                      "AAAAAAAeDwOD/HBxzDGAHg8f4/5wcf5/4B4PP/P+cHH+f/AeHj/z/nBx/n/wH/58ePBwceB8eB/8eHjgcHHAeHgf/H/w4HBxwHg4"
+                      "H/5/4OBwccB4OB4eeADwePHAeDgeDj5w/H/xwHg4Hg8/8Pw/8cB4OB4PH/B8H/HAeDgMBAPAHA5xwDA4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+TRAVEL_RETURN_SIZE = (80, 24)       # the word with 3 px around it, in a 1280x720 window
+TRAVEL_RETURN_NEED = 0.8            # how alike the white letters must be (1 = the same)
+TRAVEL_RETURN_ROOM = (110, 60)      # how far from the remembered button's middle it is looked for (x, y; 1280x720)
+_TRAVEL_RETURN = {}
+
+
+def travel_return_seen(sct, rect, pt):
+    """True when the town panel's button around the screen point `pt` (its remembered place) says Return: you are
+    in that town already. Looked at by the shape of the white word, no reading. False whenever it isn't sure."""
+    try:
+        if not pt or rect["width"] < 200:
+            return False
+        t = _TRAVEL_RETURN.get("t")
+        if t is None:
+            tw, th = TRAVEL_RETURN_SIZE
+            raw = np.frombuffer(base64.b64decode(TRAVEL_RETURN_BITS), np.uint8)
+            t = _TRAVEL_RETURN["t"] = np.unpackbits(raw)[:tw * th].reshape(th, tw).astype(np.float32)
+        k = FIXED_SIZE[0] / float(rect["width"])
+        rx, ry = int(TRAVEL_RETURN_ROOM[0] / k), int(TRAVEL_RETURN_ROOM[1] / k)
+        x0, y0 = max(rect["left"], int(pt[0]) - rx), max(rect["top"], int(pt[1]) - ry)
+        x1 = min(rect["left"] + rect["width"], int(pt[0]) + rx)
+        y1 = min(rect["top"] + rect["height"], int(pt[1]) + ry)
+        if x1 - x0 < 20 or y1 - y0 < 20:
+            return False
+        img = grab(sct, {"left": x0, "top": y0, "width": x1 - x0, "height": y1 - y0})
+        if abs(k - 1.0) > 0.01:         # (another window size: brought to the macro's own)
+            img = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_LINEAR)
+        white = (img.min(axis=2) > 200).astype(np.float32)
+        if white.shape[0] < t.shape[0] or white.shape[1] < t.shape[1]:
+            return False
+        _lo, score, _p, (bx, by) = cv2.minMaxLoc(cv2.matchTemplate(white, t, cv2.TM_CCOEFF_NORMED))
+        if not np.isfinite(score) or score < TRAVEL_RETURN_NEED:
+            return False
+        there = float(white[by:by + t.shape[0], bx:bx + t.shape[1]].sum())      # (as much white as the word has)
+        return 0.6 * float(t.sum()) <= there <= 1.5 * float(t.sum())
+    except Stopped:
+        raise
+    except Exception:
+        return False
 
 
 def travel_fast(sct, rect, town, key, who):
@@ -4159,10 +4313,32 @@ def travel_fast(sct, rect, town, key, who):
             return False
         click_snap(*pts[0])
         pause(0.55)                     # (the menu's list slides in: 0.5 s in XinRosa's video)
+    # v40: the town must be where it was before its place is clicked (see travel_town_there). Looked at twice, a
+    # moment apart (the list may still be sliding in); if it isn't there, the menu is read, which finds the town
+    # wherever it is and learns its place again.
+    if not travel_town_there(sct, rect, town, pts[1]):
+        pause(0.3)
+        if not travel_town_there(sct, rect, town, pts[1]):
+            log(f"{who}: {town} isn't where it was in the Travel list (the list sits differently this time): "
+                "reading the Travel menu instead")
+            close_travel_menu(sct, rect)
+            return False
     click_snap(*pts[1])
     pause(0.45)                         # (the town's panel flies in)
+    back = travel_return_seen(sct, rect, pts[2])       # (v40: the button says Return: already in this town)
+    if back and key not in ("champion", "blue"):
+        # (here the reading way goes through Champion City, so it lands fresh: Return isn't clicked first, and the
+        #  remembered places stay: they are right)
+        log(f"{who}: already in {town} (its button says Return): not clicked; reading the Travel menu instead")
+        close_travel_menu(sct, rect)
+        return False
     click_snap(*pts[2])
     if travel_wait(sct, rect, town, who, first=2.5):
+        return True
+    if back:
+        # (Champion City / Blue Planet: Return is all it takes, as in the reading way. No loading screen came,
+        #  as it should be: nothing is forgotten and the menu isn't opened a second time)
+        log(f"{who}: already in {town}: Return (back to its spawn)")
         return True
     log(f"{who}: the quick way to {town} didn't start a trip: reading the Travel menu instead")
     spot_forget(rect, *names[1:])
@@ -4174,7 +4350,8 @@ def travel_menu_open(sct, rect):
     return goto_find(sct, rect, ["coming soon", "home base"], (0, 0.15, 0.3, 1.0)) is not None
 
 def close_travel_menu(sct, rect):
-    if travel_menu_open(sct, rect):
+    # (v40: a menu the Fast reader doesn't see stayed open, and every click after it went wrong: see fast_missed)
+    if travel_menu_open(sct, rect) or fast_missed(sct, rect, ["coming soon", "home base"], (0, 0.15, 0.3, 1.0)):
         click_at(rect["left"] + int(0.982 * rect["width"]), rect["top"] + int(0.09 * rect["height"]))
         pause(1.0)
 
@@ -4314,6 +4491,9 @@ def tier_lines(sct, rect):
     Tier 12 to open"). v28 (XinRosa, Dec 6: "Tier 12 is locked", and it wasn't: Tier 13 was): that line used to
     lock any tier name within 2.5 text heights above it, so it could land on the row above too. Now it locks
     only Tier N+1; when its number can't be read, only the tier name right above it (the nearest one)."""
+    quick = tier_rows_quick(sct, rect)          # (v40: by their shapes, when that is sure; else read as before)
+    if quick is not None:
+        return quick
     lines = lines_in(sct, rect, (0.40, 0.15, 0.95, 0.90), exact=True)
     labels, clears, locked = {}, [], {}
     names = []                            # (v38: every row's name as read, also one whose number is no number)
@@ -4488,6 +4668,10 @@ def tier_row_near(sct, rect, tier, pt):
     """The tier list's row "Tier <tier>", read only around the place that row had the last time (the list scrolled
     the same way): its screen point, or None. None too when anything there says the row is locked ("Clear Tier N
     to open") or another tier's name is in that piece: the whole list is read then, as before."""
+    quick = tier_rows_quick(sct, rect)          # (v40: the list's rows by their shapes, when that is sure)
+    if quick is not None:
+        hit = quick.get(tier)
+        return hit[0] if hit and not hit[1] else None
     region = near_region(rect, pt, 0.10, 0.075, (0.40, 0.15, 0.95, 0.90))
     if region is None:
         return None
@@ -4508,6 +4692,28 @@ def raid_menu_up(sct, rect):
     """The raid menu is open: its own top line shows ("Wins left 13/15 ... Refills in 17:25"). Nothing else on the
     game's screen says that (a quest line can name a raid; it can't say this)."""
     return goto_find(sct, rect, ["wins left", "refills in"], (0.05, 0.05, 0.95, 0.6)) is not None
+
+
+RAID_LIST = (0.15, 0.15, 0.85, 0.90)      # the part of the window the raid menu's raid cards are read in
+
+
+def raid_menu_quick(sct, rect, name):
+    """v40 (XinRosa's log, Dec 9 05:25: Auto raid was set to Marines, which wasn't one of that day's raids. The raid
+    menu was open and showed the others, but the macro took the missing card for "not at the gate yet": four small
+    steps closer, E again, more looks: 9.7 s before it went into the next raid of her list. Her: "it should react
+    fast and choose next priority").
+    The raid's card wasn't read after the E's. If the raid menu IS open (its own top line, raid_menu_up), nothing
+    needs walking or pressing: the card is looked for twice more, 0.6 s apart (the list may still be drawing).
+    Returns (the card's place or None, the menu is open). Open and no card = the raid isn't one of today's. When
+    the menu isn't open, or is gone again after the looks, (None, False): the way it always went takes over."""
+    if not raid_menu_up(sct, rect):
+        return None, False
+    for _ in range(2):
+        pause(0.6)
+        card = goto_find(sct, rect, [name], RAID_LIST)
+        if card:
+            return card, True
+    return None, raid_menu_up(sct, rect)
 
 
 def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
@@ -4541,7 +4747,7 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
             return why
 
         # on a raid's results screen: Return (it lands in Champion City with the camera reset: no Blue Planet trip)
-        lines = lines_in(sct, rect, (0.0, 0.5, 1.0, 1.0))
+        lines = lost_seen(sct, rect, lines_in(sct, rect, (0.0, 0.5, 1.0, 1.0)))      # (v40: see lost_seen)
         ret = next((r for t, r in lines if logic.normalize(t) == "return"), None)
         if ret and (logic.has_phrase(lines, "retry", 0.8) or logic.has_phrase(lines, "next tier", 0.8)):
             a, b, c, d = ret
@@ -4555,7 +4761,7 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
                 dark = float(gray.mean()) < 45 and float(gray.std()) < 42
                 if dark:
                     seen = True
-                elif seen and goto_find(sct, rect, ["travel"], (0, 0.1, 0.2, 0.8)):
+                elif seen and travel_button_seen(sct, rect):
                     break
                 pause(0.3)
             else:
@@ -4706,7 +4912,10 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
         if not card:
             pause(0.15)
             card = goto_find(sct, rect, [name], (0.15, 0.15, 0.85, 0.90))
+        menu_up = False
         if not card:
+            card, menu_up = raid_menu_quick(sct, rect, name)    # (v40: the menu is open and the raid isn't on it?)
+        if not card and not menu_up:
             for step in range(4):
                 if raids_prompt(sct, rect):
                     break
@@ -4714,7 +4923,7 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
                 play_timed(RAID_GATE_STEP)
                 pause(0.4)
             play_timed([[round(0.14 * i, 2), "e", 0.07] for i in range(3)])
-        for attempt in range(6 if not card else 0):
+        for attempt in range(6 if not card and not menu_up else 0):
             # (v25: 3 quick looks, then E again: it used to look for 6 s before the second E)
             for _ in range(3):
                 card = goto_find(sct, rect, [name], (0.15, 0.15, 0.85, 0.90))
@@ -4755,15 +4964,16 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
             # at the right edge ("Defeat ... Curses") for a raid card). The menu only counts as open by its own
             # words now ("Wins left" / "Refills in", see raid_menu_up), and the picked raid is looked for twice more,
             # a second apart, before it is called missing.
-            if not raid_menu_up(sct, rect):
+            # (v40: not when raid_menu_quick has done exactly that already: menu open, two more looks, still open)
+            if not menu_up and not raid_menu_up(sct, rect):
                 log(f"!! {who}: the raid menu never opened (not at the gate?)")
                 return False
-            for _ in range(2):
+            for _ in range(0 if menu_up else 2):
                 pause(1.0)
                 card = goto_find(sct, rect, [name], (0.15, 0.15, 0.85, 0.90))
                 if card or not raid_menu_up(sct, rect):
                     break
-            if not card and not raid_menu_up(sct, rect):
+            if not menu_up and not card and not raid_menu_up(sct, rect):
                 log(f"!! {who}: the raid menu closed again before the raids could be read")
                 return False
         if not card:
@@ -4878,6 +5088,11 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
                 rows = None
         for step in range(30):
             rows = rows if rows is not None and step == 0 else tier_lines(sct, rect)
+            if rows and not quick_row:
+                # v40: one reference picture of every view of the tier list, named by the tiers read in it (kept
+                # once, and only in test builds / with "Save reference pictures" on): the tier numbers' shapes for
+                # reading this list without the slow reader are to be cut from these.
+                shot(f"tier_list_{min(rows)}_{max(rows)}")
             if tier in rows:
                 if rows[tier][1]:
                     log(f"!! {who}: Tier {tier} is locked (clear the tier before it first). The game says: "
@@ -5056,15 +5271,23 @@ def raid_in(sct, hwnd, rect, who):
             break
         pause(0.25)
     if on is None:
+        # v40 (divine, Dec 9: started with F7, 11 raids fine, "then when it switched to gem farm and back to raid"
+        # auto attack was off and every raid after it was lost; XinRosa: "everytime it enters raid for the first
+        # time it checks for auto attack if its on ... if not it shud turn it on"): whatever was read or pressed
+        # here, the button is looked at again after part 1 (as it always was after the T on a grey button), and T
+        # is pressed if auto attack is off. This T is pressed without knowing what the button shows.
         play_timed([[0.0, "t", 0.12]])          # (button not read: T, as before)
-        log(f"{who}: in the raid, auto attack on (T)")
+        log(f"{who}: in the raid, auto attack on (T) (the Auto button couldn't be read: looked at again after part 1)")
+        AUTO_VERIFY.update(at=mono() + 1.0, who=who, blue=AUTO_OFF_USUAL, tries=AUTO_VERIFY_TRIES, gate=False)
     elif on:                                    # (after Geto it's already on: no T)
         log(f"{who}: auto attack is on (Auto button blue, {blue:.2f})")
         log(f"{who}: in the raid")
+        # (v40: looked at again after part 1 here as well: "on" read at this moment was wrong in divine's log)
+        AUTO_VERIFY.update(at=mono() + 1.0, who=who, blue=AUTO_OFF_USUAL, tries=AUTO_VERIFY_TRIES, gate=False)
     else:
         log(f"{who}: auto attack is off ({blue:.2f}): T")
         play_timed([[0.0, "t", 0.12]])
-        AUTO_VERIFY.update(at=mono() + 1.0, who=who, blue=blue)
+        AUTO_VERIFY.update(at=mono() + 1.0, who=who, blue=blue, tries=AUTO_VERIFY_TRIES, gate=False)
         log(f"{who}: in the raid")
     FAST_START["until"] = mono() + 20.0         # (the raid macro's first looks: the banner, read quickly)
     LAST_FULL_READ[0] = mono()                  # (...its very first one too: the whole window 2.5 s from now)
@@ -5193,6 +5416,80 @@ def chest_prompt(sct, rect):
 
 
 AUTO_BLUE = 0.085     # how blue the Auto button must be to count as on (see auto_attack_on)
+AUTO_TOO_BLUE = 0.5   # v40: more blue than this above the word "Auto" isn't the button (see auto_attack_on)
+
+
+# v40 (Gosey's son's logs, Dec 9: on his PC the one Standard read that finds the word "Auto" takes 5 to 26 s at
+# every start of a raid; XinRosa: fine "as long it doesnt affect speed of everyone and only benefit the slow pcs").
+# The word's place is remembered per PC and window size (spots.json), with a small picture of its white letters.
+# From then on the check first looks whether those letters are still exactly there (a few pixels compared, no
+# reading); if so, the blue is measured above the SAME box the reader gave, so the numbers mean what they always
+# meant. Anything else (the letters aren't there: another number of units moves the button; a bright effect over
+# them) and the word is read as before, and remembered again. Nobody gets slower: the look costs a millisecond.
+AUTO_MEMO = "auto-word"
+AUTO_LETTERS = (20, 235)       # the word's letters are pure white: saturation under, brightness over
+AUTO_CLEAN = (0.06, 0.30)      # share of white in the word's box when only the letters are white (measured: 0.13)
+AUTO_THERE = (0.9, 0.5)        # at least this much of the remembered letters white; at most this much white away from them
+AUTO_WORD = {"told": False}
+
+
+def auto_letters(img):
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    return (hsv[..., 2] > AUTO_LETTERS[1]) & (hsv[..., 1] < AUTO_LETTERS[0])
+
+
+def auto_word_keep(sct, rect, hit):
+    """The word "Auto" was just read at `hit` (screen points): its place and its letters are remembered, if the
+    picture of it is a clean one (nothing bright behind the letters)."""
+    try:
+        a, b, c, d = (int(v) for v in hit)
+        if c - a < 8 or d - b < 6 or c - a > 200 or d - b > 80:
+            return
+        mask = auto_letters(grab(sct, {"left": a, "top": b, "width": c - a, "height": d - b}))
+        if mask.shape != (d - b, c - a) or not AUTO_CLEAN[0] <= float(mask.mean()) <= AUTO_CLEAN[1]:
+            return
+        memo_set(AUTO_MEMO, rect, {"at": [a - rect["left"], b - rect["top"], c - rect["left"], d - rect["top"]],
+                                   "bits": base64.b64encode(np.packbits(mask).tobytes()).decode("ascii")})
+        if not AUTO_WORD["told"]:
+            AUTO_WORD["told"] = True
+            log("(the Auto button's place is remembered for this PC: it is checked without reading from now on)")
+    except Stopped:
+        raise
+    except Exception:
+        pass
+
+
+def auto_word_quick(sct, rect):
+    """The remembered box of the word "Auto" (screen points) when its letters are still exactly there, else None
+    (nothing remembered for this window size, or the word isn't there: it is read then)."""
+    try:
+        memo = memo_get(AUTO_MEMO, rect)
+        if not isinstance(memo, dict):
+            return None
+        a, b, c, d = (int(v) for v in memo["at"])
+        w, h = c - a, d - b
+        if not (0 <= a < c <= rect["width"] and 0 <= b < d <= rect["height"]) or w > 200 or h > 80:
+            return None
+        raw = np.frombuffer(base64.b64decode(memo["bits"]), np.uint8)
+        if raw.size * 8 < w * h:
+            return None
+        letters = np.unpackbits(raw)[:w * h].reshape(h, w).astype(bool)
+        n = int(letters.sum())
+        if not AUTO_CLEAN[0] * w * h <= n <= AUTO_CLEAN[1] * w * h:
+            return None
+        now = auto_letters(grab(sct, {"left": rect["left"] + a, "top": rect["top"] + b, "width": w, "height": h}))
+        if now.shape != letters.shape:
+            return None
+        if float((now & letters).sum()) / n < AUTO_THERE[0]:
+            return None                                       # (the letters aren't there)
+        away = ~(cv2.dilate(letters.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=2) > 0)
+        if away.any() and float(now[away].mean()) > AUTO_THERE[1]:
+            return None                                       # (white all over: a flash, a bright effect)
+        return rect["left"] + a, rect["top"] + b, rect["left"] + c, rect["top"] + d
+    except Stopped:
+        raise
+    except Exception:
+        return None
 
 
 def auto_attack_on(sct, rect):
@@ -5201,10 +5498,13 @@ def auto_attack_on(sct, rect):
     # (v38: by the Standard reader whatever reader is in use: the Fast one mostly doesn't read the small word "Auto"
     #  ("can't see the Auto button", XinRosa's log, Dec 9 01:09), and where it does its box for the word is another,
     #  so the blue it measures above it is another (0.42 where this check knows 0.11 to 0.29 as "on"))
-    lines = lines_in(sct, rect, (0.55, 0.78, 0.97, 1.0), exact=True)
-    hit = next((r for t, r in lines if logic.normalize(t) == "auto"), None)
-    if not hit:
-        return None, 0.0
+    hit = auto_word_quick(sct, rect)        # (v40: the word is still where it was read the last time: no reading)
+    if hit is None:
+        lines = lines_in(sct, rect, (0.55, 0.78, 0.97, 1.0), exact=True)
+        hit = next((r for t, r in lines if logic.normalize(t) == "auto"), None)
+        if not hit:
+            return None, 0.0
+        auto_word_keep(sct, rect, hit)
     a, b, c, d = hit
     th = max(8, d - b)
     size = int(th * 4.5)                         # (the button above the word: about 4-5 times the word's height)
@@ -5214,6 +5514,12 @@ def auto_attack_on(sct, rect):
     blue = float((cv2.inRange(hsv, (85, 110, 110), (115, 255, 255)) > 0).mean())
     # (off reads 0.02 to 0.04; on reads 0.14 to 0.29 depending on the PC. The line used to be at 0.14: on muradlego's
     #  PC "on" is exactly 0.14, so it was taken for off, T was pressed again and that switched it off for the raid)
+    if blue > AUTO_TOO_BLUE:
+        # v40 (divine's log, Dec 9 03:00:35: "auto attack is on (Auto button blue, 0.64)" as his raid came up after the
+        # gem farm; it was off, as at every one of his other entries (0.02). Nothing was pressed, area 1 was never
+        # cleared, and that raid and every Retry after it were lost). The switched-on button reads 0.11 to 0.29:
+        # this much blue above the word isn't the button (something blue is there instead): not read.
+        return None, blue
     return blue > AUTO_BLUE, blue
 
 
@@ -5248,7 +5554,11 @@ def set_auto_attack(sct, rect, want, who, was=None):
     switched on by that T, read 0.08 in stage 1: just under the line (0.085), three readings in a row. It was taken
     for off, T switched it off, and a second T a second later switched it on again ("still off after T (0.08)"
     twice: 0.08 is what on reads there). Off read 0.01 to 0.03 in all 26 of that day's readings. So: a reading
-    between off and on that is clearly bluer than the one before T means that T took: nothing is pressed."""
+    between off and on that is clearly bluer than the one before T means that T took: nothing is pressed.
+    v40: the same rule after a T pressed here (the reading taken just before it is the one to compare with). On a
+    PC where "on" reads 0.08, this function's own T switched auto attack on, the next reading (0.08) was taken for
+    off, and its second T switched it off again."""
+    before = was
     for n in range(2):
         on, blue = auto_attack_sure(sct, rect)
         if on is not None and want_shot("auto_button_on" if on else "auto_button_off"):   # (v37: reference pictures)
@@ -5259,10 +5569,10 @@ def set_auto_attack(sct, rect, want, who, was=None):
         if on is None:
             log(f"!! {who}: can't see the Auto button (bottom right)")
             return False
-        if (n == 0 and want and not on and was is not None and AUTO_UNSURE[0] <= blue < AUTO_UNSURE[1]
-                and blue - was >= AUTO_ROSE):
-            log(f"{who}: auto attack is on (Auto button {blue:.2f}; it was {was:.2f} before T on the way in: "
-                f"that T switched it on)")
+        if (want and not on and before is not None and AUTO_UNSURE[0] <= blue < AUTO_UNSURE[1]
+                and blue - before >= AUTO_ROSE):
+            log(f"{who}: auto attack is on (Auto button {blue:.2f}; it was {before:.2f} before T"
+                f"{' on the way in' if n == 0 else ''}: that T switched it on)")
             return True
         if on == want:
             log(f"{who}: auto attack is {'on' if on else 'off'} (Auto button {'blue' if on else 'grey'}, "
@@ -5271,7 +5581,12 @@ def set_auto_attack(sct, rect, want, who, was=None):
         log(f"{who}: auto attack is {'on' if on else 'off'} ({blue:.2f}): T")
         play_timed([[0.0, "t", 0.12]])
         pause(0.8)
+        before = blue                   # (what the button read before this T)
     on, blue = auto_attack_sure(sct, rect)
+    if (want and on is False and before is not None and AUTO_UNSURE[0] <= blue < AUTO_UNSURE[1]
+            and blue - before >= AUTO_ROSE):
+        log(f"{who}: auto attack is on (Auto button {blue:.2f}; it was {before:.2f} before T: that T switched it on)")
+        return True
     if on != want:
         log(f"!! {who}: auto attack still {'on' if on else 'off'} after T ({blue:.2f})")
     return on == want
@@ -5619,7 +5934,7 @@ def bot_mode(want_raid=None, want_farm=None):
 def leave_results(sct, rect, who="Queue"):
     """On a raid's results screen: Return (to Champion City, a public server). True if it went back (or there
     was no results screen)."""
-    lines = lines_in(sct, rect, (0.0, 0.5, 1.0, 1.0))
+    lines = lost_seen(sct, rect, lines_in(sct, rect, (0.0, 0.5, 1.0, 1.0)))      # (v40: see lost_seen)
     ret = next((r for t, r in lines if logic.normalize(t) == "return"), None)
     if not ret:
         return True
@@ -5633,7 +5948,7 @@ def leave_results(sct, rect, who="Queue"):
         gray = cv2.cvtColor(grab(sct, mid), cv2.COLOR_BGR2GRAY)
         if float(gray.mean()) < 45 and float(gray.std()) < 42:
             seen = True
-        elif seen and goto_find(sct, rect, ["travel"], (0, 0.1, 0.2, 0.8)):
+        elif seen and travel_button_seen(sct, rect):
             pause(2.5)                    # (just landed: the game takes a moment before its buttons answer)
             return "landed"               # (truthy; tells the caller we are in Champion City right now)
         pause(0.3)
@@ -7253,6 +7568,7 @@ def bar_shapes(img):
     if t is None or t[1] < 0.85 or abs(t[2][0]) > 2 or abs(t[2][1]) > 2:
         return None
     key, _fit, (dx, dy) = t
+    BAR["fit"] = _fit                    # (v40: how well the title fits on this PC, see fast_hud)
     hud = {"title": ("boss",) if key == "boss" else ("stage", int(key)), "area": None, "enemies": None, "timer": None}
     for which in ("skull", "area"):
         pieces = bar_glyphs(gray, which, dx, dy)
@@ -7273,6 +7589,182 @@ def bar_shapes(img):
     return hud
 
 
+# --- v40: the tier list by its shapes -----------------------------------------------------------------------------
+# The raid menu's list of tiers ("Tier 12", "Tier 13" ...) was read by the Standard reader at every step of the
+# scroll: 4 to 6 s a look on a slow PC, up to 99 s to reach a tier the first time (Gosey's son's logs, Dec 9). In the
+# 1280x720 window the names are always the same letters at the same place, so they are told by their shapes:
+#   - the word "Tier" is looked for by its picture down the column where the names stand (and 42 pixels further
+#     right, where a locked row's name stands behind its padlock);
+#   - the bright pieces right after it are the number's digits, each compared with the ten known digits.
+# The shapes were cut from XinRosa's pictures of Tier 1 to 18 (Dec 9: "crop it or do whatever you want"); on those
+# and on her full screenshot every digit fits its own shape at 1.00 and the nearest other one (3 and 8) at 0.77.
+# It only answers when it is sure: every row that should be in view was found, at least two of them, their numbers
+# go up by one from row to row, an open row has its orange "Enemy Lv." line and a locked one doesn't. Anything else
+# (another window size, a row that looks different, a digit that fits badly) and the list is read as before.
+TIER_SHAPES_DATA = (
+    "eNqdWG1z4jgS/i/56qkSYBtL+03G2CaxQSY2sefqPgwGOwMZMhtActja/36ttgmQ2b3au5nqkh4ktdVPv6nyx526++1fA+uLbX+587iK/4E8Bm5Z+E2d/+3Y"
+    "7osuZ/Yf50eDsKTTnxmuP5e53xSdwPy5k6Z8amXlDkT4TmX0ScIsVieh51Jpvb32/H+R7yRUtPIaKj6NoYpNAeOU4/3g+/Dd4qkb85vxGcbXk6QzohzifRpd"
+    "5sVLGEdDtHVezD28m5p6zQTOx+KGx7nrW0fz4KxPIGYrMxxXM9XEkj2wef0rf2DreX7Fr1UEz6/fgh9yPzRO+1zPn19zL/lH/vwLaTbDo/x9+JL9n+cvUhx3"
+    "P4frl8WV7lXvmN+nHQ53383BLE3fBlmC/A/N79Y39ZTTcNsr1NOH/UG0s41qt7jojppjtbOdLa4XKwfXtcj3JPb8Dc7Vsf1tOS8Wvqt93Dzb6/yHvYi1Dvym"
+    "Nw1/wG+Bnq9myxdcX+cv9vGJjFWzvWCQvFz482yOtq3TrWXMUz0fI9enuWWk2wb8lqzFxp7p9XRrz8TWDsr46zWeJQT0LPBc4G2so/ie6Xhxx2jfyRDfLQr8"
+    "PwAfRrQx7fu33TqCfTPlBQL3W/Tp6bh+KDw3yXw819TWzKutxeRiW3yqrbXnea5cwdqzmVJYezesWVifkmaD+7/1km4/cNT6IT+QtcnsxyvbIpORSiWKmsyp"
+    "TGqTejKKBgdSmU4vLnA/25797MOdxnruOytzdVplycW294O5MkseP8JK+//UjX3mBSHO8nPsu1nW+W1lTmU56GOezlvbNuWAvRPPM2E8LXEdx+DBBy7a/ed8"
+    "sdJxkyQj4Dhf7b4OVj8xH/GOXAaD1dtXyVXRZ7C2t5Zdfk3Rz1PcX6KeJkl9N+5sOxWD6aZIr/zWrDbFIAJ8T3K9poKXMN2NZG8BvvQJ6N8UOdrFWz0N2rbs"
+    "r5aL/ta68lu66B+eHJgP+6v8CdcPON5DTFaIX7AuJK2eBM89HfKsP51Pr/zm9qfp4qh1hnpNC+ieplk/nQAXuP8b7td6nuMUbRubjz0WpQL9QNG2/SFKe7+X"
+    "OF/uHVzvHaLHnpPMPV88wjx9RD/zx3EDehrkZLHby4eXeec3ve7PjNNb/1y/XsvhbnSiR7YblAXg/EdcRT/mCe4HPaBr8vi5roxr+j/VIbDr8e7fX+7qu9/+"
+    "uOtDz7ujRJxABoaKJyOeGhozoTxXbe9HyXZCSWrzBGIc5iD3rObBiAPuxFWX+V8JTzIYwTl1iylZQgIJw03OGDoZ4jJ0VRl29/kV8xvMfsVF4NZF8HcYglpj"
+    "v8MWSZLATSJ294UBHwNNBTSxPlEFmBSZdE0kFVtfmwwSEhFJVhf3Hb53yZvidQ3zYgymwJiekA65VFRNwLSNheaDHoe8auxoqgjqpRoPDUIYm5HGqAvA1YAK"
+    "DxpnxFrTw3e4T8NUHGgzOQG9IiVujWa7THqSJWNcc4XZg7OSJ63Jbh3DpyPazq8kucWEJ1c4J3df+jZwYWJYVJHFeQl25YxVUUOlCkf164MWV2zemSofzhhs"
+    "7xHkpRhxpc/shgbP7l1ZwTlLY4PKpQ11Ez6ZaezQKmxoErd88rDX4qzlVr69I66ssA2j3GTVxgS39SD8dNi4yKXQe3TY1j5yX+XwvVqfGbccJjDNYKwMIykw"
+    "XFoRfUqU3+GAywq+F5mkxpBwtL0dFxZyIUvYGw2oTDgo5HBW35PD7wGmBB93NnY40RzAfTtsIDd574wJpoJ3QqzvrW0U8v2M8TciIU32F6yyscuzsJ2X4Y3U"
+    "t9iopGMQLRbGx+XBCLH6GesUuWDvFqeQhrkBXFjAhY05UpX+VXqPHFXcpDv7VBaMNo1HHP95DsG7VqfzY4+32CDiradxZwumKq/E4TaGc/NTDI8psTxO3hqq"
+    "OP7mrEnj6AdlNYaSk/mscgxjRg6O3Ope7HOl++iY8yRBDJy2I0pKDT4GnhMU0CudKoS4mEAvCB1qOAfgYgBcDJELQ+dyNCBJDH7aEMAK4jPsasQE8tcE355r"
+    "RkhF0fmzAH2RTWuM3YAQyJMZkQbGRcXoEZ0HfVhjYRuigvzw5JWPAy4qdRsHud2OBdiBsd7Gt3QgzrbjNk6As0pCHclGes6xRApGuOaqCNhNPVgSKurRB64c"
+    "XY96hgJ+EmEwEkrgwgQuHM3FiO+jkTrLll/mKJNPOEQ/gI9dhTUE6tlyoIVzjTdDJnONhyPEodmuQ+zp+iPfcC+rIe/q1wmp2rME69V2xMiyD9jkNebdsNNN"
+    "saUJpz0rC461pqr6La49zE2y7Na3GOdGdYvZx7quQaV3vneXIxTjYma+QzvVdWZI1+beqQpvxLF9TrhMDzRJrnJGKNLGBMRkgX2Dt/UA+kZPY/BPCXkfWUai"
+    "dW5sON/liPZ3BD3DusQBMY+3tS4fYM5IE9qepX2JOc6rEHJk4p39y0kKOMN6gK0SWiOpY73GWRJf5Yg4QQ1wz5hX+QHtTSCplGdpezsu2EdPrfUTICe6Z1Gx"
+    "Dy499KSgPlxxUdntMyE1oBZjbrR1fQcxW3/UHbfaaDzGOXIgKOGamzqEXnpTC6l49a+xjmGI9zHXtR447Aol5O0k1DHf5rQY8rbe9JigkMIx5gfEneL8UnsM"
+    "sId/1A/PxByGpw7UCsoI+AV0dTnS63pqn6CP0yEluneBDV2t4CJtGI8/3hcjoWNIz8vufbHsc7XFPgH9BnTshrrGuhJ6c4UccnxvYN/U74+WH4LfGYfnHnmN"
+    "8V3R7tfceMhlhfo05libif4e1zXaMZBD/TcLzXHeh3tc6oU86f51rhc+IWmD9nIdO6Gt7cWe+uef/wFP8G/K"
+)
+TIER_AT = (675, 42)            # the word's left edge in the 1280x720 window; how much further right a locked row's stands
+TIER_PITCH = 94                # one row to the next
+TIER_VIEW = (262, 512)         # the word's top edge when the name is fully in view (under the header, above Select Raid)
+TIER_FIT = (0.92, 0.95, 0.15)  # the word's picture; a digit's shape; its lead over the next best digit
+TIER = {"word": None, "shapes": None, "bad": False, "told": False}
+
+
+def tier_load():
+    """The word's picture and the ten digits, unpacked once: (picture, {digit: (shape, usual width)}) or (None, None)."""
+    if TIER["word"] is None and not TIER["bad"]:
+        try:
+            obj = json.loads(zlib.decompress(base64.b64decode("".join(TIER_SHAPES_DATA))).decode())
+            h, w, b = obj["w"]
+            word = np.frombuffer(base64.b64decode(b), dtype=np.uint8).reshape(int(h), int(w)).copy()
+            shapes = {}
+            for ch, (b, width) in obj["g"].items():
+                t = np.frombuffer(base64.b64decode(b), dtype=np.int8).astype(np.float32).reshape(BAR_GH, BAR_GW)
+                t = t - t.mean()
+                shapes[ch] = (t / float(np.linalg.norm(t)), float(width))
+            if len(shapes) != 10:
+                raise ValueError("not ten digits")
+            TIER["word"], TIER["shapes"] = word, shapes
+        except Exception as exc:
+            TIER["bad"] = True
+            log(f"(tier list shapes: couldn't be unpacked: {type(exc).__name__}: {exc})")
+    return TIER["word"], TIER["shapes"]
+
+
+def tier_digits(gray, wx, wy, shapes):
+    """The number written after the word found at (wx, wy): (the number, x where it ends) or None when it can't
+    be told for sure."""
+    x0, y0 = wx + 58, wy
+    box = gray[y0:y0 + 25, x0:x0 + 46]
+    if box.shape != (25, 46):
+        return None
+    n, _lab, st, _c = cv2.connectedComponentsWithStats((box > 170).astype(np.uint8), connectivity=8)
+    pieces = sorted((tuple(int(v) for v in st[k]) for k in range(1, n) if st[k][4] >= 8), key=lambda t: t[0])
+    if not 1 <= len(pieces) <= 2:
+        return None                                   # (something else bright there: not believed)
+    text, end = "", 0
+    for i, (x, y, w, h, _a) in enumerate(pieces):
+        if not (19 <= h <= 23 and 1 <= y <= 3 and 7 <= w <= 17):
+            return None
+        if (i == 0 and not 4 <= x <= 6) or (i == 1 and not 1 <= x - end <= 4):
+            return None                               # (not where a digit stands after the word / after the first digit)
+        p = cv2.resize(box[y:y + h, x:x + w].astype(np.float32) / 255.0, (BAR_GW, BAR_GH), interpolation=cv2.INTER_AREA)
+        p = p - p.mean()
+        norm = float(np.linalg.norm(p))
+        if norm <= 0:
+            return None
+        p = p / norm
+        scores = sorted(((float((t * p).sum()) - 0.08 * max(0.0, abs(w - tw) - 1), ch) for ch, (t, tw) in shapes.items()),
+                        reverse=True)
+        if scores[0][0] < TIER_FIT[1] or scores[0][0] - scores[1][0] < TIER_FIT[2]:
+            return None
+        text += scores[0][1]
+        end = x + w
+    if text[0] == "0":
+        return None
+    return int(text), x0 + end
+
+
+def tier_shapes(img):
+    """The tier list's rows by their shapes: {tier: ((x, y) of its name in the picture, locked)}, or None when this
+    isn't the 1280x720 window or it can't be told for sure (the list is read as text then). See the rules above."""
+    if img is None or img.ndim != 3 or img.shape[0] != FIXED_SIZE[1] or img.shape[1] != FIXED_SIZE[0]:
+        return None
+    word, shapes = tier_load()
+    if word is None or not shapes:
+        return None
+    gray = cv2.cvtColor(np.ascontiguousarray(img[..., :3]), cv2.COLOR_BGR2GRAY)
+    hh, ww = word.shape
+    x_lo, x_hi = TIER_AT[0] - 3, TIER_AT[0] + TIER_AT[1] + 3
+    y_lo, y_hi = TIER_VIEW
+    r = cv2.matchTemplate(gray[y_lo:y_hi + hh, x_lo:x_hi + ww], word, cv2.TM_CCOEFF_NORMED)
+    r = np.nan_to_num(r, nan=-1.0, posinf=-1.0, neginf=-1.0)
+    found = []
+    for _ in range(6):
+        _mn, mx, _l, loc = cv2.minMaxLoc(r)
+        if mx < TIER_FIT[0]:
+            break
+        found.append((loc[1] + y_lo, loc[0] + x_lo))
+        r[max(0, loc[1] - 40):loc[1] + 41, :] = -1.0
+    found.sort()
+    if len(found) < 2:
+        return None
+    rows, last = {}, None
+    for wy, wx in found:
+        dx = wx - TIER_AT[0]
+        if abs(dx) <= 2:
+            locked = False
+        elif abs(dx - TIER_AT[1]) <= 2:
+            locked = True
+        else:
+            return None                               # (the word stands where neither kind of row has it)
+        got = tier_digits(gray, wx, wy, shapes)
+        if got is None:
+            return None
+        tier, end = got
+        if not 1 <= tier <= 60:
+            return None
+        if wy <= 455:                                 # (the line under the name is in full view: it must agree)
+            hsv = cv2.cvtColor(np.ascontiguousarray(img[wy + 30:wy + 50, wx:wx + 130, :3]), cv2.COLOR_BGR2HSV)
+            orange = int((cv2.inRange(hsv, (8, 120, 150), (28, 255, 255)) > 0).sum())
+            if (not locked and orange < 300) or (locked and orange > 30):
+                return None
+        if last is not None:
+            steps = (wy - last[0]) / TIER_PITCH
+            if abs(steps - 1) > 0.04 or tier != last[1] + 1 or (last[2] and not locked):
+                return None                           # (a row between them wasn't found, or the numbers don't go up by one)
+        last = (wy, tier, locked)
+        rows[tier] = (((wx + end) // 2, wy + hh // 2), locked)
+    first, final = found[0][0], found[-1][0]
+    if first - TIER_PITCH >= y_lo + 2 or final + TIER_PITCH <= y_hi - 2:
+        return None                                   # (a row that should be in view above / below wasn't found)
+    return rows
+
+
+def tier_rows_quick(sct, rect):
+    """tier_lines by the shapes: {tier: (screen point, locked)}, or None (not sure: the list is read as text)."""
+    if (rect["width"], rect["height"]) != FIXED_SIZE:
+        return None
+    try:
+        got = tier_shapes(grab(sct, rect))
+    except Stopped:
+        raise
+    except Exception:
+        return None
+    if got is None:
+        return None
+    if not TIER["told"]:
+        TIER["told"] = True
+        log("(tier list: its rows are told by their shapes, without reading; read as text only where that isn't sure)")
+    TIER_LOCKS.clear()
+    TIER_LOCKS.update({t: "a padlock in front of its name" for t, (_pt, locked) in got.items() if locked})
+    return {t: ((rect["left"] + x, rect["top"] + y), locked) for t, ((x, y), locked) in got.items()}
+
+
 def bar_as_lines(hud):
     """The bar read by its shapes, as the text lines a reader would have given (for the log and "shot")."""
     title = hud.get("title")
@@ -7284,6 +7776,39 @@ def bar_as_lines(hud):
     return lines
 
 
+# v40 (Denn_8's pictures, Dec 10: 24 screenshots his macro kept in Curse City). On his PC the game's text is drawn
+# a little differently: the bar's title fits its known picture at 0.88-0.90 where XinRosa's 52 pictures fit at
+# 0.97-1.00 (one frame in Fire Clan at 0.90), and Mane's PC behaves like hers. That is enough to break the shapes
+# there: "Raid - Boss" fits at 0.837, under the 0.85 it needs (so every boss stage waited for the Standard backup:
+# 25 s on his PC); the 2 of "2/3" touches the slash and can't be told (his Marines stages stood 20 s at area 2);
+# a 6 on the skull fits at 0.80; and "Stage 3" beats "Stage 1" by only 0.01. A PC whose first BAR_WEAK_LOOKS
+# titles all fit under BAR_WEAK_GOOD draws the text that way: there the Standard reader reads the top bar for the
+# rest of the run, as it did before v38 (a small piece of the window; everything else stays on Fast). One title
+# fitting at BAR_WEAK_GOOD or better settles that the shapes fit this PC, for the whole run.
+BAR_WEAK_GOOD = 0.95
+BAR_WEAK_LOOKS = 20
+BAR_WEAK = {"n": 0, "good": False, "off": False, "best": 0.0}
+
+
+def bar_weak(fit):
+    """Counts how well the bar's title fits on this PC (see above). True from the look on which the shapes are
+    given up for this run."""
+    if BAR_WEAK["good"] or fit is None:
+        return False
+    BAR_WEAK["best"] = max(BAR_WEAK["best"], float(fit))
+    if fit >= BAR_WEAK_GOOD:
+        BAR_WEAK["good"] = True
+        return False
+    BAR_WEAK["n"] += 1
+    if BAR_WEAK["n"] < BAR_WEAK_LOOKS:
+        return False
+    BAR_WEAK["off"] = True
+    log(f"(top bar: on this PC the game's text is drawn a little differently (the bar's title fits its picture at "
+        f"{BAR_WEAK['best']:.2f} at best in {BAR_WEAK['n']} looks; {BAR_WEAK_GOOD} or more on most PCs): the Standard "
+        "reader reads the top bar for the rest of this run. Send me this line.)")
+    return True
+
+
 def fast_hud(img, read=None):
     """read_hud with the Fast reader in use: (hud, lines), or None when the Standard reader has to read the bar.
     The bar by its shapes; where they find none, Windows' reader has a look at the band: no title there either means
@@ -7291,8 +7816,12 @@ def fast_hud(img, read=None):
     raid) the bar doesn't look as the shapes know it, and the Standard reader reads the bar from then on."""
     if img.shape[0] != FIXED_SIZE[1] or img.shape[1] != FIXED_SIZE[0]:
         return None
+    if BAR_WEAK["off"]:
+        return None
     hud = bar_shapes(img)
     if hud is not None:
+        if bar_weak(BAR.get("fit")):
+            return None
         BAR["misses"] = 0
         return hud, bar_as_lines(hud)
     if BAR["misses"] >= 3:
@@ -7333,6 +7862,7 @@ READER = {"use": "standard",        # the reader read_lines uses right now: "sta
           "note": "",               # a sentence for the page and the log about that state
           "lang": None, "version": None, "fails": 0, "told": None, "jobs": None, "thread": None,
           "tried_install": False, "comparing": False, "lock": threading.Lock(), "lang_ask": False,
+          "lang_default_done": False,       # v40: the "Fast is the default" question was answered in this run
           # v39: the install of Windows' English reading pack, as the page shows it: "state" None (never started),
           # "asking" (Windows' question is up), "installing", "checking", then how it ended: "ready", "reopen",
           # "restart", "declined", "failed"; "text" a sentence about it; "n" goes up with every change;
@@ -7694,6 +8224,7 @@ def lang_job_do(on_ready=None):
     if how == "nostart":
         lang_job_set("failed", "Windows couldn't start its installer (" + lang_code_text(code) + "). " + LANG_BY_HAND + FAST_LANG_FIX)
         log(f"Fast reader: Windows' English reading pack: Windows couldn't start its installer ({lang_code_text(code)}).")
+        lang_failed_keep()
         return
     if how == "timeout":
         lang_job_set("failed", "Windows' installer is still running after 25 minutes: leave it, and press Check again "
@@ -7730,6 +8261,7 @@ def lang_job_do(on_ready=None):
         why = lang_code_text(code)
         lang_job_set("failed", f"Not installed: {why}. " + LANG_BY_HAND + FAST_LANG_FIX)
         log(f"!! Fast reader: Windows' English reading pack wasn't installed: {why}. Send me this line.")
+        lang_failed_keep()
     else:
         lang_job_set("failed", "The pack is there, but the Fast reader isn't ready: " + (READER["note"] or READER["state"]))
         log(f"Fast reader: Windows' English reading pack is there, but the Fast reader isn't ready ({READER['note'] or READER['state']}).")
@@ -7780,7 +8312,61 @@ def fast_prepare(install=True):
     except Exception as exc:
         READER["state"], READER["note"] = "error", f"{type(exc).__name__}: {str(exc)[:200]}"
         log(f"(Fast reader: not ready: {READER['note']})")
+    reader_default()
     reader_apply(SHARED.get("cfg") or {}, quiet=True)
+
+
+# v40 (XinRosa, Dec 9: "next update lets make Fast default for eveyone"; her answers: "Everyone, once" and, for a PC
+# without Windows' English reading pack, "Standard + offer install"): the Fast reader is the default. Once per PC,
+# the first time the Fast reader is ready there, the macro switches to it: a new install, and whoever was on
+# Standard before, also by their own choice. READER_V40_KEY in config.json says it was done, so going back to
+# Standard afterwards (Undo, or the choice on the Customize page) stays. A PC without the pack keeps Standard and
+# the page offers the install; the switch follows whenever the Fast reader gets ready there. Called by
+# fast_prepare, when the Fast reader's state is known.
+# (XinRosa, Dec 10, after a member's log with 17 s a look on Standard and no pack: "everyone shud be on Fast ...
+#  even if they have to install something from a pop up".) The install is offered every time the macro is opened
+# until the pack is there, once a run. It stops only on a PC where an install was tried and Windows couldn't do it
+# (READER_ASKED_KEY in config.json): asking again there helps nobody; the Customize page keeps its Install button
+# and says why it failed.
+READER_V40_KEY = "reader_v40"
+READER_ASKED_KEY = "reader_lang_asked"
+
+
+def lang_failed_keep():
+    """Windows couldn't install its English reading pack on this PC: remembered, so the V40 question isn't put
+    again at every start (see above)."""
+    cfg = SHARED.get("cfg")
+    if isinstance(cfg, dict):
+        cfg[READER_ASKED_KEY] = True
+    try:
+        save_user_config({READER_ASKED_KEY: True})
+    except Exception:
+        pass
+
+
+def reader_default():
+    cfg = SHARED.get("cfg")
+    if not isinstance(cfg, dict) or cfg.get(READER_V40_KEY):
+        return
+    if READER["state"] == "no_language":
+        if (not cfg.get(READER_ASKED_KEY) and not READER.get("lang_default_done") and not READER["lang_ask"]
+                and READER["lang_job"]["state"] not in LANG_RUNNING):
+            READER["lang_ask"] = "default"
+        return
+    if READER["state"] != "ready":
+        return
+    change = {READER_V40_KEY: True}
+    switch = str(cfg.get("reader", "standard")) != "fast"
+    if switch:
+        change.update({"reader": "fast", "reader_switched": {"at": time.strftime("%Y-%m-%d %H:%M"), "v40": True}})
+    cfg.update(change)
+    try:
+        save_user_config(change)
+    except Exception as exc:
+        log(f"(Reader: the switch to Fast couldn't be saved: {type(exc).__name__}: {exc})")
+    if switch:
+        log("V40: the Fast reader is the default now, and this PC was switched to it (Windows' own text reader, much "
+            "lighter). To go back to Standard: Customize > Screen reader > Undo.")
 
 
 def reader_apply(cfg, quiet=False):
@@ -8073,6 +8659,10 @@ def find_green(img):
     return int(x0 + (left + right) / 2), int(y0 + (top + bottom) / 2)
 
 
+YELLOW_WIDE = 0.06      # the Retry button's yellow, as shares of the window: at least this wide (77 of 1280; the
+YELLOW_FLAT = 0.07      # part of it in the search area is 107 wide and 24 high, the Gold coin 50 wide) and this flat
+
+
 def find_yellow(img):
     """The yellow "Retry" button, by its colour: centre (x, y) or None."""
     h, w = img.shape[:2]
@@ -8082,6 +8672,19 @@ def find_yellow(img):
     mask = (r > 230) & (g > 190) & (b < 90)
     if mask.sum() < 800:
         return None
+    # v40 (Jay's report and log, Dec 9-10, Fast reader: "it seems to be trying to press retry on the gold currency",
+    # "Retry did not take: clicking it again" 14 times). The middle of ALL the yellow was clicked. A raid that gives
+    # five rewards (his: gems, the finger, the key that dropped, medals, gold) has the yellow Gold coin in the fifth
+    # box, right above the Retry button and inside this area: the middle of the coin and the button together is the
+    # bottom of the coin's box. The Standard reader reads the word Retry and never asked for the colour; the Fast
+    # reader can't read it (white on yellow). The button is the wide, flat piece of yellow: its own middle is clicked.
+    # No such piece: the middle of all the yellow, as before.
+    n, _lab, st, _cen = cv2.connectedComponentsWithStats(mask.astype(np.uint8))
+    wide = [(int(x), int(y), int(bw), int(bh)) for x, y, bw, bh, _a in (st[k] for k in range(1, n))
+            if bw >= YELLOW_WIDE * w and bh <= YELLOW_FLAT * h and bw >= 2 * bh]
+    if wide:
+        x, y, bw, bh = max(wide, key=lambda q: q[2] * q[3])
+        return int(x0 + x + (bw - 1) / 2), int(y0 + y + (bh - 1) / 2)
     ys, xs = np.nonzero(mask)
     return int(x0 + (xs.min() + xs.max()) / 2), int(y0 + (ys.min() + ys.max()) / 2)
 
@@ -8445,7 +9048,8 @@ PATH_CODE = "XRPATH2:"
 # Default (Fast - if it works it works), key "new", removed (people took it for the Fast screen reader and lost raids
 # on it); then (05:00) Default (Stairs Stage 3), key "fixed", and the Default of v28-v38 too. The removed paths' data
 # (speedrun "curse_new", "curse_fixed") stays in logic.py: your own paths are built on curse_new's settings.
-BUILTIN_PATHS = {"1": ("Default", "curse_path1")}
+# v40 (XinRosa, Dec 10): a second one, "Path for Slow PC/Laptop" (key "slow"): Default with another part 4, see logic.py.
+BUILTIN_PATHS = dict(logic.CURSE_PATHS)       # {"1": ("Default", "curse_path1"), "slow": ("Path for Slow PC/Laptop", "curse_slow")}
 DEFAULT_PATH = "1"       # the path for anyone who never picked one
 REMOVED_PATHS = {"new": "Default (Fast - if it works it works)", "fixed": "Default (Stairs Stage 3)"}
 
@@ -8636,7 +9240,8 @@ def builtin_path(key, raid="curse"):
     own = logic.RAID_SECTIONS.get(raid)
     if raid == "ant":                     # (Ant Hive: two built-in paths, keys "new" and "ant_old")
         own = logic.ANT_PATHS.get(key, logic.ANT_PATHS["new"])[1]
-    sec = (sp.get(own) or logic.DEFAULT_CONFIG["speedrun"][own]) if own else sp[BUILTIN_PATHS[key][1]]
+    sec = (sp.get(own) or logic.DEFAULT_CONFIG["speedrun"][own]) if own else (
+        sp.get(BUILTIN_PATHS[key][1]) or logic.DEFAULT_CONFIG["speedrun"][BUILTIN_PATHS[key][1]])
     return dict(clean_path({"stages": json.loads(json.dumps(sec.get("timeline") or {})),
                             "boss": json.loads(json.dumps(sec.get("boss_timeline") or []))}),
                 raid=raid if own else "curse")
@@ -9604,8 +10209,34 @@ def remote_stop():
     return True
 
 
+RESTART_LOCK = threading.Lock()
+
+
+def restart_again():
+    return bool(PANEL.get("again"))
+
+
 def restart_idle():
-    """Restart Roblox with nothing running: close it and open your server again, the way set on the Rejoin page."""
+    """Restart Roblox with nothing running: close it and open your server again, the way set on the Rejoin page.
+    v40 (XinRosa's test, Dec 10 02:41: she closed the Roblox this had opened and pressed Restart Roblox three more
+    times: "Not restarted: a restart is already going" each time, for four minutes: "its not opening at all or
+    doing it"). Pressed again while this is still waiting for the game: it starts over from the top (see
+    remote_restart), as many times as it is pressed."""
+    try:
+        while True:
+            restart_idle_once()
+            with RESTART_LOCK:
+                if not PANEL.get("again"):
+                    PANEL["restart"] = False
+                    return
+                PANEL["again"] = False
+            log("Restart Roblox: pressed again: starting over")
+    finally:
+        PANEL["restart"] = False
+        PANEL["again"] = False
+
+
+def restart_idle_once():
     try:
         cfg = SHARED.get("cfg") or {}
         old = find_roblox_window()
@@ -9614,21 +10245,35 @@ def restart_idle():
         if old:
             kill_roblox(old)
             time.sleep(4.0)
+        way = rejoin_way(cfg)
+        if way in REJOIN_WAYS:
+            # v40 (XinRosa's test, Dec 10 01:49: Automatic, her Roblox app not signed in: this button opened the
+            # app's sign-in page four times in a row). Automatic is watched here as in a real rejoin: no Roblox
+            # window after REJOIN_APP_AFTER seconds, or the app's sign-in page, and the other way is asked.
+            log(f"Restart Roblox: opening your server {REJOIN_VIA.get(way, '')}")
+            STOP.clear()          # (nothing is running, see remote_restart: a stop left over from before isn't this one's)
+            new, used = rejoin_auto_open(cfg, way, place, again=restart_again)
+            if new:
+                rejoin_worked(cfg, used)
+                log("Restart Roblox: the game is in" + ("" if used == way else f" ({REJOIN_VIA.get(used, used)})"))
+            return
         rejoin_open(cfg)
         t0 = time.monotonic()
         while place and time.monotonic() - t0 < 90:      # (the new window goes where the old one was)
             time.sleep(2.0)
+            if restart_again():
+                return
             new = find_roblox_window()
             if new:
                 time.sleep(2.0)
                 window_put(find_roblox_window() or new, place)
                 break
+    except Stopped:
+        log("Restart Roblox: stopped")
     except (OSError, ValueError) as exc:
         log(f"!! Restart Roblox: couldn't open Roblox: {exc}")
     except Exception as exc:
         log(f"!! Restart Roblox: {type(exc).__name__}")
-    finally:
-        PANEL["restart"] = False
 
 
 def remote_restart():
@@ -9638,6 +10283,14 @@ def remote_restart():
     cfg = SHARED.get("cfg") or {}
     if not str(cfg.get("rejoin_link") or "").strip():
         raise ValueError("set your server link on the Rejoin page first")
+    busy = (PAUSE["on"] or QUEUE["on"] or GETO["on"] or AUTORAID["on"] or GOTO["on"] or PTEST["on"] or REC["armed"]
+            or FREE_REC["on"] or ENABLED or FARMING)
+    if PANEL["restart"] and not (REJOINING["on"] or REJOIN.get("pending") or busy):
+        # (v40: pressed again while the restart with nothing running is still waiting for the game: from the start)
+        with RESTART_LOCK:
+            if PANEL["restart"]:
+                PANEL["again"] = True
+                return "Restarting Roblox again, from the start: your server opens again. Press Start when the game is in"
     if REJOINING["on"] or PANEL["restart"] or REJOIN.get("pending"):
         raise ValueError("a restart is already going")
     if PAUSE["on"]:
@@ -9649,6 +10302,7 @@ def remote_restart():
         return ("Restarting Roblox now; then the " + ("raid macro" if ENABLED else "gem farm")
                 + " carries on like after a disconnect")
     PANEL["restart"] = True
+    PANEL["again"] = False
     threading.Thread(target=restart_idle, daemon=True, name="restart").start()
     return "Restarting Roblox: your server opens again. Press Start when the game is in"
 
@@ -10212,16 +10866,85 @@ def ram_launch(cfg, link):
         log(f"Rejoin: Account Manager says: {answer[:120]}")
 
 
-REJOIN_VIA = {"browser": "through your browser", "app": "in the Roblox app", "ram": "through Roblox Account Manager"}
+REJOIN_VIA = {"browser": "through your browser", "app": "in the Roblox app", "ram": "through Roblox Account Manager",
+              "auto": "automatically (the Roblox app first, then your browser)"}
+# v40 (XinRosa, Dec 9: "Automatic should be: Browser and Roblox App; Roblox account manager stays untouched. So 2
+# options."; a user had picked "The Roblox app" and was told to try the browser instead: "this is confusing"):
+# the Rejoin page has two choices, Automatic and Roblox Account Manager. Automatic asks the Roblox app, and goes
+# through the browser when that doesn't bring the game: no Roblox window REJOIN_APP_AFTER seconds later, Roblox's
+# own sign-in page in the window (the app isn't signed in), or the whole try failed (the next try starts with the
+# other way). The way that got in is remembered ("rejoin_worked") and asked first the next time.
+# "browser" and "app" saved by V39 and before both mean Automatic now.
+REJOIN_WAYS = ("app", "browser")
 
 
-def rejoin_open(cfg):
-    """Open your server the way you chose in Tune. Raises OSError with a plain reason."""
+def rejoin_via(cfg):
+    """The choice on the Rejoin page: "ram" or "auto"."""
+    return "ram" if cfg.get("rejoin_via") == "ram" else "auto"
+
+
+def rejoin_way(cfg, attempt=1):
+    """How this try opens your server: "ram", or for Automatic "app" / "browser": the way that got in the last
+    time first (the Roblox app when nothing is known yet), the other one on every second try."""
+    if rejoin_via(cfg) == "ram":
+        return "ram"
+    first = cfg.get("rejoin_worked") if cfg.get("rejoin_worked") in REJOIN_WAYS else "app"
+    return first if attempt % 2 else rejoin_other(first)
+
+
+def rejoin_other(way):
+    return "browser" if way == "app" else "app"
+
+
+def rejoin_auto_upgrade(user):
+    """v40, once per PC: "Your browser" / "The Roblox app" saved by V39 and before become Automatic. With a server
+    link saved, the way that was picked is the one Automatic asks first (so a rejoin that worked goes on exactly as
+    it did). Returns the changes for config.json ({} when there is nothing to do)."""
+    old = user.get("rejoin_via")
+    if old not in REJOIN_WAYS:
+        return {}
+    changes = {"rejoin_via": "auto"}
+    if user.get("rejoin_link") and user.get("rejoin_worked") not in REJOIN_WAYS:
+        changes["rejoin_worked"] = old
+    return changes
+
+
+def rejoin_worked(cfg, way):
+    """Automatic: this way got back in: it is asked first from now on (saved when that is news).
+    v40 (XinRosa's test, Dec 10 02:40: the app showed its sign-in page, the browser was asked, she closed Roblox
+    before the game had loaded and pressed Restart Roblox again: "to see if it would directly go for browser this
+    time ... Have it maybe it remembers what worked, and stick to that?"): the Roblox app showing its sign-in page
+    is remembered too, the moment it is seen: an app that isn't signed in can't join, so the browser is asked first
+    from then on, whether or not that try gets as far as the game."""
+    if way not in REJOIN_WAYS or cfg.get("rejoin_worked") == way:
+        return
+    cfg["rejoin_worked"] = way
+    try:
+        save_user_config({"rejoin_worked": way})
+    except Exception as exc:
+        log(f"(Rejoin: couldn't save which way worked: {type(exc).__name__}: {exc})")
+
+
+def signin_in(lines):
+    """Roblox's own sign-in page is what the window shows (the Roblox app isn't signed in): it never joins.
+    Either of its two pages: the form ("Log In", "Password", "Sign Up"), or (v40, XinRosa's screenshot of Dec 10
+    02:14: Restart Roblox stood on it for 37 s unseen) the app's first page: the ROBLOX logo with the buttons
+    "Create Account" and "Sign In", and "Terms" and "Privacy" under them."""
+    def has(words, score=0.85):
+        return logic.has_phrase(lines, words, score)
+    if (has("log in") or has("login")) and (has("password") or has("sign up")):
+        return True
+    return bool(has("create account") and (has("sign in") or has("privacy") or has("terms")))
+
+
+def rejoin_open(cfg, way=None):
+    """Open your server: the way chosen on the Rejoin page, or (Automatic) the `way` given: "app" / "browser".
+    Raises OSError with a plain reason."""
     link = (cfg.get("rejoin_link") or "").strip()
-    via = cfg.get("rejoin_via", "browser")
-    if via == "ram":
+    way = way if way in REJOIN_WAYS and rejoin_via(cfg) != "ram" else rejoin_way(cfg)
+    if way == "ram":
         ram_launch(cfg, link)
-    elif via == "app":
+    elif way == "app":
         uri = rejoin_uri(link)
         if not uri:
             raise OSError("the server link in Tune isn't one I can open")
@@ -10246,12 +10969,17 @@ def disconnect_in(lines):
     return None
 
 
-def screen_disconnect(sct, rect):
-    """Reads the middle of the window (where Roblox puts that box): disconnect_in for it."""
+def screen_middle(sct, rect):
+    """What can be read in the middle of the window (where Roblox puts its Disconnected box and its sign-in page)."""
     w, h = rect["width"], rect["height"]
     box = {"left": rect["left"] + int(0.2 * w), "top": rect["top"] + int(0.2 * h),
            "width": int(0.6 * w), "height": int(0.6 * h)}
-    return disconnect_in(read_lines(grab(sct, box)))
+    return read_lines(grab(sct, box))
+
+
+def screen_disconnect(sct, rect):
+    """Reads the middle of the window (where Roblox puts that box): disconnect_in for it."""
+    return disconnect_in(screen_middle(sct, rect))
 
 
 def kill_roblox(hwnd):
@@ -10311,15 +11039,21 @@ def window_put(hwnd, place):
 REJOIN_APP_AFTER = 15.0   # v36: the browser way: Roblox not open this long after the link -> the Roblox app is asked
 
 
-def rejoin_wait_game(place=None, fallback=None):
+def rejoin_wait_game(place=None, fallback=None, signin=None, again=None):
     """After opening the server: the Roblox window, then the game loaded (its Travel button on the left).
     Returns the window, or None (not in after 4 minutes, or Roblox said it can't join).
     fallback (v36): called once when no Roblox window has come up REJOIN_APP_AFTER seconds after the link was
     opened (XinRosa's RDP, Dec 7 21:37: a browser only lets a page start Roblox once without a click in it, so the
-    browser way opened the link three times and Roblox never came): it asks the Roblox app directly."""
+    browser way opened the link three times and Roblox never came): it asks the Roblox app directly.
+    signin (v40, Automatic): called once, with the window, when it shows Roblox's own sign-in page (the app isn't
+    signed in, so it will never join): it closes that window and opens the link through the browser.
+    again (v40, the Discord panel's Restart Roblox): asked every look; True = this wait is given up (None), without
+    a word: the restart is starting over, see restart_idle."""
     t0 = mono()
     hwnd = None
     while mono() - t0 < 90:
+        if again is not None and again():
+            return None
         hwnd = find_roblox_window()
         if hwnd:
             break
@@ -10340,6 +11074,8 @@ def rejoin_wait_game(place=None, fallback=None):
     with mss.MSS() as sct:
         while mono() - t0 < 240:
             pause(3.0)
+            if again is not None and again():
+                return None
             hwnd = find_roblox_window()
             if not hwnd:
                 continue
@@ -10349,17 +11085,64 @@ def rejoin_wait_game(place=None, fallback=None):
             rect = client_rect(hwnd)
             if rect is None:
                 continue
-            bad = screen_disconnect(sct, rect)
+            middle = screen_middle(sct, rect)
+            bad = disconnect_in(middle)
             if bad:
                 log(f"!! Rejoin: Roblox says: {bad}")
                 return None
-            if goto_find(sct, rect, ["travel"], (0, 0.1, 0.2, 0.8)):
+            if signin is not None and signin_in(middle):
+                try:
+                    signin(hwnd)
+                except Stopped:
+                    raise
+                except Exception as exc:
+                    log(f"!! Rejoin: your browser couldn't be asked either: {exc}")
+                signin = None
+                continue
+            if travel_button_seen(sct, rect):
                 if place and window_place(hwnd) != place:
                     window_put(hwnd, place)    # (Roblox sometimes sizes itself again while loading)
                 pause(3.0)                  # (a moment more: the character can move)
                 return hwnd
     log("!! Rejoin: the game didn't finish loading")
     return None
+
+
+def rejoin_auto_open(cfg, way, place=None, again=None):
+    """Automatic, one try outside a running macro (the Discord panel's Restart Roblox): the server is opened the
+    `way` given ("app" / "browser") and watched as rejoin_steps watches its tries: Roblox not open after
+    REJOIN_APP_AFTER seconds, or the Roblox app showing its sign-in page, and the other way is asked.
+    Returns (the Roblox window with the game loaded or None, the way that was used last)."""
+    uri = rejoin_uri(cfg.get("rejoin_link", ""))
+    used = {"way": way}
+    rejoin_open(cfg, way)
+
+    def via_app():
+        log(f"Rejoin: Roblox hasn't opened {REJOIN_APP_AFTER:g}s after the link (the browser may be holding it back): "
+            "asking the Roblox app directly")
+        if not uri:
+            raise OSError("the server link isn't one the Roblox app can open")
+        os.startfile(uri)
+        used["way"] = "app"
+
+    def via_browser():
+        log(f"Rejoin: Roblox hasn't opened {REJOIN_APP_AFTER:g}s after the Roblox app was asked: opening your server "
+            "through your browser")
+        rejoin_open(cfg, "browser")
+        used["way"] = "browser"
+
+    def not_signed_in(window):
+        log("Rejoin: the Roblox app shows its sign-in page (it isn't signed in): closing it and opening your "
+            "server through your browser")
+        rejoin_worked(cfg, "browser")      # (v40: remembered right here, see rejoin_worked)
+        kill_roblox(window)
+        pause(4.0)
+        rejoin_open(cfg, "browser")
+        used["way"] = "browser"
+
+    new = rejoin_wait_game(place, fallback={"browser": via_app, "app": via_browser}.get(way),
+                           signin=not_signed_in if way == "app" else None, again=again)
+    return new, used["way"]
 
 
 def webhook_test():
@@ -10514,6 +11297,8 @@ class Runner:
                                              there_fn=confirm_there, tally=False)
                     if how == "gone":
                         log(f"Retry Raid? question: its green Retry clicked {n}x, {took:.1f}s after Retry")
+                    if len(action) > 3 and isinstance(action[3], dict):
+                        action[3].update(how=how, clicks=n)     # (v40: the brain reads how it ended at its next look)
                 elif action[2] in QUICK_CLICKS:
                     click_quick(rect["left"] + x, rect["top"] + y)
                 elif action[2] == "card":
@@ -10666,7 +11451,7 @@ PIC_PNG = {
     "i6vv0A9ybhoWPS7HyzUQmCFhIDBDwkBghoSBwAwJA4EZEgYCMyQMBGZIGAjMkDAQmCFhIDBDwkBghoSBwAwJA4EZbcHhL5LrPmhZavB/AIDoY38uu80i"
     "AAAAAElFTkSuQmCC"
     ),
-    "return": (        # the red "Return" button of the results window (the same on a won and a lost raid)
+    "return": (        # the red "Return" button of a won raid's results window (v40: a lost raid's is wider: lost_window)
     "iVBORw0KGgoAAAANSUhEUgAAANYAAAAgCAIAAADhShF9AAAXm0lEQVR4Ae3Be9jnhYA3/tf7vu85dTdKiSIq0WHMNMrYdQghpINpF3kcOghrcdnHQ5jJ"
     "qdRkhkRZK+xurUd2XdZhV/SgE7+1i2FJbAmVyqFNTZM7HWbmfj/T/f24Lnvt17+/fezV65U++BPuda//Oumu5xFqjFBjhBoj1Bihxgg1RqgxQo0RaoxQ"
     "Y4QaI9QYocYINUaoMUKNEWqMUGOEGiPUGKHGCDVGqDFCjRFqjFBjhPqNdNdz1Rihxgg1RqgxQo0RaoxQY4QaI9QYocYINUaoMUKNEWqMUGOEGiPUGKHG"
@@ -10926,6 +11711,117 @@ def pic_there(img, name):
         return None
     PICS["hits"] += 1                  # (v38: the pictures fit this PC: see pic_audit)
     return (x0 + bx, y0 + by, x0 + bx + tw, y0 + by + th)
+
+
+# v40 (XinRosa's own log, Dec 9 20:32, the Fast reader: her first lost raid; the "Out of Time" window stood there for
+# 8 minutes, Retry never clicked). A lost raid's results window has two buttons, not three: a red Return and a yellow
+# Retry, each half the window wide. No picture the macro had fits it (the Return picture is the short button of a
+# won raid: not found on her two Out of Time pictures) and Windows' reader doesn't read the white "Retry" on yellow.
+# So the window is known without reading, by three things together in a 1280x720 window: the two wide buttons side
+# by side by their colours (her pictures: Return 219-630, Retry 655-1066, both 548-583 down; a won raid's Return is
+# half as wide), the dark of the window between and under them, and the purple Results button on the left, which
+# the game shows only when a raid is over (its picture: found on both of her Out of Time pictures).
+LOST_BAND = (530, 620)          # the rows the buttons are looked for in (they are at 548-583)
+LOST_LEFT = (180, 646)          # the columns Return is looked for in
+LOST_RIGHT = (640, 1100)        # ...and Retry
+LOST_WIDE = 340                 # pixels of its colour a row of a button must have (the button is 412 wide)
+LOST_FILL = 1.0                 # seconds from the window showing to its numbers being filled in (as RESULTS_FILL)
+LOST_TITLE = (140, 50, 570, 114)        # where the window's title is ("Out of Time") with Return at LOST_RETURN
+LOST_RETURN = (219, 548)        # Return's top-left corner on her pictures
+LOST_HEADING = (214, 419, 372, 439)     # ...and where "Obtained Rewards" stands then
+LOST_WIN = {"since": None, "told": None, "title": None}
+
+
+def lost_run(mask):
+    """(first, last) index of the longest run of True in a row of True/False, breaks of one or two False inside
+    it not counted as its end; (0, -1) when there is none."""
+    best, start, last = (0, -1), None, None
+    for i, on in enumerate(list(mask) + [False, False, False]):
+        if on:
+            if start is None:
+                start = i
+            last = i
+        elif start is not None and i - last > 2:
+            if last - start > best[1] - best[0]:
+                best = (start, last)
+            start = None
+    return best
+
+
+def lost_window(img):
+    """A lost raid's results window is up (see above): the rectangles of its Return and Retry buttons in window
+    points, else None. Only in the macro's window size. No reading."""
+    if img is None or (img.shape[1], img.shape[0]) != FIXED_SIZE:
+        return None
+    (y0, y1), xa, xb = LOST_BAND, LOST_LEFT[0], LOST_RIGHT[1]
+    hsv = cv2.cvtColor(img[y0:y1, xa:xb], cv2.COLOR_BGR2HSV).astype(int)
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    red = (((h < 10) | (h > 165)) & (s > 120) & (v > 120))[:, :LOST_LEFT[1] - xa]
+    yellow = ((h >= 12) & (h <= 40) & (s > 100) & (v > 130))[:, LOST_RIGHT[0] - xa:]
+    good = np.nonzero((red.sum(1) >= LOST_WIDE) & (yellow.sum(1) >= LOST_WIDE))[0]
+    if len(good) < 3:
+        return None
+    low = int(good[-1])                       # (the buttons' lower edge: no letters there)
+    rows = [r for r in (low - 2, low - 1, low) if r in good]
+    if len(rows) < 3 or low + 11 > y1 - y0:
+        return None
+    r0, r1 = lost_run(red[rows].sum(0) >= 2)           # (the button itself: the window's red frame is left of it)
+    c0, c1 = lost_run(yellow[rows].sum(0) >= 2)
+    r0, r1, c0, c1 = r0 + xa, r1 + xa, c0 + LOST_RIGHT[0], c1 + LOST_RIGHT[0]
+    if not (8 <= c0 - r1 <= 60) or not (380 <= r1 - r0 <= 440) or not (380 <= c1 - c0 <= 440):
+        return None
+    if int(v[rows, r1 + 4 - xa:c0 - 3 - xa].max()) > 120:          # (the dark strip between the two buttons)
+        return None
+    if float(v[low + 4:low + 10, r0 - xa:c1 - xa].mean()) > 90:    # (the dark of the window under them)
+        return None
+    if pic_there(img, "results") is None:                          # (the Results button: the raid is over)
+        return None
+    bottom = y0 + low + 1
+    return (r0, bottom - 36, r1 + 1, bottom), (c0, bottom - 36, c1 + 1, bottom)
+
+
+def lost_lines(img, lines, buttons):
+    """The text of a look at a lost raid's results window (lost_window found it), with what the Fast reader leaves
+    out put in: the two buttons' words at the buttons' places, the window's title when it wasn't read (that strip
+    is read by the Standard reader once the window is filled in: a small piece, quick on any PC; remembered for as
+    long as the window stays up), and its "Obtained Rewards" heading if the headings didn't come out."""
+    out = list(lines)
+    titles = ("out of time", "raid lost", "raid completed")
+    since = LOST_WIN["since"]
+    if not any(logic.has_phrase(out, t, 0.8) for t in titles) and since is not None and mono() - since >= LOST_FILL:
+        memo = LOST_WIN["title"]
+        if memo is None or memo[0] != since:
+            memo = (since, [], 0)
+        if not memo[1] and memo[2] < 3:          # (three tries at most for one window; then it counts as lost)
+            extra = []
+            try:
+                dx, dy = buttons[0][0] - LOST_RETURN[0], buttons[0][1] - LOST_RETURN[1]   # (the window, a little off?)
+                x0, y0 = max(0, LOST_TITLE[0] + dx), max(0, LOST_TITLE[1] + dy)
+                x1, y1 = LOST_TITLE[2] + dx, LOST_TITLE[3] + dy
+                extra = [(t, (r[0] + x0, r[1] + y0, r[2] + x0, r[3] + y0)) for t, r in exact_lines(img[y0:y1, x0:x1])
+                         if any(logic.has_phrase([(t, r)], k, 0.8) for k in titles)]
+            except Exception as exc:
+                log(f"(a lost raid's window: its title couldn't be read: {type(exc).__name__})")
+            memo = (since, extra, memo[2] + 1)
+        LOST_WIN["title"] = memo
+        out += memo[1]
+    if not logic.results_body(out):
+        # (the brain goes on from the results window when it sees one of its headings; this IS that window)
+        dx, dy = buttons[0][0] - LOST_RETURN[0], buttons[0][1] - LOST_RETURN[1]
+        a, b, c, d = LOST_HEADING
+        out.append(("Obtained Rewards", (a + dx, b + dy, c + dx, d + dy)))
+    return out + [("Return", buttons[0]), ("Retry", buttons[1])]
+
+
+def lost_seen(sct, rect, lines):
+    """For the ways out of a raid that read the results screen themselves (the queue's Return, a trip, Reset
+    Character): `lines` (in screen points), plus the words of a lost raid's two buttons at the buttons when that
+    window is up (lost_window) - the Fast reader doesn't read them."""
+    buttons = lost_window(grab(sct, rect))
+    if buttons is None:
+        return lines
+    ox, oy = rect["left"], rect["top"]
+    return list(lines) + [(word, (a + ox, b + oy, c + ox, d + oy)) for word, (a, b, c, d) in zip(("Return", "Retry"), buttons)]
 
 
 def results_soon(brain, size):
@@ -11398,7 +12294,43 @@ def card_park(brain, rect):
 
 LAST_FULL_READ = [0.0]
 FAST_START = {"until": 0.0}     # v32: Auto raid / the queue just went into a raid: the countdown banner is watched quickly
-AUTO_VERIFY = {"at": None, "who": "", "blue": None}   # v32: T was pressed on the way in: the Auto button is checked
+AUTO_VERIFY_TRIES = 3     # v40: the look after part 1 is taken again, twice at most, when it didn't end with auto attack on
+AUTO_OFF_USUAL = 0.03     # v40: what the Auto button reads when off (0.01 to 0.04 in every log): stands in for "the
+#                           reading before T" after a T pressed without one, so the rule of v34 (set_auto_attack:
+#                           a reading between off and on that is clearly bluer than off means it is on) holds there too
+
+
+def auto_verify_due(sct, rect, brain, actions):
+    """v32: on the way in T was pressed without waiting to see it take (so part 1 isn't held up): with part 1
+    played, the Auto button is looked at again (T once more if it is still grey). Called after every look of the
+    raid macro; does nothing until that moment has come.
+    v40: also after a T pressed without having read the button (raid_in), and when the look doesn't end with auto
+    attack on (the button couldn't be seen, or it is still off after T), it is taken again ten seconds later,
+    AUTO_VERIFY_TRIES times in all. True when the button was looked at."""
+    if AUTO_VERIFY["at"] is None or actions or mono() < AUTO_VERIFY["at"]:
+        return False
+    if not (getattr(brain, "fast_gate", None) or (not AUTO_VERIFY.get("gate") and mono() >= AUTO_VERIFY["at"] + 8.0)):
+        return False                    # ("gate": asked for after a lost raid, see auto_verify_after_loss: only in a stage)
+    who, AUTO_VERIFY["at"] = AUTO_VERIFY["who"], None
+    left = int(AUTO_VERIFY.get("tries") or 1) - 1
+    done = set_auto_attack(sct, rect, True, who, was=AUTO_VERIFY.get("blue"))
+    if not done and left > 0:
+        AUTO_VERIFY.update(at=mono() + 10.0, tries=left)
+        log(f"{who}: auto attack isn't confirmed on yet: the Auto button is looked at again in a moment "
+            f"({left} more time{'' if left == 1 else 's'})")
+    return True
+
+
+def auto_verify_after_loss(result):
+    """v40 (divine's night, Dec 9: one wrong look at the Auto button on the way in, and 30 raids in a row were lost
+    on time, 03:05 to 05:38, because a Retry never looks at it). A raid that was just counted as lost: in the next
+    one, once its part 1 is played and it waits for area 2 (the same moment as after a way in), the Auto button
+    is looked at and T is pressed if auto attack is off. Nothing is done on the results or loading screen."""
+    if result in ("lost", "timeout"):
+        AUTO_VERIFY.update(at=mono(), who="After a lost raid", blue=AUTO_OFF_USUAL, tries=AUTO_VERIFY_TRIES, gate=True)
+
+
+AUTO_VERIFY = {"at": None, "who": "", "blue": None, "tries": 1, "gate": False}   # v32: T was pressed on the way in: the Auto button is checked
 #                                 after part 1 (blue, v34: what the button read just before that T)
 SHOTS_DIR = ROOT / "shots"      # v32 (test builds): if this folder exists, a few screenshots are kept in it (keep_shot)
 
@@ -11515,7 +12447,18 @@ def ref_moments(img, obs, brain, actions):
     if stage and area and not hud.get("enemies_weak"):
         keep_shot(f"{raid}_stage{'_boss' if stage == 'boss' else stage}_area{area[0]}of{area[1]}", img)
     if stage and enemies is not None and not hud.get("enemies_weak"):
-        keep_shot(f"{raid}_skull_0" if enemies == 0 else f"{raid}_skull_{min(int(enemies), 9)}", img)
+        # (v40: 9 and "10 or more" each get a name of their own. "skull_9" used to mean "9 or more", and the one
+        #  picture kept under it on XinRosa's PC shows a 5: no shape for the 9 could be cut from it.)
+        n = int(enemies)
+        keep_shot(f"{raid}_skull_{n}" if n <= 8 else f"{raid}_skull_9_exact" if n == 9 else f"{raid}_skull_10plus", img)
+    elif stage and area and enemies is None and hud.get("title"):
+        # v40: the bar is up and its area counter was read, but the skull's number couldn't be told: with the Fast
+        # reader that is what an 8 or a 9 looks like (their shapes aren't known yet). A few such pictures are kept,
+        # so the missing shapes can be cut from them.
+        for k in range(1, 7):
+            if want_shot(f"{raid}_skull_unread_{k}"):
+                keep_shot(f"{raid}_skull_unread_{k}", img)
+                break
     for a in actions:
         if a and a[0] == "click" and len(a) > 2 and isinstance(a[2], str):
             keep_shot(f"click_{re.sub(r'[^a-z0-9]+', '_', a[2].lower()).strip('_')}_{raid}", img)
@@ -11603,6 +12546,36 @@ def wins_look(img, lines):
     return {"lines": close, "boxes": boxes}
 
 
+TIER_LINE = (212, 228, 724, 284)        # where the raid's line stands on the results window, 1280x720 (her pictures)
+
+
+def tier_look(img, lines):
+    """v40, for Brain.on_results (obs.tier): the raid's line on the results window ("Curse City (Tier 13)") read by
+    the Standard reader, as text lines. Windows' reader gives that line as "Curse" and "13)", never "(Tier", so the
+    tier in the Discord update came from somewhere else (see logic.on_results). The line is found under the small
+    "Raid" label above it; in the macro's window size its known place is used when the label wasn't read.
+    None when the Standard reader is the one in use (it has read the line already), when this isn't the results
+    window, or when the line's place can't be told."""
+    if READER["use"] != "fast" or not logic.results_body(lines):
+        return None
+    H, W = img.shape[:2]
+    box = None
+    for text, (x0, y0, x1, y1) in lines:
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        if logic.normalize(text) == "raid" and cx < 0.4 * W and 0.2 * H < cy < 0.45 * H:
+            box = (int(x0 - 0.02 * W), int(cy + 0.006 * H), int(x0 + 0.38 * W), int(cy + 0.086 * H))
+            break
+    if box is None and (W, H) == FIXED_SIZE:
+        box = TIER_LINE
+    if box is None:
+        return None
+    x0, y0, x1, y1 = max(0, box[0]), max(0, box[1]), min(W, box[2]), min(H, box[3])
+    try:
+        return [(t, (r[0] + x0, r[1] + y0, r[2] + x0, r[3] + y0)) for t, r in exact_lines(img[y0:y1, x0:x1])]
+    except Exception:
+        return None
+
+
 def full_speed():
     """Ask Windows to run the macro at full speed. Since v22 the window is Edge's, so the macro itself is a program
     without a window: Windows counts that as background work and, on PCs with performance and efficiency cores,
@@ -11653,6 +12626,30 @@ def look(sct, runner, brain, cfg, shot=False):
         look_ended()
 
 
+# v40 (Denn_8's log, Dec 9 22:10-22:23, his first Marines raids on the Fast reader): in every stage the wait for
+# area 2 ended after 20 s with "can't see area 2 opening" or only when the counter already said 3/4 (the top bar's
+# 1/4 and 2/4 weren't told by their shapes; 3/4 and 4/4 were), and the boss stage's bar wasn't known at all: 13 s,
+# then the Standard backup. The shapes were cut from Curse City and Fire Clan pictures (x/3); Marines is the one
+# raid with x/4 and there is no picture of it yet. Until there is: in Marines the top bar is read by the Standard
+# reader, as it always was before v38. The Fast reader still reads everything else.
+BAR_TEXT_RAIDS = ("marines",)
+BAR_TEXT = {"told": False}
+
+
+def bar_by_text(brain):
+    """True when, with the Fast reader in use, this raid's top bar has to be read by the Standard reader (see
+    above): the raid being played is one of BAR_TEXT_RAIDS, or its stages have four areas."""
+    if READER["use"] != "fast":
+        return False
+    if getattr(brain, "raid_kind", None) not in BAR_TEXT_RAIDS and getattr(brain, "raid_total", None) != 4:
+        return False
+    if not BAR_TEXT["told"]:
+        BAR_TEXT["told"] = True
+        log("(Marines on the Fast reader: its top bar is read by the Standard reader; the Fast reader's shapes for "
+            "the bar don't know this raid's x/4 counter yet)")
+    return True
+
+
 def look_inner(sct, runner, brain, cfg, shot=False):
     hwnd = runner.window()
     if hwnd is None:
@@ -11687,6 +12684,13 @@ def look_inner(sct, runner, brain, cfg, shot=False):
             PICS["since"] = mono()
     else:
         PICS["since"] = None
+    # v40: a lost raid's results window, known by its two buttons' colours (lost_window). Not while a won raid's
+    # window is waited for (`after`: that one has its own pictures).
+    lost = None if after else lost_window(img)
+    if lost is None:
+        LOST_WIN["since"] = None
+    elif LOST_WIN["since"] is None:
+        LOST_WIN["since"] = mono()
     # v32, list picks: while a stage's last area is fought, known cards are looked for by their pictures; the
     # whole window is read once a second in that time (a card that isn't known yet is read then, as before)
     loaded = stage_loaded(brain, img)    # (v33: None, or whether the next stage's bar can be believed yet)
@@ -11710,6 +12714,12 @@ def look_inner(sct, runner, brain, cfg, shot=False):
         # (the results window: its text (title, wins left, raid and tier, the buttons) is there from the start, so
         #  it is read while the rewards and numbers fill in: see below. Again every 0.3 s while it stays up.)
         full = mono() - PICS["since"] >= 0.3 and mono() - LAST_FULL_READ[0] >= 0.3
+    if lost is not None and not full:
+        # (v40: the quick looks, a path part waiting for its area or the cards looked for by their pictures, read
+        #  the whole window only now and then. A lost raid's window is read a second after it came up, when its
+        #  numbers are filled in, and every second in its first 20 s; after that as often as those looks do.)
+        up = mono() - LOST_WIN["since"]
+        full = LOST_FILL <= up <= 20.0 and mono() - LAST_FULL_READ[0] >= 1.0
     if not full:
         lines = []   # (Speedrun, waiting for the area counter: only the top bar, read quickly; the whole screen
                      #  is still read every 1.5s so a results / defeat screen is never missed)
@@ -11734,6 +12744,12 @@ def look_inner(sct, runner, brain, cfg, shot=False):
         backup = reader_backup_due(brain)        # (v38: the Standard reader's turn, as the Fast reader's backup)
         lines = standard_lines(img) if backup else read_lines(img)
         LAST_FULL_READ[0] = mono()
+        if lost is not None:
+            lines = lost_lines(img, lines, lost)
+            if LOST_WIN["told"] != LOST_WIN["since"]:
+                LOST_WIN["told"] = LOST_WIN["since"]
+                log("(picture: a lost raid's results window is up, known by its red Return and yellow Retry buttons, "
+                    f"{mono() - LOST_WIN['since']:.1f}s after it came up)")
         if after:
             pic_audit(img, lines)
         if after and window_up is not None and PICS["since"] is not None:
@@ -11764,7 +12780,7 @@ def look_inner(sct, runner, brain, cfg, shot=False):
             hud["cards_pic"] = True                   # (the brain: these cards have landed, no waiting for them)
     elif loaded is False and not full:
         hud, hud_lines = logic.parse_hud([]), []      # (v33: the old stage / the loading screen: no bar to believe)
-    elif backup:
+    elif backup or bar_by_text(brain):
         hud, hud_lines = read_hud(img, read=standard_lines, fast=False)
     else:
         hud, hud_lines = read_hud(img)
@@ -11772,13 +12788,16 @@ def look_inner(sct, runner, brain, cfg, shot=False):
         hud["loaded"] = loaded
     if after and window_up is not None and PICS["since"] is not None:
         hud["results_since"] = PICS["since"]      # (when the results window came up: the brain's 1 s starts there)
+    elif lost is not None and full:
+        hud["results_since"] = LOST_WIN["since"]  # (v40: the same for a lost raid's window)
     h, w = img.shape[:2]
     down = knocked_look(img, cfg)             # (v39: the KNOCKED label, by its picture; only with the switch on)
     if down is not None:
         hud["knocked"] = down
     obs = logic.Observation(lines, hud, (w, h), mono(),
                             green=lambda: find_green(img), yellow=lambda: find_yellow(img),
-                            red=lambda: red_share(img), wins=lambda: wins_look(img, lines))
+                            red=lambda: red_share(img), wins=lambda: wins_look(img, lines),
+                            tier=lambda: tier_look(img, lines))
     if full:                 # (the quick top-bar-only looks aren't counted: they'd make the average look better)
         t_end = time.perf_counter()
         if SPEED["t0"] is None:
@@ -11836,6 +12855,9 @@ def main():
         if "path" in unpathed:
             log(f"V39: the Curse City path \"{REMOVED_PATHS.get(had_path, had_path)}\" was removed. You had it picked: "
                 "you are on Default now, which is a new path in V39. (Your own paths are still there.)")
+    autoed = rejoin_auto_upgrade(load_user_config() or {})
+    if autoed:
+        save_user_config(autoed)
     was_fast = bool((load_user_config() or {}).get("fast_cards"))
     unfast = fast_cards_upgrade(load_user_config() or {})
     if unfast:
@@ -12106,10 +13128,11 @@ def main():
             if old:
                 kill_roblox(old)
                 pause(4.0)
-            log(f"Rejoin: opening your server {REJOIN_VIA.get(cfg.get('rejoin_via', 'browser'), '')} "
-                f"(try {attempt})")
+            way = rejoin_way(cfg, attempt)       # (v40: Automatic = the Roblox app, then your browser)
+            used = {"way": way}
+            log(f"Rejoin: opening your server {REJOIN_VIA.get(way, '')} (try {attempt})")
             try:
-                rejoin_open(cfg)
+                rejoin_open(cfg, way)
             except (OSError, ValueError) as exc:
                 log(f"!! Rejoin: couldn't open Roblox: {exc}")
             else:
@@ -12117,8 +13140,27 @@ def main():
                     log(f"Rejoin: Roblox hasn't opened {REJOIN_APP_AFTER:g}s after the link (the browser may be "
                         "holding it back): asking the Roblox app directly")
                     os.startfile(uri)
-                new = rejoin_wait_game(place, fallback=via_app if cfg.get("rejoin_via", "browser") == "browser" else None)
+                    used["way"] = "app"
+
+                def via_browser():
+                    log(f"Rejoin: Roblox hasn't opened {REJOIN_APP_AFTER:g}s after the Roblox app was asked: "
+                        "opening your server through your browser")
+                    rejoin_open(cfg, "browser")
+                    used["way"] = "browser"
+
+                def not_signed_in(window):
+                    log("Rejoin: the Roblox app shows its sign-in page (it isn't signed in): closing it and "
+                        "opening your server through your browser")
+                    rejoin_worked(cfg, "browser")      # (v40: remembered right here, see rejoin_worked)
+                    kill_roblox(window)
+                    pause(4.0)
+                    rejoin_open(cfg, "browser")
+                    used["way"] = "browser"
+
+                new = rejoin_wait_game(place, fallback={"browser": via_app, "app": via_browser}.get(way),
+                                       signin=not_signed_in if way == "app" else None)
             if new:
+                rejoin_worked(cfg, used["way"])
                 break
             if attempt == 3:
                 log("!! Rejoin: 3 tries didn't get back in (Roblox or the internet may be down). It keeps trying, "
@@ -13048,6 +14090,7 @@ def main():
                 if DEBUG[0]:
                     log("   " + describe(obs) + f"; {len(obs.lines)} lines; action: {actions[0][2] if actions else 'none'}")
                 if brain.runs > before:   # (the Reset button can set it back to 0)
+                    auto_verify_after_loss(brain.last_result)     # (v40: lost? the Auto button is looked at in the next raid)
                     speed = speed_note()
                     if speed:
                         log(speed)
@@ -13105,12 +14148,7 @@ def main():
                     if getattr(brain, "banner_now", False):
                         keep_shot("countdown", img)
                 runner.execute(actions, rect)
-                if (AUTO_VERIFY["at"] is not None and not actions and mono() >= AUTO_VERIFY["at"]
-                        and (getattr(brain, "fast_gate", None) or mono() >= AUTO_VERIFY["at"] + 8.0)):
-                    # v32: on the way in T was pressed without waiting to see it take (so part 1 isn't held up):
-                    # now, with part 1 played, the Auto button is looked at again (T once more if it is still grey)
-                    who_, AUTO_VERIFY["at"] = AUTO_VERIFY["who"], None
-                    set_auto_attack(sct, rect, True, who_, was=AUTO_VERIFY.get("blue"))
+                auto_verify_due(sct, rect, brain, actions)      # (the Auto button, looked at again after part 1)
             except Stopped:
                 AUTO_VERIFY["at"] = None
                 STOP.clear()

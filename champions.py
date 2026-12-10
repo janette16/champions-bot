@@ -2940,8 +2940,59 @@ def units_home(sct, rect):
 GEM_PLACE = {"gem": None, "next": None}   # v36: where the gem number and the currency right of it stand (see below)
 
 
-def gems_from_lines(lines):
-    """The gem total in the currency bar at the bottom (coins, gems, medals, stars): in the row that holds the
+# v42 (a member's Discord report, Dec 10: his "Geto defeated" message had no gems line at all. His currency bar starts
+# with the gems: the game lets you choose what the bar shows, and he doesn't show the coins. The gem number was
+# found as "the number right of the coins (a number of 7 digits or more)", so with no coins in the bar, or fewer
+# than 1,000,000 of them, it was never found.) Now the gem number is the one with the blue gem icon right before
+# it. The icon, measured on 76 of our pictures at 1280x720: a blue shape 16 px wide and 21 px high that fills 0.60
+# to 0.68 of its box, median hue 109-110, saturation 166-171, brightness 215-228. Everything is taken in units of
+# the number's own height, so it holds at any window size. The old way stays as the fallback.
+# (A blue piece of a champion's card, cut off by the edge of the place looked at, once passed for it in a Geto
+# picture: hue 113, brightness 176. So the hue and brightness are held close to the icon's own, and a shape that
+# touches the edge of the place looked at doesn't count.)
+GEM_ICON = {"lo": (100, 110, 110), "hi": (130, 255, 255), "hue": (107, 112), "sat": 140, "val": 195,
+            "fill": (0.52, 0.76), "shape": (0.62, 0.92), "high": (0.75, 1.7), "wide": (0.5, 1.3), "gap": 1.2}
+GEM_HOW = {"told": False}
+
+
+def gem_icon_left(img, box):
+    """v42: the blue gem icon stands right before the number in `box` (x0, y0, x1, y1 in img's own pixels)?"""
+    a, b, c, d = (int(v) for v in box)
+    ch = d - b
+    if ch < 6 or img is None:
+        return False
+    h, w = img.shape[:2]
+    x0, x1 = max(0, a - int(2.6 * ch)), min(w, a + max(2, int(0.6 * ch)))
+    y0, y1 = max(0, b - int(0.9 * ch)), min(h, d + int(0.9 * ch))
+    if x1 - x0 < 6 or y1 - y0 < 6:
+        return False
+    hsv = cv2.cvtColor(np.ascontiguousarray(img[y0:y1, x0:x1, :3]), cv2.COLOR_BGR2HSV)
+    mask = cv2.inRange(hsv, GEM_ICON["lo"], GEM_ICON["hi"])
+    n, lab, st, _ = cv2.connectedComponentsWithStats(mask, 8)
+    cy = (b + d) / 2
+    for i in range(1, n):
+        bx, by, bw, bh, area = (int(v) for v in st[i])
+        if bx <= 0 or by <= 0 or bx + bw >= x1 - x0 or by + bh >= y1 - y0:
+            continue                                    # (cut off by the edge of the place looked at)
+        if not (GEM_ICON["high"][0] * ch <= bh <= GEM_ICON["high"][1] * ch
+                and GEM_ICON["wide"][0] * ch <= bw <= GEM_ICON["wide"][1] * ch):
+            continue
+        if not (GEM_ICON["shape"][0] <= bw / bh <= GEM_ICON["shape"][1]
+                and GEM_ICON["fill"][0] <= area / (bw * bh) <= GEM_ICON["fill"][1]):
+            continue
+        if a - (x0 + bx + bw) > GEM_ICON["gap"] * ch or abs(y0 + by + bh / 2 - cy) > 0.45 * ch:
+            continue                                    # (too far left of the number, or not on its line)
+        px = hsv[lab == i]
+        if (GEM_ICON["hue"][0] <= float(np.median(px[:, 0])) <= GEM_ICON["hue"][1]
+                and float(np.median(px[:, 1])) >= GEM_ICON["sat"] and float(np.median(px[:, 2])) >= GEM_ICON["val"]):
+            return True
+    return False
+
+
+def gems_from_lines(lines, img=None):
+    """The gem total in the currency bar at the bottom. v42: with the picture the text was read from (img), it is
+    the number that has the blue gem icon right before it (see gem_icon_left): the bar may show any currencies, in
+    any order. When no number has the icon (or no picture is given), the old way: in the row that holds the
     coins (the long number), the next number to its right. None if it can't be found.
     v36 (XinRosa: "Gems is the only thing needs to be counted there"): when the gem number itself isn't read on a
     look, the next currency along (the red one) used to be taken for it. Now the bar's layout is remembered from
@@ -2953,6 +3004,16 @@ def gems_from_lines(lines):
         t = text.replace(" ", "").replace(".", ",")
         if re.fullmatch(r"[0-9][0-9,]*", t):
             nums.append((int(t.replace(",", "")), r, len(t.replace(",", ""))))
+    if img is not None and nums:
+        try:
+            marked = [n for n in nums if n[2] <= 9 and gem_icon_left(img, n[1])]
+        except Exception:
+            marked = []
+        if len(marked) == 1:                            # (none, or more than one: the old way decides)
+            if not GEM_HOW["told"]:
+                GEM_HOW["told"] = True
+                log("(gems: the gem number is found by the blue gem icon in front of it)")
+            return marked[0][0]
     coins = [n for n in nums if n[2] >= 7]
     if not coins:
         return None
@@ -2979,7 +3040,7 @@ def read_gems(sct, rect):
     img = grab(sct, box)
     img = cv2.resize(img, None, fx=1.6, fy=1.6, interpolation=cv2.INTER_CUBIC)   # (small digits)
     try:
-        return gems_from_lines(exact_lines(img))
+        return gems_from_lines(exact_lines(img), img)
     except Exception:
         return None
 
@@ -3173,16 +3234,19 @@ def strip_lines(lines, size):
             if x0 * w <= (r[0] + r[2]) / 2 <= x1 * w and y0 * h <= (r[1] + r[3]) / 2 <= y1 * h]
 
 
-def raid_gems_tick(lines, brain, size=None):
+def raid_gems_tick(lines, brain, size=None, img=None):
     """While raiding: the gem total, from the text the raid macro has read anyway (no extra look). v34: only what
     stands in the currency bar's strip, only in stages 1 to 3, and every 10 s at most (it was: anything on the
-    window, at any moment, every 6 s; see SGEMS)."""
+    window, at any moment, every 6 s; see SGEMS). v42: img is the picture that text was read from (the gem number
+    is told by its icon, see gems_from_lines); it is only used when it has the size the text places belong to."""
     now = mono()
     if not lines or not size or now - RGEMS["checked"] < 10:
         return
     if getattr(brain, "stage", None) not in (1, 2, 3):
         return
-    v = gems_from_lines(strip_lines(lines, size))
+    if img is not None and (img.shape[1], img.shape[0]) != tuple(size):
+        img = None
+    v = gems_from_lines(strip_lines(lines, size), img)
     if v is None:
         return
     session_gems(v, now)
@@ -4847,13 +4911,185 @@ def raid_menu_quick(sct, rect, name):
     return None, raid_menu_up(sct, rect)
 
 
-def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
+# --- v42: a raid that won't start with this team ("No Vanguards"), and the team swap -------------------------------
+# (XinRosa, Dec 10, with clips: a raid can carry a rule, shown under its name in the raid menu. "No Vanguards" = no
+#  Vanguard champion may be in the team. With one in the team, Start only puts a banner "No Vanguards" at the top of
+#  the screen for about 5 seconds, and nothing loads. The macro logged "started, loading", waited 90 s and did the
+#  whole way in again, three times.) Now the banner is read right after Start. Then, as picked on Raids & Paths:
+#  the next raid of the raid priority list is played instead (E opens the raid menu again, also with the party panel
+#  up), or the team is switched first (Champions > Teams > the team's row) and the same raid is tried once more.
+#  The team is not switched back afterwards (her call: the picked raid has to stay playable).
+RAID_RULES = {"no vanguards": "No Vanguards"}
+RAID_RULE_WHY = {"no vanguards": "this raid doesn't allow Vanguard champions, and your team has one"}
+RULE_BANNER = (0.3, 0.0, 0.7, 0.11)   # where the banner shows, as fractions of the window
+RULE_PANEL = (0.68, 0.42, 1.0, 0.6)   # the party panel's "You" row: the rule stands under it, at (1000, 373) of 1280x720
+RULE_PANEL_AFTER = 4.0                # seconds after Start with nothing loading: the party panel is read for the rule
+RAID_BLOCKED = {}                     # raid -> {"why": the rule, "t": when, "team": .., "sure": ..}, see kept_out
+RULE_TOLD = {}                        # raid -> what Discord was told last (told once per change)
+TEAM_ROWS = 5                         # the Teams window shows five teams
+# The Teams window at 1280x720 (her clip): its title "Teams" at (640, 146); row 1's number at (477, 214), the rows
+# 78.75 px apart, a row's tick at x 800; the window's own X at (821, 156). The Inventory: its title at (129, 115),
+# its Teams button at (217, 658), its X at (1213, 121). The Champions button of the left buttons at (126, 356).
+TEAM_AT = {"champions": (0.098, 0.494), "teams": (0.170, 0.914), "close": (0.948, 0.168),
+           "row_dx": -163, "row_dy": 68, "row_step": 78.75, "tick_dx": 160, "x_dx": 181, "x_dy": 10}
+TEAM_SEES = {"inventory": (0.0, 0.1, 0.35, 0.22), "title": (0.42, 0.185, 0.58, 0.235),
+             "button": (0.1, 0.885, 0.23, 0.945), "hud": (0.0, 0.2, 0.2, 0.62)}
+
+
+def team_swap_no(cfg=None):
+    """The team picked on Raids & Paths for a raid that keeps the team out (1 to 5), or 0: no team swap."""
+    cfg = cfg if cfg is not None else (SHARED.get("cfg") or {})
+    try:
+        n = int(cfg.get("team_swap", 0) or 0)
+    except (TypeError, ValueError):
+        return 0
+    return n if 1 <= n <= TEAM_ROWS else 0
+
+
+def raid_rule_in(lines):
+    """The rule (a key of RAID_RULES) these lines show, or None."""
+    for rule in RAID_RULES:
+        if logic.has_phrase(lines, rule, 0.85):
+            return rule
+    return None
+
+
+def raid_rule_label(sct, rect, raid):
+    """The raid menu's list is up: the rule written under `raid`'s name on its card, or None. Read enlarged (the
+    words are about 10 px high in a 1280x720 window). A rule belongs to the raid whose name stands nearest above
+    it (her clip: "Marines" at x 380, its "No Vanguards" at x 506, 30 px lower; "Ant Hive" at x 822)."""
+    lines = lines_in(sct, rect, (0.15, 0.15, 0.85, 0.95), up=2)
+    names = []
+    for key, words in RAID_CARDS.items():
+        hit = logic.has_phrase(lines, words, 0.8)
+        if hit:
+            a, b, c, d = hit[1]
+            names.append((key, (a + c) / 2, (b + d) / 2))
+    if not any(n[0] == raid for n in names):
+        return None
+    for text, (a, b, c, d) in lines:
+        for rule in RAID_RULES:
+            if logic.phrase_score(logic.normalize(rule), logic.normalize(text)) < 0.85:
+                continue
+            lx, ly = (a + c) / 2, (b + d) / 2
+            above = [n for n in names if 0 < ly - n[2] < 0.14 * rect["height"]]
+            if above and min(above, key=lambda n: abs(n[1] - lx))[0] == raid:
+                return rule
+    return None
+
+
+def rule_tell(raid, key, title, text, hwnd=None):
+    """Discord, once per raid and outcome (key): the raid that kept the team out and what the macro does about it."""
+    if RULE_TOLD.get(raid) == key:
+        return
+    RULE_TOLD[raid] = key
+    threading.Thread(target=rejoin_webhook, daemon=True,
+                     args=(SHARED.get("cfg") or {}, title, text, 0xFFB020, hwnd)).start()
+
+
+def team_switch(sct, hwnd, rect, team, who="Auto raid"):
+    """v42: puts team `team` (1 to 5) on: the Champions button of the left buttons, the Inventory's Teams button, the
+    team's row, then the Inventory's X. "on" when the row was clicked and the Teams window closed by itself (in her
+    clip the click on the row puts the team on and closes that window), "same" when that team was on already (its
+    row has the green tick), None when it didn't work. Every step is checked by reading the windows' titles; the
+    Inventory is closed again whatever happened."""
+    w, h = rect["width"], rect["height"]
+    s = h / 720.0
+
+    def at(f):
+        return rect["left"] + int(f[0] * w), rect["top"] + int(f[1] * h)
+
+    def seen(word, where, tries=1):
+        """The screen point of `word` in that piece of the window, or None (a close match only: "Items" is not
+        "Teams"). With the Fast reader in use, the last try is read by the Standard reader too (as in the Travel
+        menu, see fast_missed: Windows' reader misses a word now and then)."""
+        for i in range(tries):
+            hit = logic.has_phrase(lines_in(sct, rect, TEAM_SEES[where]), word, 0.9)
+            if not hit and i + 1 == tries and READER["use"] == "fast":
+                try:
+                    hit = logic.has_phrase(lines_in(sct, rect, TEAM_SEES[where], exact=True), word, 0.9)
+                except Stopped:
+                    raise
+                except Exception:
+                    hit = None
+            if hit:
+                a, b, c, d = hit[1]
+                return (a + c) // 2, (b + d) // 2
+            if i + 1 < tries:
+                pause(0.25)
+        return None
+
+    def ticked(pt):
+        """The green tick at the right end of the row whose number is at pt: that team is the one that is on."""
+        x, y, r = pt[0] + int((TEAM_AT["tick_dx"] - TEAM_AT["row_dx"]) * s), pt[1], max(6, int(11 * s))
+        box = {"left": x - r, "top": y - r, "width": 2 * r, "height": 2 * r}
+        hsv = cv2.cvtColor(np.ascontiguousarray(grab(sct, box)[..., :3]), cv2.COLOR_BGR2HSV)
+        return int(cv2.countNonZero(cv2.inRange(hsv, (40, 120, 150), (80, 255, 255)))) >= max(12, int(30 * s * s))
+
+    def close_inventory():
+        for _ in range(3):
+            if not seen("inventory", "inventory"):
+                return True
+            click_at(*at(TEAM_AT["close"]))
+            pause(0.5)
+        return not seen("inventory", "inventory")
+
+    if not focus(hwnd):
+        return None
+    if not seen("inventory", "inventory"):
+        click_at(*(seen("champions", "hud", tries=3) or at(TEAM_AT["champions"])))
+        if not seen("inventory", "inventory", tries=12):
+            log(f"!! {who}: team swap: the Inventory didn't open (the Champions button of the left buttons)")
+            click_at(*at(TEAM_AT["close"]))     # (in case it is open and only its title wasn't read: its X)
+            pause(0.4)
+            return None
+    title = seen("teams", "title")
+    if not title:
+        click_at(*(seen("teams", "button", tries=3) or at(TEAM_AT["teams"])))
+        title = seen("teams", "title", tries=12)
+    if not title:
+        log(f"!! {who}: team swap: the Teams window didn't open (the Inventory's Teams button)")
+        close_inventory()
+        return None
+    row = (int(title[0] + TEAM_AT["row_dx"] * s),
+           int(title[1] + (TEAM_AT["row_dy"] + TEAM_AT["row_step"] * (team - 1)) * s))
+    got = None
+    if ticked(row):
+        got = "same"
+    else:
+        for _ in range(2):
+            click_at(*row)
+            t0 = mono()
+            while mono() - t0 < 2.0 and seen("teams", "title"):
+                pause(0.15)
+            if not seen("teams", "title"):
+                got = "on"                      # (the window closed by itself: the team is on)
+                break
+            if ticked(row):
+                got = "on"                      # (it stayed open, but the tick is on this row now)
+                break
+    if seen("teams", "title"):                  # (still open: its own X)
+        click_at(int(title[0] + TEAM_AT["x_dx"] * s), int(title[1] + TEAM_AT["x_dy"] * s))
+        pause(0.4)
+    if not close_inventory():
+        log(f"!! {who}: team swap: the Inventory didn't close")
+        return None
+    if got is None:
+        log(f"!! {who}: team swap: clicking team {team}'s row didn't put it on")
+    return got
+
+
+def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, origin=None, skip=()):
     """Blue Planet > Champion City (resets the camera), turn to the Raids sign, warp, walk to the gate (W+D), E,
     the raid's card, your tier, Select Raid, Start; then T (auto attack) once the raid starts. True when in.
     others (v28): [(raid, tier), ...] in priority order: when `raid` isn't in the raid menu (the game rotates its
-    raids), the first of these that is gets played instead."""
+    raids), the first of these that is gets played instead.
+    v42: at_gate = it stands at the gate already (a raid just kept the team out, see RAID_RULES): no trip, no warp,
+    straight to E and the raid menu. origin = the raid asked for first, skip = the raids that kept the team out on
+    this way in."""
     who = "Auto raid"
     raid_name = logic.RAID_NAMES.get(raid, "Curse City")
+    asked = origin or raid          # (v42: the raid this way in began with)
     marks = [("", mono())]          # (v25: how long each step of the way in took, for one "Timing:" line in the log)
 
     def mark(label):
@@ -4877,146 +5113,221 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
                 log(f"!! {who}: disconnected ({why})")
             return why
 
-        # on a raid's results screen: Return (it lands in Champion City with the camera reset: no Blue Planet trip)
-        lines = lost_seen(sct, rect, lines_in(sct, rect, (0.0, 0.5, 1.0, 1.0)))      # (v40: see lost_seen)
-        ret = next((r for t, r in lines if logic.normalize(t) == "return"), None)
-        if ret and (logic.has_phrase(lines, "retry", 0.8) or logic.has_phrase(lines, "next tier", 0.8)):
-            a, b, c, d = ret
-            log(f"{who}: results screen: Return (to Champion City)")
-            click_at((a + c) // 2, (b + d) // 2)
-            mid = {"left": rect["left"] + rect["width"] // 4, "top": rect["top"] + rect["height"] // 4,
-                   "width": rect["width"] // 2, "height": rect["height"] // 2}
-            t0, seen = mono(), False
-            while mono() - t0 < 40:
-                gray = cv2.cvtColor(grab(sct, mid), cv2.COLOR_BGR2GRAY)
-                dark = float(gray.mean()) < 45 and float(gray.std()) < 42
-                if dark:
-                    seen = True
-                elif seen and travel_button_seen(sct, rect):
-                    break
-                pause(0.3)
+        def rule_say(kept, playing):
+            """v42: Discord, when a way in on which a raid kept the team out has ended: which raids, why, and what
+            is played instead (playing = None: nothing). Told once per outcome."""
+            kept = [r for r in kept if r in RAID_BLOCKED]
+            if not kept:
+                return
+            rule = RAID_BLOCKED[kept[0]]["why"]
+            names = ", ".join(f"**{logic.RAID_NAMES[r]}**" for r in kept)
+            text = f"{names}: {RAID_RULE_WHY[rule]}.\n"
+            if playing:
+                text += f"Playing **{playing}** instead: the next one on your raid priority list."
+                key = playing
             else:
-                log(f"!! {who}: didn't land in Champion City after Return")
-                return False
-            pause(1.5)
-            log(f"{who}: in Champion City (after Return), landed after {mono() - t0:.1f}s")
-        else:
-            TRAVEL_QUICK["on"] = True
-            try:
-                if not town_travel(sct, rect, "Blue Planet", "blue", who=who):
-                    return False
-                if not town_travel(sct, rect, "Champion City", "champion", who=who):
-                    return False
-            finally:
-                TRAVEL_QUICK["on"] = False
-        if not focus(hwnd):
-            return False
-        mark("trips")
-        # turn left until the Raids sign shows (your recording: 4 short taps). Each view: the normal read; if
-        # that finds nothing, an enlarged read (small windows / low graphics: the label and "Click to warp" are
-        # tiny). A "Raids" label whose "Click to warp" still can't be read: clicked anyway (twice), and a warp is
-        # judged by the whole picture changing.
-        warped = False
-        guesses = [0]
+                nxt = time.strftime("%H:%M", time.localtime(logic.next_hour()))
+                text += ("No other raid of your priority list can be played right now. The macro farms gems "
+                         f"instead and looks again at every xx:00 (next: **{nxt}**).")
+                key = "none"
+            rule_tell(kept[0], (tuple(kept), key), f"\u26a0\ufe0f {logic.RAID_NAMES[kept[0]]} won't start: "
+                                                  f"{RAID_RULES[rule]}", text, hwnd)
 
-        def try_guess():
-            pt = RAIDS_GUESS["pt"]
-            if not pt or guesses[0] >= 4:        # (4 tries at most: then it only turns and reads)
+        def next_raid(rule):
+            """v42: this raid keeps the team out: into the next raid of the priority list (from the gate: E opens
+            the raid menu again). False when there is none left: no raids until the next look at xx:00."""
+            rest = [(r, t) for r, t in (others or []) if r != raid and r not in skip]
+            if not rest:
+                RAID_GONE.update(raid=asked, t=mono())
+                log(f"!! {who}: there is no other raid on your raid priority list to go into. No raids until one "
+                    "can be played (it looks again at the next xx:00). Take the Vanguard out of your team, or pick "
+                    "a team to switch to on Raids & Paths.")
+                rule_say(tuple(skip) + (raid,), None)
                 return False
-            guesses[0] += 1
-            log(f"{who}: a 'Raids' label is there but 'Click to warp' can't be read (small / blurry): clicking it")
-            for _ in range(2):
-                before = scene_now(sct, rect)
-                click_at(*pt)
-                pause(0.15)
-                click_at(*pt)
-                pause(2.6)
-                change = scene_change(sct, rect, before)
-                if change > 50:
-                    log(f"{who}: warped (the picture changed {change:.0f})")
-                    return True
-                log(f"{who}: no warp yet (change {change:.0f})")
-            return False
+            r2, t2 = rest[0]
+            log(f"{who}: going into {logic.RAID_NAMES[r2]} Tier {int(t2)} instead, the next one on your raid "
+                "priority list (Raids & Paths)")
+            return enter_raid(hwnd, rect, r2, int(t2), others=rest[1:], at_gate=True, origin=asked,
+                              skip=tuple(skip) + (raid,))
 
-        # v25: three taps to the left before the first look (after the trip the sign always needs 2 or 3, and it
-        # stays in view for many more: it can't be turned past)
-        # v32 (XinRosa: "it does 3 taps, try making it hold instead equal to those 3 taps"): the Left arrow held
-        # for as long as the three taps were down together (3 x 0.05 s): the same turn without the rests between
-        taps = 3
-        arrow_tap("left", 0.15)
-        pause(0.12)
-        # v33: first only around the place the sign had the last time (see raids_sign_near)
-        sign_was = spot_get("raids-sign", rect) if quick_ok("raids-sign", rect) else None
-        spot = quick_try(raids_sign_near, sct, rect, sign_was) if sign_was else None
-        quick_sign = spot is not None
-        if spot is None:
-            spot = find_raids_sign(sct, rect) or find_raids_sign(sct, rect, strong=True)
-        while spot is None and taps < 60:
-            if try_guess():
-                warped = True
-                break
-            if taps % 15 == 14 and dropped():
-                return False
-            arrow_tap("left" if taps < 40 else "right", 0.05)
-            taps += 1
-            pause(0.18)                 # (v25: was 0.35)
-            # (v25: the enlarged reading, for small windows, takes twice as long: only every third view. The sign
-            #  stays in view for many taps, so it is still found there.)
-            spot = find_raids_sign(sct, rect) or (find_raids_sign(sct, rect, strong=True) if taps % 3 == 0 else None)
-        if spot is None and not warped:
-            log(f"!! {who}: couldn't find the Raids sign (Click to warp)")
-            return False
-        if not warped:
-            # (v33: this line used to say "(3 taps)" although the turn is one hold since v32)
-            log(f"{who}: Raids sign found (" + ("at its usual place" if quick_sign else "after the turn" if taps == 3
-                                               else f"after the turn and {taps - 3} more taps") + "), warping")
-            shot("city_raids_sign")
-            for attempt in range(4):
-                before = scene_now(sct, rect)
-                click_quick(*spot)
-                pause(0.1)
-                click_quick(*spot)              # (twice: a click on a slow PC can get lost)
-                t_w, jumped = mono(), False
-                while mono() - t_w < 2.6:       # (v25: on the moment the picture changes; it used to wait 2.6 s)
-                    pause(0.25)
-                    if scene_change(sct, rect, before) > 50:
-                        jumped = True
+        def kept_out(rule):
+            """v42: Start only brought the game's banner (No Vanguards): the team swap if one is picked and wasn't
+            done for this raid yet, then this raid once more; otherwise the next raid. What is remembered of the
+            raid (RAID_BLOCKED): the team that was put on for it, and "sure" once nothing is left to try (then
+            its card isn't clicked through again while it still carries the rule)."""
+            was = RAID_BLOCKED.get(raid) or {}
+            team = team_swap_no()
+            log(f"!! {who}: {raid_name} Tier {tier} won't start with this team. The game says "
+                f"\"{RAID_RULES[rule]}\": {RAID_RULE_WHY[rule]}.")
+            entry = RAID_BLOCKED[raid] = {"why": rule, "t": mono(), "team": was.get("team"), "sure": False}
+            if team and was.get("team") != team:
+                log(f"{who}: team swap: switching to team {team} (Champions > Teams), as picked on Raids & Paths")
+                got = team_switch(sct, hwnd, rect, team, who)
+                if got:
+                    entry["team"] = team
+                if got == "on":
+                    log(f"{who}: team {team} is on: {raid_name} Tier {tier} once more")
+                    rule_tell(raid, ("team", team), f"\U0001f501 Switched to team {team} for {raid_name}",
+                              f"**{raid_name}**: {RAID_RULE_WHY[rule]}.\nSwitched to **team {team}** (your "
+                              "choice on Raids & Paths) and starting it again. The team stays on.", hwnd)
+                    return enter_raid(hwnd, rect, raid, tier, others=others, at_gate=True, origin=asked, skip=skip)
+                if got == "same":
+                    entry["sure"] = True
+                    log(f"{who}: team swap: team {team} is the team that is on already, so it can't help here")
+            else:
+                entry["sure"] = True
+            return next_raid(rule)
+
+        def rule_banner(wait):
+            """v42: the game's banner at the top right after Start when the team may not go in (about 5 s): its
+            rule, or None. Looks for up to `wait` seconds; ends at once when the raid's loading screen comes."""
+            t_b = mono()
+            while True:
+                hit = raid_rule_in(lines_in(sct, rect, RULE_BANNER))
+                if hit or mono() - t_b >= wait or dark_now():
+                    return hit
+
+        if not at_gate:
+            # on a raid's results screen: Return (it lands in Champion City with the camera reset: no Blue Planet trip)
+            lines = lost_seen(sct, rect, lines_in(sct, rect, (0.0, 0.5, 1.0, 1.0)))      # (v40: see lost_seen)
+            ret = next((r for t, r in lines if logic.normalize(t) == "return"), None)
+            if ret and (logic.has_phrase(lines, "retry", 0.8) or logic.has_phrase(lines, "next tier", 0.8)):
+                a, b, c, d = ret
+                log(f"{who}: results screen: Return (to Champion City)")
+                click_at((a + c) // 2, (b + d) // 2)
+                mid = {"left": rect["left"] + rect["width"] // 4, "top": rect["top"] + rect["height"] // 4,
+                       "width": rect["width"] // 2, "height": rect["height"] // 2}
+                t0, seen = mono(), False
+                while mono() - t0 < 40:
+                    gray = cv2.cvtColor(grab(sct, mid), cv2.COLOR_BGR2GRAY)
+                    dark = float(gray.mean()) < 45 and float(gray.std()) < 42
+                    if dark:
+                        seen = True
+                    elif seen and travel_button_seen(sct, rect):
                         break
-                if jumped:
-                    # v32 (XinRosa: "it should dash faster instead of standing still"): the dashes 0.3 s after the
-                    # warp's loading screen is gone. If no loading screen is seen: as before (the warp takes about
-                    # 1.5 s before you can move: 1.7 s after the click).
-                    dark_seen = False
-                    while mono() - t_w < 6.0:
-                        if loading_now(sct, rect):
-                            dark_seen = True
-                        elif dark_seen or mono() - t_w >= 1.7:
-                            break
-                        pause(0.05)
                     pause(0.3)
-                    if quick_ok("raids-sign", rect):
-                        spot_set("raids-sign", rect, spot)      # (v33: the warp worked: looked for here first next time)
-                        if quick_sign:
-                            quick_fine("raids-sign", rect)
-                    break                       # (the whole picture changed: warped)
-                again = find_raids_sign(sct, rect) or find_raids_sign(sct, rect, strong=True)
-                if quick_sign:                  # (v33: the old way from here on, whatever happened)
-                    quick_sign = False
-                    if again:                   # (the sign is still there: the click at its usual place didn't warp)
-                        spot_forget(rect, "raids-sign")
-                        quick_miss("raids-sign", rect, who, "the click on the Raids sign at its usual place didn't "
-                                                            "warp: found the long way instead")
-                if not again:
-                    break                       # (still there: the click didn't take)
-                log(f"{who}: still outside: clicking Raids again")
-                spot = again
+                else:
+                    log(f"!! {who}: didn't land in Champion City after Return")
+                    return False
+                pause(1.5)
+                log(f"{who}: in Champion City (after Return), landed after {mono() - t0:.1f}s")
             else:
-                log(f"!! {who}: clicking the Raids sign doesn't warp")
+                TRAVEL_QUICK["on"] = True
+                try:
+                    if not town_travel(sct, rect, "Blue Planet", "blue", who=who):
+                        return False
+                    if not town_travel(sct, rect, "Champion City", "champion", who=who):
+                        return False
+                finally:
+                    TRAVEL_QUICK["on"] = False
+            if not focus(hwnd):
                 return False
-        # two dashes (Q, Q) to the gate, then E once "Raids / Play" shows (a small W+D step if not)
-        mark("sign and warp")
-        focus(hwnd)
-        play_timed(RAID_GATE_WALK)
+            mark("trips")
+            # turn left until the Raids sign shows (your recording: 4 short taps). Each view: the normal read; if
+            # that finds nothing, an enlarged read (small windows / low graphics: the label and "Click to warp" are
+            # tiny). A "Raids" label whose "Click to warp" still can't be read: clicked anyway (twice), and a warp is
+            # judged by the whole picture changing.
+            warped = False
+            guesses = [0]
+
+            def try_guess():
+                pt = RAIDS_GUESS["pt"]
+                if not pt or guesses[0] >= 4:        # (4 tries at most: then it only turns and reads)
+                    return False
+                guesses[0] += 1
+                log(f"{who}: a 'Raids' label is there but 'Click to warp' can't be read (small / blurry): clicking it")
+                for _ in range(2):
+                    before = scene_now(sct, rect)
+                    click_at(*pt)
+                    pause(0.15)
+                    click_at(*pt)
+                    pause(2.6)
+                    change = scene_change(sct, rect, before)
+                    if change > 50:
+                        log(f"{who}: warped (the picture changed {change:.0f})")
+                        return True
+                    log(f"{who}: no warp yet (change {change:.0f})")
+                return False
+
+            # v25: three taps to the left before the first look (after the trip the sign always needs 2 or 3, and it
+            # stays in view for many more: it can't be turned past)
+            # v32 (XinRosa: "it does 3 taps, try making it hold instead equal to those 3 taps"): the Left arrow held
+            # for as long as the three taps were down together (3 x 0.05 s): the same turn without the rests between
+            taps = 3
+            arrow_tap("left", 0.15)
+            pause(0.12)
+            # v33: first only around the place the sign had the last time (see raids_sign_near)
+            sign_was = spot_get("raids-sign", rect) if quick_ok("raids-sign", rect) else None
+            spot = quick_try(raids_sign_near, sct, rect, sign_was) if sign_was else None
+            quick_sign = spot is not None
+            if spot is None:
+                spot = find_raids_sign(sct, rect) or find_raids_sign(sct, rect, strong=True)
+            while spot is None and taps < 60:
+                if try_guess():
+                    warped = True
+                    break
+                if taps % 15 == 14 and dropped():
+                    return False
+                arrow_tap("left" if taps < 40 else "right", 0.05)
+                taps += 1
+                pause(0.18)                 # (v25: was 0.35)
+                # (v25: the enlarged reading, for small windows, takes twice as long: only every third view. The sign
+                #  stays in view for many taps, so it is still found there.)
+                spot = find_raids_sign(sct, rect) or (find_raids_sign(sct, rect, strong=True) if taps % 3 == 0 else None)
+            if spot is None and not warped:
+                log(f"!! {who}: couldn't find the Raids sign (Click to warp)")
+                return False
+            if not warped:
+                # (v33: this line used to say "(3 taps)" although the turn is one hold since v32)
+                log(f"{who}: Raids sign found (" + ("at its usual place" if quick_sign else "after the turn" if taps == 3
+                                                   else f"after the turn and {taps - 3} more taps") + "), warping")
+                shot("city_raids_sign")
+                for attempt in range(4):
+                    before = scene_now(sct, rect)
+                    click_quick(*spot)
+                    pause(0.1)
+                    click_quick(*spot)              # (twice: a click on a slow PC can get lost)
+                    t_w, jumped = mono(), False
+                    while mono() - t_w < 2.6:       # (v25: on the moment the picture changes; it used to wait 2.6 s)
+                        pause(0.25)
+                        if scene_change(sct, rect, before) > 50:
+                            jumped = True
+                            break
+                    if jumped:
+                        # v32 (XinRosa: "it should dash faster instead of standing still"): the dashes 0.3 s after the
+                        # warp's loading screen is gone. If no loading screen is seen: as before (the warp takes about
+                        # 1.5 s before you can move: 1.7 s after the click).
+                        dark_seen = False
+                        while mono() - t_w < 6.0:
+                            if loading_now(sct, rect):
+                                dark_seen = True
+                            elif dark_seen or mono() - t_w >= 1.7:
+                                break
+                            pause(0.05)
+                        pause(0.3)
+                        if quick_ok("raids-sign", rect):
+                            spot_set("raids-sign", rect, spot)      # (v33: the warp worked: looked for here first next time)
+                            if quick_sign:
+                                quick_fine("raids-sign", rect)
+                        break                       # (the whole picture changed: warped)
+                    again = find_raids_sign(sct, rect) or find_raids_sign(sct, rect, strong=True)
+                    if quick_sign:                  # (v33: the old way from here on, whatever happened)
+                        quick_sign = False
+                        if again:                   # (the sign is still there: the click at its usual place didn't warp)
+                            spot_forget(rect, "raids-sign")
+                            quick_miss("raids-sign", rect, who, "the click on the Raids sign at its usual place didn't "
+                                                                "warp: found the long way instead")
+                    if not again:
+                        break                       # (still there: the click didn't take)
+                    log(f"{who}: still outside: clicking Raids again")
+                    spot = again
+                else:
+                    log(f"!! {who}: clicking the Raids sign doesn't warp")
+                    return False
+            # two dashes (Q, Q) to the gate, then E once "Raids / Play" shows (a small W+D step if not)
+            mark("sign and warp")
+            focus(hwnd)
+            play_timed(RAID_GATE_WALK)
         name = RAID_CARDS[raid]
         # v25 (XinRosa: "E spam after the dash; pressing E again with the menu open doesn't close it"): E five
         # times straight after the dashes, then one look for the raid's card. Only if it isn't there: the old way
@@ -5122,11 +5433,12 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
                 log(f"{who}: {picked_name} isn't in the raid menu right now (the game rotates its raids): going "
                     f"into {raid_name} Tier {tier} instead, the next one on your raid priority list (Raids & Paths)")
             else:
-                RAID_GONE.update(raid=raid, t=mono())
+                RAID_GONE.update(raid=asked, t=mono())   # (v42: the raid asked for first, see queue_raid)
+                rule_say(skip, None)
                 log(f"!! {who}: {raid_name} isn't in the raid menu right now: the game rotates its raids, and it "
                     f"isn't one of today's" + (", and neither is any other raid of your priority list" if others
                                                else "") + ". No raids until one is back.")
-            if RAID_GONE.get("told") != (picked, raid if swap else None):
+            if (swap or not skip) and RAID_GONE.get("told") != (picked, raid if swap else None):
                 # (v28, XinRosa: today she found out by chance, hours later. Once, with the menu in the picture,
                 #  until the raid is back or the raid it plays instead changes)
                 RAID_GONE["told"] = (picked, raid if swap else None)
@@ -5147,6 +5459,15 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
                 "Raiding again.", 0x7EE081)).start()
         mark("dash, E, raid menu read")
         shot("raid_menu")
+        # v42: this raid kept the team out before, and there is no team swap left to try: when its card still
+        # carries that rule, it isn't clicked through again (tier list, Select Raid, Start, banner)
+        was = RAID_BLOCKED.get(raid)
+        if was and was.get("sure") and team_swap_no() in (0, was.get("team")):
+            if raid_rule_label(sct, rect, raid) == was["why"]:
+                log(f"{who}: {raid_name} still says \"{RAID_RULES[was['why']]}\" in the raid menu, and that "
+                    "kept your team out before: not tried again")
+                was["t"] = mono()
+                return next_raid(was["why"])
         if not quick_card:
             spot_set(f"raid-card-{raid}", rect, card)     # (v33: read only there the next time)
         click_quick(*card)
@@ -5267,23 +5588,25 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
             dark. (In XinRosa's clip, Dec 7: 15 to 18 of 255 while a raid loads, 120 and more with the party
             panel up. The line is at 40 here, wider than loading_now's: missing a raid that IS loading would
             send the way in looking for a Start button that is gone.)"""
-            w_, h_ = rect["width"], rect["height"]
             t_s = mono()
             while mono() - t_s < wait:
-                dark = True
-                for y0, y1 in ((0.08, 0.22), (0.72, 0.86)):
-                    box = {"left": rect["left"] + int(0.2 * w_), "top": rect["top"] + int(y0 * h_),
-                           "width": max(8, int(0.6 * w_)), "height": max(4, int((y1 - y0) * h_))}
-                    band = grab(sct, box)[::3, ::3]
-                    if float(cv2.cvtColor(np.ascontiguousarray(band[..., :3]), cv2.COLOR_BGR2GRAY).mean()) >= 40:
-                        dark = False
-                        break
-                if dark:
+                if dark_now():
                     return True
                 pause(0.05)
             return False
 
-        start, sel, started = None, spot_get("select-raid", rect), False
+        def dark_now():
+            """One look at those two bands (v42: taken out of loading_soon, unchanged): both dark = loading."""
+            w_, h_ = rect["width"], rect["height"]
+            for y0, y1 in ((0.08, 0.22), (0.72, 0.86)):
+                box = {"left": rect["left"] + int(0.2 * w_), "top": rect["top"] + int(y0 * h_),
+                       "width": max(8, int(0.6 * w_)), "height": max(4, int((y1 - y0) * h_))}
+                band = grab(sct, box)[::3, ::3]
+                if float(cv2.cvtColor(np.ascontiguousarray(band[..., :3]), cv2.COLOR_BGR2GRAY).mean()) >= 40:
+                    return False
+            return True
+
+        start, sel, started, rule = None, spot_get("select-raid", rect), False, None
         st = spot_get("raid-start", rect) if sel else None
         if sel:
             click_snap(*sel)
@@ -5296,14 +5619,16 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
                 click_snap(*st)
                 started = loading_soon(2.5)
                 if not started:
-                    spot_forget(rect, "raid-start")
-            if not started:
+                    rule = rule_banner(1.0)     # (v42: nothing loads because the team may not go in?)
+                    if not rule:
+                        spot_forget(rect, "raid-start")
+            if not started and not rule:
                 if not st:
                     pause(0.3)
                 start = find_start(5)
                 if not start:
                     spot_forget(rect, "select-raid")
-        if not start and not started:
+        if not start and not started and not rule:
             if not goto_click(sct, rect, "select raid", ["select raid"], quick=True):
                 log(f"!! {who}: no Select Raid button")
                 return False
@@ -5312,16 +5637,21 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
             start = find_start(10)
             if start:
                 spot_set("select-raid", rect, sel)
-        if not start and not started:
+        if not start and not started and not rule:
             log(f"!! {who}: no Start button in the party panel")
             return False
-        if not started:
+        if not started and not rule:
             shot("party_panel")
             click_quick(*start)
             spot_set("raid-start", rect, start)       # (v32: clicked straight there the next time)
+            rule = rule_banner(1.5)                   # (v42: ends the moment the loading screen comes)
         mark("tier, Select Raid, Start")
         log(f"{who}: timing: " + ", ".join(f"{label} {t - marks[i][1]:.1f}s" for i, (label, t) in enumerate(marks[1:]))
             + f" (in all {marks[-1][1] - marks[0][1]:.1f}s)")
+        if rule:
+            return kept_out(rule)
+        if skip:
+            rule_say(skip, f"{raid_name} Tier {tier}")
         ENTERED.update(raid=raid_name, tier=tier, key=raid)   # (for the window: the tier, before a results screen says it)
         log(f"{who}: {raid_name} Tier {tier}: started, loading")
         brain_ = SHARED.get("brain")
@@ -5334,8 +5664,21 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
         # button where Travel is in a town): while the loading screen is still up at 90 s the wait goes on, for up
         # to RAID_LOAD_MOST seconds in all.
         t0, looked, told, entered, load_seen = mono(), mono(), False, False, None
+        panel_read = dark_seen = started
         while True:
             waited = mono() - t0
+            dark_seen = dark_seen or dark_now()
+            if not panel_read and not dark_seen and waited >= RULE_PANEL_AFTER:
+                # v42: no loading screen at all for a few seconds after Start, and the banner wasn't read: the party
+                # panel itself says it, in red under "You" (it stays there; gone when the team is allowed: her
+                # clip). Read once, enlarged; with the Fast reader in use and nothing found, once more by the
+                # Standard reader. Never in a raid that loads (the loading screen was seen): nothing is added there.
+                panel_read = True
+                rule = raid_rule_in(lines_in(sct, rect, RULE_PANEL, up=2))
+                if not rule and READER["use"] == "fast":
+                    rule = raid_rule_in(lines_in(sct, rect, RULE_PANEL, up=2, exact=True))
+                if rule:
+                    break
             if waited >= 90:
                 if waited < RAID_LOAD_MOST and still_loading(sct, rect):
                     load_seen = mono()
@@ -5354,13 +5697,21 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None):
                     or logic.has_phrase(lines, "stage 1", 0.85)):
                 entered = True
                 break
+            rule = raid_rule_in([ln for ln in lines if (ln[1][1] + ln[1][3]) / 2
+                                 < rect["top"] + RULE_BANNER[3] * rect["height"]])
+            if rule:                                # (v42: the banner, read only now)
+                break
             pause(0.1)                              # (v32: was 0.5: the countdown is seen sooner)
+        if rule:
+            return kept_out(rule)
         if not entered:
             RAID_PENDING["t"] = mono()      # (it may still load: see raid_late and travel_fast)
             log(f"!! {who}: the raid didn't start within {mono() - t0:.0f}s")
             return False
         if told:
             log(f"{who}: the raid loaded after {mono() - t0:.0f}s")
+        if RAID_BLOCKED.pop(raid, None):            # (v42: it starts with this team now)
+            RULE_TOLD.pop(raid, None)
         return raid_in(sct, hwnd, rect, who)
 
 
@@ -11527,10 +11878,23 @@ def webhook_tick(cfg, hwnd):
 
 
 def session_seconds():
-    """How long the raid bot has been ON since the window opened (or since Reset): every on-stretch added up, so it
-    goes with the raid count. Paused while the bot is off."""
+    """How long the macro has been WORKING since the window opened (or since Reset): every stretch added up.
+    v42 (a member's Discord report, Dec 10: "Geto done: 47 ... Session: 0m 00s", a queue of Geto and gem farm
+    only): it used to count only the time the raid macro was on, so a run without raids stayed at 0. Now it counts
+    while anything runs: raids, Geto, a gem farm, the queue, a trip (see session_clock)."""
     run = mono() - WEBHOOK["on_at"] if WEBHOOK["on_at"] is not None else 0.0
     return WEBHOOK["on_total"] + run
+
+
+def session_clock():
+    """v42: starts the session time when something starts running and banks it when everything has stopped (see
+    macro_running). Called on every turn of the main loop, and where the raid macro is switched on and off."""
+    if macro_running():
+        if WEBHOOK["on_at"] is None:
+            WEBHOOK["on_at"] = mono()
+    elif WEBHOOK["on_at"] is not None:
+        WEBHOOK["on_total"] += mono() - WEBHOOK["on_at"]
+        WEBHOOK["on_at"] = None
 
 
 def session_reset():
@@ -11541,10 +11905,9 @@ def session_reset():
 
 
 def webhook_off():
-    """The bot was switched off: bank this on-stretch into the session time."""
-    if WEBHOOK["on_at"] is not None:
-        WEBHOOK["on_total"] += mono() - WEBHOOK["on_at"]
-        WEBHOOK["on_at"] = None
+    """The raid macro was switched off: the session time is banked, unless something else still runs (v42: the
+    queue going from its raids to Geto or a gem farm keeps the session time running)."""
+    session_clock()
 
 
 def webhook_on():
@@ -14309,6 +14672,7 @@ def main():
     with mss.MSS() as sct:
         while True:
             try:
+                session_clock()         # (v42: session time runs while anything runs, see session_clock)
                 while COMMANDS:
                     run_command(COMMANDS.popleft())
                 if F7_PRESSED.is_set():
@@ -14341,6 +14705,7 @@ def main():
                     else:
                         rejoin_now(job, find_roblox_window(), raid=True)   # (F4 got disconnected)
                     continue
+                session_clock()         # (v42: a gem farm started on this turn counts from its first cycle on)
                 if FARMING:
                     if cfg.get("farm_mode") == "afk":
                         afk_cycle()
@@ -14375,7 +14740,7 @@ def main():
                 if obs.hud.get("title") or not PICS.get("live"):
                     # (v32: the picture looks don't read the top bar: the window keeps showing the last one read)
                     SHARED["hud"], SHARED["hud_t"] = obs.hud, mono()
-                raid_gems_tick(obs.lines, brain, obs.size)
+                raid_gems_tick(obs.lines, brain, obs.size, img)
                 before = brain.runs
                 actions = brain.tick(obs)
                 for note in brain.take_notes():

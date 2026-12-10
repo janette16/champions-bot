@@ -30,7 +30,15 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what End and the queue's gem step do (more 
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {41: [
+NOTES = {42: [
+    "\"No Vanguards\": a raid can carry a rule, written under its name in the raid menu. With a Vanguard champion in your team, Start does nothing there. The macro didn't notice: it wrote \"started, loading\", waited 90 seconds and walked the whole way in again, three times. Now it reads the game's \"No Vanguards\" banner right after Start (and the red \"No Vanguards\" under your name in the party panel a few seconds later, in case the banner was missed) and goes into the next raid on your raid priority list at once: E opens the raid menu again from where it stands.",
+    "Team swap, a new choice on Raids & Paths (\"When a raid doesn't allow your team\"): play the next raid on the list (as it comes), or switch to one of your teams 1 to 5 and start the same raid again. The macro does it the way you would: Champions, Teams, the team's row, close the Inventory. The team stays on afterwards. If that team isn't allowed either, or it is the team that was on already, the next raid on the list is played.",
+    "A raid that kept your team out, with nothing left to try, isn't clicked through again while its card in the raid menu still says \"No Vanguards\": the macro goes straight to the next raid. When the rule is gone from the menu, the raid is played again. Discord gets one message when it happens (what kept the team out, and what is played instead), not one every hour.",
+    "Gems: the gem number in the bottom bar is found by the blue gem icon in front of it. It used to be \"the number right of the coins\", so with a bar that doesn't show the coins (the game lets you choose what the bar shows), or with fewer than 1,000,000 coins, it was never found: no gems line in the Discord messages, an empty Gems tile. The old way is still used when the icon can't be seen.",
+    "Session time in the Discord messages counts while anything runs: raids, Geto, a gem farm, the queue, a trip. It used to count only while the raid macro was on, so a queue of Geto and gem farm said \"Session: 0m 00s\" after hours.",
+    "A new first-time guide: six short screens, in English or Portuguese (only the guide; the macro's pages stay in English). It starts with the three game settings most problems come from, on a picture of the game's Settings window: Interface, UI style Normal, Auto sprint ON. Then the game in English, Roblox in a window and Windows' scale with the macro's own checks, the keys, your first run, and what to do when something goes wrong. The Discord webhook step is no longer part of it (it has its own page). \"Show the first-time setup again\" on the Guide page opens it.",
+    "The old line \"make the window as big as you can (1920x1080 works best)\" is gone from the first-time guide and from the Guide page: the macro sets the window's size itself. The Guide page's Auto raid line no longer says \"a Curse City raid\": it is the raid picked on Raids & Paths.",
+], 41: [
     "Marines on the Fast reader: the top bar is told by its shapes now, as in the other raids. V40 had the Standard reader read it on every look there, which is the slow way (on a slow PC, seconds each time). The Standard reader is only a net now: it reads the area counter when the Fast reader couldn't tell it for a whole second while the macro waits for an area to open. In testing that never happened.",
     "Fast reader, all raids: an 8 or a 9 on the skull (enemies left) is told now. Before, the macro took those two numbers as \"not read\".",
     "Fast reader, all raids: the area counter is told when its first number touches the slash (\"2/4\", \"2/3\" drawn tight). It used to come out as \"not read\" there, for seconds at a time in Marines and on some PCs in every raid.",
@@ -337,6 +345,7 @@ def clean_cfg(cfg):
         "gem_spot": C.gem_spot(),
         "gem_geto": bool(cfg.get("gem_geto")),
         "wins_out": C.wins_out(cfg),
+        "team_swap": C.team_swap_no(cfg),
         "rejoin_on": bool(cfg.get("rejoin_on")),
         "rejoin_wait": int(float(cfg.get("rejoin_wait", 120) or 120)),
         "rejoin_link_set": bool(str(cfg.get("rejoin_link", "")).strip()),
@@ -388,7 +397,7 @@ def path_key(cfg):
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = ("queue", "queue_private", "geto_wait", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "heal_wait", "chests", "keys_small", "farm_mode", "gem_spot", "gem_geto", "wins_out",
+PROFILE_KEYS = ("queue", "queue_private", "geto_wait", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "heal_wait", "chests", "keys_small", "farm_mode", "gem_spot", "gem_geto", "wins_out", "team_swap",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -815,6 +824,18 @@ def save_group(name, v):
     elif name == "gem_geto":
         cfg_set({"gem_geto": bool(v.get("gem_geto"))})
         say("During the queue's gem farm, Geto " + ("goes first when he is back" if v.get("gem_geto") else "is left alone"))
+    elif name == "team_swap":
+        try:
+            want = int(v.get("team_swap", 0) or 0)
+        except (TypeError, ValueError):
+            want = -1
+        if not 0 <= want <= C.TEAM_ROWS:
+            raise ValueError(f"pick the next raid, or a team from 1 to {C.TEAM_ROWS}")
+        if want != C.team_swap_no(cfg):
+            cfg_set({"team_swap": want})
+            say("When a raid doesn't allow your team (No Vanguards): " + (
+                f"the macro switches to team {want} and starts that raid again" if want
+                else "the next raid on your raid priority list is played"))
     elif name == "wins_out":
         want = v.get("wins_out")
         if want not in C.WINS_OUT_NAMES:

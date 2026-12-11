@@ -30,7 +30,10 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what End and the queue's gem step do (more 
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {43: [
+NOTES = {44: [
+    "The chat: the macro now tells that the game's chat is on by its button at the top (the white, filled bubble), not only by reading the chat's words. An open chat covers the Travel button, and when its words couldn't be read the macro didn't close it: the trip found nothing of the Travel menu and could end with \"3 steps in a row did not work\". Now it closes the chat with a click on that lit button before a trip, also when the chat's window has faded away (it still blocks the Travel button then). A top bar with a microphone works too.",
+    "New on Raids & Paths, under \"When a raid doesn't allow your team\": auto ability off, slot by slot. The round arrows on a champion's card are green when it uses its ability by itself; the game turns them green again for champions a team switch brings in. Tick the slots (1 to 5) that should have it off: right after the macro's own team switch it right-clicks that champion, clicks the green arrows on its info card (they turn red) and right-clicks it again. Arrows that are red already are left alone, and every step is checked on the screen: before it clicks, the card at the slot's place must show the slot's own number (so for now it needs five champions on the bar; with fewer, nothing is touched). \"Try it now\" next to the boxes does it right away, so you can see it work. Nothing is ticked unless you tick it.",
+], 43: [
     "A raid could stand still until \"lost (out of time)\": in the middle of a stage, one look at the screen read the words \"Next Stage\" where no button was. The macro clicked there, took the stage for over, and when it found the same stage again it took it for one joined half-way and waited. Now those words are only believed when the stage's card screen came first; without it they have to stay on the screen (a real button does, a misread is gone at the next look). The log says what was read and where.",
     "The first raid after the macro goes in by itself (Auto raid, the queue) could also stand at the spawn for the whole raid: the raid was noticed a few seconds late, your champions had already cleared area 1, and the macro took \"area 2\" for a stage joined half-way. After its own way in it now plays the recording from the start.",
     "\"Game inside the macro window\" is gone. The game is never put inside the macro's window any more: Roblox stays an ordinary window, so nothing of the macro can get in its way. If you had it on, it is off now and the two windows are on their own.",
@@ -355,6 +358,7 @@ def clean_cfg(cfg):
         "gem_geto": bool(cfg.get("gem_geto")),
         "wins_out": C.wins_out(cfg),
         "team_swap": C.team_swap_no(cfg),
+        **{f"ability_off_{n}": (n in C.ability_slots(cfg)) for n in range(1, C.ABILITY_SLOTS + 1)},      # v44
         "rejoin_on": bool(cfg.get("rejoin_on")),
         "rejoin_wait": int(float(cfg.get("rejoin_wait", 120) or 120)),
         "rejoin_link_set": bool(str(cfg.get("rejoin_link", "")).strip()),
@@ -405,7 +409,7 @@ def path_key(cfg):
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = ("queue", "queue_private", "geto_wait", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "heal_wait", "chests", "keys_small", "farm_mode", "gem_spot", "gem_geto", "wins_out", "team_swap",
+PROFILE_KEYS = ("queue", "queue_private", "geto_wait", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "heal_wait", "chests", "keys_small", "farm_mode", "gem_spot", "gem_geto", "wins_out", "team_swap", "ability_off",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -417,6 +421,14 @@ def profile_now():
     snap = {k: cfg[k] for k in PROFILE_KEYS if k in cfg}
     snap["farm_mode"] = C.STREET.get("prev") or snap.get("farm_mode", "sway")
     return json.loads(json.dumps(snap))
+
+
+def profile_values(saved):
+    """A profile's settings, ready to be put in use. (v44: a profile saved before v44 has no word on "auto ability off
+    after a team switch": it gets "no slot", not the slots ticked in the profile that was in use before.)"""
+    vals = json.loads(json.dumps(saved))
+    vals.setdefault("ability_off", [])
+    return vals
 
 
 def profiles():
@@ -460,7 +472,7 @@ def profile_do(what, name=None, new=None):
         if name not in all_:
             raise ValueError("no such profile")
         if name != cur:
-            cfg_set(dict(json.loads(json.dumps(all_[name])), profiles=all_, profile=name))
+            cfg_set(dict(profile_values(all_[name]), profiles=all_, profile=name))
             old_farm()
             say(f"Profile: '{name}'.")
     elif what == "rename":
@@ -472,7 +484,7 @@ def profile_do(what, name=None, new=None):
             raise ValueError("this is the only profile")
         all_.pop(cur)
         nxt = next(iter(all_))
-        cfg_set(dict(json.loads(json.dumps(all_[nxt])), profiles=all_, profile=nxt))
+        cfg_set(dict(profile_values(all_[nxt]), profiles=all_, profile=nxt))
         old_farm()
         say(f"Profile '{cur}' deleted. Now on '{nxt}'.")
     else:
@@ -519,7 +531,12 @@ THANKS = {38: ("THANK YOU Bresiak and Alwin \U0001F49C", "for supporting me")}
 # https://discord.gg/kCBY9p6Y9z. Link is clickable", and right after: "one in english and one in portgues"):
 # version -> (the very big lines, English then Portuguese; the link under them; its name in OPEN_LINKS). Shown at
 # the very top of "What's new", once, like the thank-you.
-JOIN = {43: (["JOIN THE NEW SERVER", "ENTRE NO NOVO SERVIDOR"], "https://discord.gg/kCBY9p6Y9z", "server")}
+NEW_SERVER = (["JOIN THE NEW SERVER", "ENTRE NO NOVO SERVIDOR"], "https://discord.gg/kCBY9p6Y9z", "server")
+JOIN = {43: NEW_SERVER, 44: NEW_SERVER}
+# v44 (XinRosa, Dec 11: "I want the JOIN NEW SERVER ... for the next few updates. I'll tell you when to remove it. Not
+# everyone joined"): the big box is on EVERY "What's new" from now on, whatever the version, until she says to take it
+# off. To take it off: set this to None (the versions listed in JOIN above then decide again).
+JOIN_EVERY_UPDATE = NEW_SERVER
 
 
 def first_look():
@@ -537,7 +554,7 @@ def first_look():
         # stuff"): only this version's notes, not everything since the version last seen (the window's title
         # always said "What's new in version N").
         thanks = next((THANKS[ver] for ver in sorted(THANKS, reverse=True) if seen < ver <= v), None)
-        join = next((JOIN[ver] for ver in sorted(JOIN, reverse=True) if seen < ver <= v), None)
+        join = JOIN_EVERY_UPDATE or next((JOIN[ver] for ver in sorted(JOIN, reverse=True) if seen < ver <= v), None)
         return {"kind": "new", "v": v, "thanks": thanks, "join": join, "notes": list(NOTES[v])}
     return None
 
@@ -838,6 +855,13 @@ def save_group(name, v):
     elif name == "gem_geto":
         cfg_set({"gem_geto": bool(v.get("gem_geto"))})
         say("During the queue's gem farm, Geto " + ("goes first when he is back" if v.get("gem_geto") else "is left alone"))
+    elif name == "ability_off":     # v44: auto ability off for these unit slots, after the macro's own team switch
+        want = [n for n in range(1, C.ABILITY_SLOTS + 1) if v.get(f"ability_off_{n}") is True]
+        if want != C.ability_slots(cfg):
+            cfg_set({"ability_off": want})
+            say("After the macro's own team switch, auto ability is " + (
+                f"turned off for slot{'s' if len(want) > 1 else ''} {', '.join(str(n) for n in want)}" if want
+                else "left as the game sets it"))
     elif name == "team_swap":
         try:
             want = int(v.get("team_swap", 0) or 0)
@@ -1304,6 +1328,10 @@ def do(req):
         C.free_rec_stop(save=bool(req.get("save", True)))
     elif a == "path_test_stop":
         C.path_test_stop()
+    elif a == "ability_test":            # v44: the Raids & Paths page's "Try it now" (auto ability off for the ticked slots)
+        if not C.SHARED.get("ready"):
+            raise ValueError("still loading the screen reader")
+        C.ability_test()
     elif a == "path_test":
         C.path_test(req.get("keys"), str(req.get("what") or "the part")[:60], float(req.get("start") or 0))
     elif a == "key_clear":

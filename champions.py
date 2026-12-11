@@ -934,7 +934,7 @@ def watch_f7():
                 log(f"{keep(hotkey_name(new[0]))} pressed: stopping the "
                     + ((QUEUE.get("label") or "auto raid") if QUEUE["on"] and QUEUE.get("auto") else "queue" if QUEUE["on"]
                        else "rejoin" if REJOINING["on"]
-                       else "path test" if PTEST["on"] else "Geto trip") + ". The macro is off.")
+                       else PTEST.get("what", "path test") if PTEST["on"] else "Geto trip") + ". The macro is off.")
                 QUEUE["stop"] = QUEUE["on"]
                 STOP.set()
             for name in stoppers:
@@ -4122,11 +4122,56 @@ def remote_reset():
 CHAT_ICON = (135, 31)      # the chat bubble in Roblox's top bar, from the window's top left corner (100% scaling)
 CHAT_WORDS = ("send quick words", "use quick words to coordinate gameplay", "to chat click here or press",
               "chat isn't available in your region")
+CHAT_ICON_CLOSED = 0.25                            # (v44: at most this much of an outline bubble's inside is white: see chat_icon)
+CHAT_SEEN = {"by": "", "at": None}                 # (how the open chat was noticed the last time, and where its lit button is)
+
+
+def chat_icon(sct, rect):
+    """v44: Roblox's chat button in the top bar, by its look. True = the bubble is filled white (the chat is on:
+    its window is open, or has only faded and comes back with the next message), False = it is an outline (off),
+    None = it isn't where it is looked for (another top bar, another scaling, a loading screen): then nothing is
+    said and the words decide.
+    (XinRosa, Dec 11: "White one = open, black empty one = closed", with pictures of hers and of a member's whose
+    top bar also has a microphone: there the bubble sits 6 pixels further left and is a little smaller. The lit
+    bubble is a white box about 21 wide and 14 high with a small tail under its middle, on the bar's dark pill.
+    Measured on 362 pictures of ours with the chat off: the outline's inside is 0.03 to 0.09 white (its two little
+    lines), the pill around it reads 23 to 37. Another white button, like Roblox's own tilted square, has another
+    shape: nothing is said.)"""
+    x0, y0 = 100, 16
+    img = grab(sct, {"left": rect["left"] + x0, "top": rect["top"] + y0, "width": 68, "height": 36})
+    if img is None or img.ndim != 3 or img.shape[0] < 36 or img.shape[1] < 68:
+        return None
+    low, high = img[:, :, :3].min(axis=2), img[:, :, :3].max(axis=2)
+    white = (low > 190).astype(np.uint8)
+    n, _labels, stats, _centres = cv2.connectedComponentsWithStats(white, connectivity=8)
+    for k in range(1, n):
+        x, y, w, h, area = (int(v) for v in stats[k])
+        if not (19 <= w <= 23 and 16 <= h <= 20 and 225 <= area <= 345 and 116 <= x0 + x <= 136 and 20 <= y0 + y <= 32):
+            continue
+        if x < 8 or x + w + 7 > white.shape[1] or y + h > white.shape[0]:
+            continue
+        if float(high[y + 2:y + 12, x - 8:x - 2].mean()) > 70 or float(high[y + 8:y + h - 3, x + w + 2:x + w + 7].mean()) > 70:
+            continue                             # (no dark pill left and right of it: not the bar's button)
+        box = white[y:y + h, x:x + w]
+        tail = box[-3:]
+        cols = np.nonzero(tail.any(axis=0))[0]
+        if (float(box[:4].mean()) >= 0.85 and float(box[:h - 5].mean()) >= 0.75 and float(tail.mean()) <= 0.45
+                and len(cols) and abs((cols[0] + cols[-1]) / 2.0 - (w - 1) / 2.0) <= 2.5):
+            CHAT_SEEN["at"] = (x0 + x + w // 2, y0 + y + 7)      # (its middle: where chat_close clicks)
+            return True                          # (a filled box with a tail under its middle: the lit bubble)
+    if float(high[12:26, 12:22].mean()) > 70 or float(high[19:27, 54:59].mean()) > 70:
+        return None                              # (no dark pill where ours is)
+    inside = float(white[12:22, 31:47].mean())   # (where the bubble's inside is on a top bar like ours)
+    return False if 0.015 <= inside <= CHAT_ICON_CLOSED else None
 
 
 def chat_open(sct, rect):
     """Roblox's chat window is open (top left: it covers the Travel button and the top of the Travel list): its
-    own lines are there, or the game's "... summoned ..." messages."""
+    button at the top is lit (v44), or its own lines are there, or the game's "... summoned ..." messages."""
+    CHAT_SEEN.update(by="its button at the top is lit", at=None)
+    if chat_icon(sct, rect) is True:
+        return True
+    CHAT_SEEN["by"] = "its words were read"
     lines = lines_in(sct, rect, (0, 0.03, 0.45, 0.42))
     if any(logic.has_phrase(lines, words, 0.8) for words in CHAT_WORDS):
         return True
@@ -4139,8 +4184,9 @@ def chat_close(sct, rect, who="Go to gem spot"):
     if not chat_open(sct, rect):
         return True
     for attempt in range(2):
-        log(f"{who}: the chat is open (it covers the Travel button): closing it with the chat bubble at the top")
-        click_at(rect["left"] + CHAT_ICON[0], rect["top"] + CHAT_ICON[1])
+        log(f"{who}: the chat is open (it covers the Travel button; {CHAT_SEEN['by']}): closing it with the chat bubble at the top")
+        at = CHAT_SEEN.get("at") or CHAT_ICON      # (v44: the lit bubble itself where it was seen; else where it usually is)
+        click_at(rect["left"] + at[0], rect["top"] + at[1])
         pause(0.8)
         if not chat_open(sct, rect):
             return True
@@ -5041,6 +5087,329 @@ def rule_tell(raid, key, title, text, hwnd=None):
                      args=(SHARED.get("cfg") or {}, title, text, 0xFFB020, hwnd)).start()
 
 
+# ---- v44: auto ability off, slot by slot, after the macro's own team switch --------------------------------------
+# (Zhi's wish, XinRosa Dec 10-11. Each champion card on the bar has round arrows: green = it uses its ability by
+#  itself, red = it doesn't. Some champions do more with it off. The game puts the arrows back to green for champions
+#  a team switch brings in, so after ITS OWN team switch the macro turns it off again for the slots ticked on
+#  Raids & Paths. Her words: "Must Right click the unit slot to select it > Hover over green arrow > Left click then
+#  it will turn red > Must Right click the same unit again to de-select"; the arrow to click is the one on the info
+#  card that opens, the small one on the slot can't be clicked; a red arrow stays red after a rejoin.
+#  Measured on her clip (1280x720, all five slots): the cards' middles at x 411, 526, 640, 754, 868, y 658; the info
+#  card's button is a square of 35 to 40 px whose middle is 164 px right of its slot's middle, at y 554: green
+#  (hue 55-62) when on, red (hue 0-7) when off, white arrows on it (0.10 to 0.24 of it), the dark card left of it.)
+ABILITY_AT = {"slots": (411, 526, 640, 754, 868), "y": 658, "dx": 164, "btn_y": 554, "near": 16,
+              "strip": (480, 505, 1110, 600)}
+ABILITY_SLOTS = len(ABILITY_AT["slots"])
+# The number on each card (top right, white with a dark edge; 14 px high, its right edge 37 to 38 px right of the
+# card's middle, its top at y 620 to 622), as it is drawn at 1280x720. Before anything is clicked the macro reads the
+# number at the slot's place: only a card that shows the slot's own number is touched. (With three champions a bar
+# drawn in the middle would have champion 1's card where slot 2's is on a five-champion bar: XinRosa, Dec 11, "you
+# start the game with 3 and you upgrade to 5 max".) Measured on three real pictures of hers: the right number scores
+# 0.89 to 1.00, every other number 0.66 at most; on 112 pictures the macro took itself (towns: the bar is bright there)
+# the number's right edge is 37 to 38 px right of the card's middle and its top at y 619 to 620. A SELECTED card is
+# drawn bigger (her clip: right edge 39 to 44, top 610 to 617), so its number isn't read at rest's place: that is how
+# the macro knows a card is selected even when its info card has no arrows on it. In a fight the cards are dimmed
+# while an ability recharges: then no number is read and nothing is touched.
+ABILITY_DIGITS = {
+    1: ("....#.", "...###", ".#####", "######", "######", "##.###", "...###", "...###", "...###", "...###", "...###", "...###", "...###", "...##."),
+    2: ("...###....", ".#######..", ".########.", "###...###.", "###....##.", "##.....##.", "......###.", ".....####.", "...#####..", "..#####...", ".####.....", "##########", "##########", ".########."),
+    3: ("...###....", ".#######..", ".########.", "###...###.", ".#.....##.", "....#####.", "....####..", "....#####.", ".......##.", "##.....###", "###....###", "#########.", ".#######..", "...###...."),
+    4: ("..#....##", ".###..###", ".###..###", ".###..###", "###...###", "###...###", "###...###", "#########", "#########", "#########", "......###", "......###", "......###", ".......##"),
+    5: (".#######", ".#######", ".#######", "###.....", "###.....", "######..", "#######.", "########", ".....###", "......##", "##...###", "########", "#######.", "...##..."),
+}
+ABILITY_DIGIT_MASKS = {n: np.array([[c == "#" for c in row] for row in rows]) for n, rows in ABILITY_DIGITS.items()}
+
+
+def _shape_match(a, b):
+    """How alike two small shapes are (0 to 1): the share of their joined area that both cover, with their right
+    edges and tops together, and one pixel of play."""
+    hh, ww = max(a.shape[0], b.shape[0]), max(a.shape[1], b.shape[1])
+    best = 0.0
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            one, two = np.zeros((hh + 2, ww + 2), bool), np.zeros((hh + 2, ww + 2), bool)
+            one[1:1 + a.shape[0], 1 + ww - a.shape[1]:1 + ww] = a
+            two[1 + dy:1 + dy + b.shape[0], 1 + dx + ww - b.shape[1]:1 + dx + ww] = b
+            joined = int((one | two).sum())
+            if joined:
+                best = max(best, float((one & two).sum()) / joined)
+    return best
+
+
+def ability_slot_number(sct, rect, slot):
+    """The number written on the card that sits at `slot`'s place on a five-champion bar (1 to 5), or None when no
+    number is readable there. Read by the number's shape, with nothing selected and the mouse away from the bar."""
+    cx = ABILITY_AT["slots"][slot - 1]
+    x0, y0 = cx + 14, 612
+    img = grab(sct, {"left": rect["left"] + x0, "top": rect["top"] + y0, "width": 40, "height": 34})
+    white = (img[:, :, :3].min(axis=2) >= 220).astype(np.uint8)
+    n, labels, stats, _centres = cv2.connectedComponentsWithStats(white, connectivity=8)
+    best = None
+    for k in range(1, n):
+        x, y, w, h, area = (int(v) for v in stats[k])
+        if not (4 <= w <= 13 and 12 <= h <= 16 and area >= 30):
+            continue
+        if not (35 <= x0 + x + w - cx <= 39 and 618 <= y0 + y <= 622):
+            continue                             # (not where a card at rest has its number)
+        scores = sorted(((_shape_match(labels[y:y + h, x:x + w] == k, mask), digit)
+                         for digit, mask in ABILITY_DIGIT_MASKS.items()), reverse=True)
+        if scores[0][0] >= 0.8 and scores[0][0] - scores[1][0] >= 0.15 and (best is None or scores[0][0] > best[0]):
+            best = scores[0]
+    return best[1] if best else None
+
+
+def ability_slots(cfg=None):
+    """The slots (1 to 5) ticked on Raids & Paths for "auto ability off after a team switch", in order."""
+    cfg = cfg if cfg is not None else (SHARED.get("cfg") or {})
+    raw = cfg.get("ability_off") or []
+    if not isinstance(raw, (list, tuple)):
+        return []
+    out = set()
+    for v in raw:
+        if isinstance(v, bool) or not isinstance(v, (int, str)):
+            continue
+        try:
+            n = int(v)
+        except (TypeError, ValueError):
+            continue
+        if 1 <= n <= ABILITY_SLOTS:
+            out.add(n)
+    return sorted(out)
+
+
+def ability_buttons(sct, rect):
+    """The info card's auto ability button(s) in view above the unit bar: [("on" | "off", x, y)], x, y = its middle
+    from the window's top left corner. Green = on, red = off. Told by colour, size, the white arrows on it and the
+    dark card left of it."""
+    x0, y0, x1, y1 = ABILITY_AT["strip"]
+    img = grab(sct, {"left": rect["left"] + x0, "top": rect["top"] + y0, "width": x1 - x0, "height": y1 - y0})
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    found = []
+    masks = (("on", cv2.inRange(hsv, (48, 55, 190), (72, 255, 255))),
+             ("off", cv2.inRange(hsv, (0, 40, 190), (10, 255, 255)) | cv2.inRange(hsv, (170, 40, 190), (180, 255, 255))))
+    for state, mask in masks:
+        n, _labels, stats, _centres = cv2.connectedComponentsWithStats(mask, connectivity=8)
+        for k in range(1, n):
+            x, y, w, h, area = (int(v) for v in stats[k])
+            if not (32 <= w <= 46 and 32 <= h <= 46 and abs(w - h) <= 6 and area >= 0.3 * w * h) or x < 26:
+                continue
+            box = hsv[y:y + h, x:x + w]
+            arrows = float(((box[:, :, 1] < 60) & (box[:, :, 2] > 200)).mean())
+            beside = float(np.median(hsv[y + 4:y + h - 4, x - 26:x - 6, 2]))
+            if 0.05 <= arrows <= 0.35 and beside <= 110:
+                found.append((state, x0 + x + w // 2, y0 + y + h // 2))
+    return found
+
+
+def ability_off(sct, hwnd, rect, slots, who="Auto raid"):
+    """Turns auto ability off for the unit slots `slots` (1 to 5), the way it is done by hand: right-click the slot
+    (its info card opens and stays), left-click the green arrows on the card (they turn red), right-click the slot
+    again. A slot whose arrows are red already is left as it is. Every step is checked on the screen: the card at
+    the slot's place must show the slot's own number, its info card must open where that slot's card opens, the
+    arrows must turn red, and the champion must be de-selected again. When something isn't as expected nothing more
+    is clicked. Returns {slot: "off" | "was off" | "none" | "failed"}."""
+    done = {}
+    slots = [n for n in slots if isinstance(n, int) and 1 <= n <= ABILITY_SLOTS]
+    if not slots:
+        return done
+    w, h = rect["width"], rect["height"]
+    if abs(w - FIXED_SIZE[0]) > 6 or abs(h - FIXED_SIZE[1]) > 6:
+        log(f"!! {who}: auto ability: the game's window isn't at the macro's size ({w}x{h}): left as it is")
+        return done
+    L0, T0, at = rect["left"], rect["top"], ABILITY_AT
+    t0 = mono()
+    while auto_attack_on(sct, rect)[0] is None:         # (right after the Inventory closes the bar can take a moment to come back)
+        if mono() - t0 >= 3.0:
+            log(f"!! {who}: auto ability: the unit bar isn't in view (no Auto button): left as it is")
+            return done
+        pause(0.4)
+    px, py = L0 + w // 2, T0 + int(h * 0.36)            # (where the mouse waits, away from the bar)
+
+    def park():
+        """The mouse away from the bar, with a small wiggle. (XinRosa's test, Dec 11 19:00: after a right-click the
+        macro's mouse jumps back here, but the game went on showing the card it had been over: "it disappears once
+        you move your cursor". The macro took the champion for still selected and right-clicked it again, which
+        selected it. A jump alone doesn't always tell the game the mouse has left; a little movement does.)"""
+        for dx, dy in ((0, 0), (6, 4), (-4, -3), (0, 0)):
+            _mouse_to(px + dx, py + dy)
+            pause(0.06)
+
+    park()
+    pause(0.3)
+
+    def near(slot):
+        """This slot's own arrows button, if its info card is open: (state, x, y), else None."""
+        want = at["slots"][slot - 1] + at["dx"]
+        return next((b for b in ability_buttons(sct, rect)
+                     if abs(b[1] - want) <= at["near"] and abs(b[2] - at["btn_y"]) <= at["near"]), None)
+
+    def wait(test, limit=1.6):
+        t0 = mono()
+        while True:
+            got = test()
+            if got or mono() - t0 >= limit:
+                return got
+            pause(0.12)
+
+    def at_rest(slot):
+        """Nothing of this slot is selected: no arrows button of its card in view, and its card shows its number
+        at rest's place (a selected card is drawn bigger)."""
+        return near(slot) is None and ability_slot_number(sct, rect, slot) == slot
+
+    def rested(slot, limit):
+        """Waits up to `limit` seconds for this slot to be at rest, moving the parked mouse a little now and then
+        (so a card the game only still shows because the mouse was over it goes away)."""
+        t0 = mono()
+        while True:
+            if at_rest(slot):
+                return True
+            if mono() - t0 >= limit:
+                return False
+            park()
+            pause(0.15)
+
+    def refresh(slot):
+        """The mouse onto this slot's card for a moment and away again, without a click. (In her video the card the
+        game had gone on showing went away the moment the mouse came back to that slot.)"""
+        _mouse_to(L0 + at["slots"][slot - 1] - 30, T0 + at["y"] + 20)
+        pause(0.2)
+        park()
+        pause(0.2)
+
+    def settle(slot, has_arrows=True):
+        """De-select this slot's champion: right-click it, then wait until its card is at rest again. In her test
+        (Dec 11, 19:00) the right-click DID de-select, but the game went on showing the info card (now with "Right-
+        click to pin" on it) because it hadn't noticed the mouse leave; the macro right-clicked once more and so
+        selected the champion again. Now: after the right-click the parked mouse is moved a little; if the card is
+        still there after two seconds the mouse goes to the slot and away again without a click; a second right-
+        click comes only when the card with its arrows is still in view after all of that."""
+        if rested(slot, 0.0):
+            return True
+        for _attempt in (1, 2):
+            right_click_at(L0 + at["slots"][slot - 1], T0 + at["y"])
+            if rested(slot, 2.0):
+                return True
+            refresh(slot)
+            if rested(slot, 1.5):
+                return True
+            if has_arrows and near(slot) is None:
+                return True                       # (its info card is gone: de-selected; only its number isn't readable right now)
+        log(f"!! {who}: auto ability: slot {slot} may still be selected (its card stays open or drawn bigger): "
+            "right-click that champion once yourself")
+        return False
+
+    # A champion that is selected already (its info card is open): de-selected first, so the bar is at rest and the
+    # numbers on the cards can be read.
+    opened = ability_buttons(sct, rect)
+    if opened:
+        mine = [n for n in range(1, ABILITY_SLOTS + 1)
+                if abs(opened[0][1] - at["slots"][n - 1] - at["dx"]) <= at["near"] and abs(opened[0][2] - at["btn_y"]) <= at["near"]]
+        if len(opened) != 1 or not mine:
+            log(f"!! {who}: auto ability: a champion's card is open at a place the macro doesn't know (the unit bar "
+                "isn't laid out as five champions?): nothing changed")
+            return done
+        refresh(mine[0])                          # (a card the game only still shows goes away without a click)
+        pause(0.4)
+        if ability_buttons(sct, rect):            # (still there: that champion is selected)
+            right_click_at(L0 + at["slots"][mine[0] - 1], T0 + at["y"])
+            t0 = mono()
+            while ability_buttons(sct, rect) and mono() - t0 < 2.0:
+                park()
+                pause(0.15)
+            if ability_buttons(sct, rect):
+                refresh(mine[0])
+                pause(0.6)
+        if ability_buttons(sct, rect):
+            log(f"!! {who}: auto ability: the champion that was selected (slot {mine[0]}) stays selected: right-click "
+                "it once yourself, then try again. Nothing changed.")
+            return done
+        pause(0.4)
+
+    # The number on the card at each ticked slot's place. (Read again for up to 4 s: a card can be dimmed for a
+    # moment while an ability recharges.)
+    numbers = {n: ability_slot_number(sct, rect, n) for n in slots}
+    t0 = mono()
+    while any(v is None for v in numbers.values()) and mono() - t0 < 4.0:
+        pause(0.3)
+        numbers.update({n: ability_slot_number(sct, rect, n) for n in slots if numbers[n] is None})
+    wrong = [n for n in slots if numbers[n] not in (None, n)]
+    if wrong:
+        log(f"!! {who}: auto ability: the card at slot {wrong[0]}'s place shows the number {numbers[wrong[0]]}: the unit "
+            "bar isn't laid out as five champions in a row, so the macro can't tell the slots apart. Nothing changed. "
+            "(It works with five champions on the bar.)")
+        return {n: "failed" for n in slots}
+    for n in [n for n in slots if numbers[n] is None]:
+        done[n] = "none"
+        log(f"{who}: auto ability: slot {n}: the number {n} isn't readable on a card at its place (no champion in that "
+            "slot, or the cards are dimmed in a fight: try it in a town): left as it is")
+    slots = [n for n in slots if numbers[n] == n]
+
+    for slot in slots:
+        sx, sy = L0 + at["slots"][slot - 1], T0 + at["y"]
+        btn = None
+        for _attempt in (1, 2):
+            right_click_at(sx, sy)
+            park()
+            btn = wait(lambda: near(slot))
+            if btn or ability_buttons(sct, rect) or ability_slot_number(sct, rect, slot) != slot:
+                break                             # (its card is open, or something else happened: no second right-click)
+        if btn is None:
+            if ability_buttons(sct, rect):
+                # (an info card opened, but not where this slot's card opens: the bar isn't five champions in a row)
+                settle(slot, has_arrows=False)
+                log(f"!! {who}: auto ability: slot {slot}'s card didn't open where it should (the unit bar isn't "
+                    "laid out as five champions?): nothing changed, the rest is left as it is")
+                done[slot] = "failed"
+                break
+            if ability_slot_number(sct, rect, slot) != slot:
+                settle(slot, has_arrows=False)        # (it is selected, but its card has no arrows: de-select)
+                log(f"{who}: auto ability: slot {slot} has no auto ability arrows on its card: left as it is")
+            else:
+                log(f"{who}: auto ability: slot {slot}: the right-click didn't select the champion: left as it is")
+            done[slot] = "none"
+            continue
+        if btn[0] == "off":
+            done[slot] = "was off"
+            log(f"{who}: auto ability: slot {slot} is off already (red arrows)")
+        else:
+            now = None
+            for _attempt in (1, 2):
+                click_at(L0 + btn[1], T0 + btn[2])
+                park()
+                now = wait(lambda: (lambda b: b if b and b[0] == "off" else None)(near(slot)))
+                if now:
+                    break
+                still = near(slot)
+                if still is None or still[0] != "on":
+                    break                             # (the card is gone or unreadable: no second click on a guess)
+                btn = still
+            if now:
+                done[slot] = "off"
+                log(f"{who}: auto ability: slot {slot}: turned off (the arrows are red now)")
+            else:
+                done[slot] = "failed"
+                log(f"!! {who}: auto ability: slot {slot}: the arrows didn't turn red. Turn it off yourself: right-click "
+                    "the champion, click the green arrows on its card, right-click it again.")
+        if not settle(slot):
+            break                                     # (a champion that stays selected: nothing more is clicked)
+    return done
+
+
+def ability_after_swap(sct, hwnd, rect, who="Auto raid"):
+    """After the macro's own team switch: auto ability off for the slots ticked on Raids & Paths (none ticked:
+    nothing). Never raises (a problem here must not cost the raid)."""
+    slots = ability_slots()
+    if not slots:
+        return {}
+    try:
+        log(f"{who}: auto ability: off for slot{'s' if len(slots) > 1 else ''} {', '.join(str(n) for n in slots)}"
+            " after the team switch (Raids & Paths)")
+        return ability_off(sct, hwnd, rect, slots, who)
+    except Exception as exc:
+        log(f"!! {who}: auto ability: {type(exc).__name__}: {exc}. Left as it is.")
+        return {}
+
+
 def team_switch(sct, hwnd, rect, team, who="Auto raid"):
     """v42: puts team `team` (1 to 5) on: the Champions button of the left buttons, the Inventory's Teams button, the
     team's row, then the Inventory's X. "on" when the row was clicked and the Teams window closed by itself (in her
@@ -5220,6 +5589,7 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
                 if got:
                     entry["team"] = team
                 if got == "on":
+                    ability_after_swap(sct, hwnd, rect, who)       # (v44: only if slots are ticked on Raids & Paths)
                     log(f"{who}: team {team} is on: {raid_name} Tier {tier} once more")
                     rule_tell(raid, ("team", team), f"\U0001f501 Switched to team {team} for {raid_name}",
                               f"**{raid_name}**: {RAID_RULE_WHY[rule]}.\nSwitched to **team {team}** (your "
@@ -9742,7 +10112,7 @@ def help_lines():
 
 REC_KEYS = ("w", "a", "s", "d", "q", "e", "t", "space", "shift")
 REC = {"armed": None, "on": False, "t0": 0.0, "count": 0, "last": ""}    # armed: (path, stage or "boss", part index)
-PTEST = {"on": False}
+PTEST = {"on": False, "what": "path test"}
 PATH_CODE = "XRPATH2:"
 # v28 (XinRosa, Dec 6): this order in the window's list, and these names. The keys stay (saved settings use them).
 # (v24 names: Default (Stable) Improved, Default (Stage 3 fixed), Default (Fast); before: Default (Stable), Default (New))
@@ -10291,6 +10661,45 @@ def path_test(keys, what, start=0.0):
             STOP.clear()
 
     threading.Thread(target=run, daemon=True, name="path-test").start()
+
+
+def ability_test():
+    """v44, the Raids & Paths page's "Try it now": auto ability off for the ticked slots, right now, in the game as
+    it stands (no team switch needed to see it work). A stop key, or the window's Stop, ends it."""
+    if running_now() or REC["armed"]:
+        raise ValueError("stop the macro (or the recording) first")
+    slots = ability_slots()
+    if not slots:
+        raise ValueError("tick at least one slot first")
+    hwnd = find_roblox_window()
+    if not hwnd:
+        raise ValueError("Roblox isn't open")
+
+    def run():
+        PTEST.update(on=True, what="auto ability test")
+        try:
+            log(f"Auto ability: trying it now for slot{'s' if len(slots) > 1 else ''} {', '.join(str(n) for n in slots)}"
+                " (your champions' cards on the bar). F7 stops it.")
+            focus(hwnd)
+            pause(1.0)
+            start_window(hwnd)
+            pause(0.5)
+            rect = client_rect(hwnd)
+            if not rect:
+                log("!! Auto ability: Roblox's window isn't in view (minimized?): nothing was changed")
+                return
+            with mss.mss() as sct:
+                done = ability_off(sct, hwnd, rect, slots, "Try it now")
+            log("Auto ability: done. " + (", ".join(f"slot {n}: {how}" for n, how in sorted(done.items())) or "Nothing was changed."))
+        except Stopped:
+            log("Auto ability: stopped. (If a champion's card stays open, right-click that champion once.)")
+        except Exception as exc:
+            log(f"!! Auto ability: {type(exc).__name__}: {exc}")
+        finally:
+            PTEST.update(on=False, what="path test")
+            STOP.clear()
+
+    threading.Thread(target=run, daemon=True, name="ability-test").start()
 
 
 # The Cursed Street 30 minutes farm (XinRosa, Dec 4), from Curse City's spawn: 1. path_to_fridge.txt (W held with Q

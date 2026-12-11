@@ -459,6 +459,7 @@ DEFAULT_CONFIG["speedrun"]["marines_tl"]["chest_timeline"] = MARINES_CHEST
 # and click Retry when the wins are back (v28: that keeps a raid that has rotated out of the raid menu)
 DEFAULT_CONFIG["wins_out"] = "gems"
 DEFAULT_CONFIG["team_swap"] = 0      # v42: the team (1 to 5) to switch to when a raid keeps the team out; 0 = the next raid instead
+DEFAULT_CONFIG["ability_off"] = []   # v44: unit slots (1 to 5) whose auto ability the macro turns off after its own team switch
 DEFAULT_CONFIG["keys_small"] = True     # v36: Both chests and out of raid keys: switch to Small chest by itself (see Brain.on_boss)
 DEFAULT_CONFIG["fast_cards"] = False     # "Fast Cards Pick" (Raids page): see Brain.fast_cards
 # where it clicks, as shares of the window (XinRosa's two marks, Dec 5; measured in his videos): the top left corner

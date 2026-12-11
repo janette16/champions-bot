@@ -407,6 +407,59 @@ def fixed_window(hwnd, force=False):
         return False
 
 
+# --- v43: the macro's window next to the game ---------------------------------------------------------------------
+# (XinRosa, Dec 11: "we are gonna remove window option next update. We will make window mode automatic go to right of
+#  roblox, and not attached to it. So it doesnt interfere with rblx at all." Customize > Window: Off (as it comes),
+#  the game on the left with the macro to its right, or the other way round. Roblox stays an ordinary window: it is
+#  only MOVED, to a top corner of its screen, and the macro's own window is put next to it. Done when something is
+#  started (F4, F5, F7...) and after a rejoin; never while the macro plays.)
+SIDE = {"fn": None, "told": None}     # fn: webui.side_place (it knows the macro's own window)
+SIDE_GAP = 2            # pixels between the game's inside and the macro's window: its border, never over the picture
+SIDE_MIN = 480          # the macro's window needs at least this many pixels of width next to the game
+
+
+def side_plan(side, outer, client, work):
+    """Where the two windows go. side: "right" (the game at the top left, the macro's window to its right) or "left"
+    (the game at the top right, the macro's window to its left). outer: (x, y, w, h) of the whole Roblox window;
+    client: (w, h) of its inside; work: (left, top, right, bottom) of its screen without the taskbar.
+    Returns ((x, y) for the whole Roblox window, (x, y, w, h) for the macro's window), or the reason (a text) why
+    this screen is too small for it. The game's inside always ends up fully on the screen, and the macro's window
+    never covers a pixel of it."""
+    _ox, _oy, ow, oh = outer
+    cw, ch = client
+    wl, wt, wr, wb = work
+    dw, dh = max(0, ow - cw), max(0, oh - ch)        # the frame: two side borders; title bar + bottom border
+    border = dw // 2                                 # (one side border; the bottom one is as thick)
+    room = (wr - wl) - cw - SIDE_GAP
+    if room < SIDE_MIN:
+        return (f"this screen is {wr - wl} wide: the game takes {cw} and the macro's window needs at least "
+                f"{SIDE_MIN} next to it ({cw + SIDE_GAP + SIDE_MIN} in all)")
+    if ch + (dh - border) > wb - wt:                 # (title bar + inside must fit; the bottom border may hang over)
+        return f"this screen is {wb - wt} high: the game's window needs {ch + dh - border}"
+    if side == "left":
+        return (int(wr - cw - border), int(wt)), (int(wl), int(wt), int(room), int(wb - wt))
+    return (int(wl - border), int(wt)), (int(wl + cw + SIDE_GAP), int(wt), int(room), int(wb - wt))
+
+
+def side_now(hwnd, why=""):
+    """The windows next to each other, if that is switched on (Customize > Window). Never raises."""
+    fn = SIDE.get("fn")
+    if fn is None or not hwnd:
+        return None
+    try:
+        return fn(hwnd, why)
+    except Exception as exc:
+        log(f"(macro window next to the game: {type(exc).__name__}: {exc})")
+        return None
+
+
+def start_window(hwnd):
+    """When something is started: the Roblox window at its one size (v32), then the two windows next to each other
+    (v43, only if switched on)."""
+    fixed_window(hwnd, force=True)
+    side_now(hwnd, "start")
+
+
 WINDOW_ALARM_TEXT = ("Buttons can be missed and paths can go wrong at another size. Fix it: Windows display scaling "
                      "at 100% (Settings > System > Display > Scale), Roblox not in fullscreen (F11 once), and a "
                      "screen with at least 1280x720 free above the taskbar. Then close and reopen the macro.")
@@ -3831,6 +3884,7 @@ def goto_gem_spot():
         if hwnd is None or not focus(hwnd):
             log("!! Go to gem spot: can't find the Roblox window")
             return
+        side_now(hwnd, "start")          # (v43: the two windows next to each other, if switched on)
         rect = client_rect(hwnd)
         if rect is None:
             return
@@ -5740,6 +5794,9 @@ def raid_running(sct, rect):
 def raid_in(sct, hwnd, rect, who):
     """The raid is there (the end of the way in): auto attack on with T, and the raid macro's first looks are the
     quick ones. Always True."""
+    brain_ = SHARED.get("brain")
+    if brain_ is not None:
+        brain_.entered_at = mono()      # (v43: the macro walked in itself: stage 1 plays from the spawn, see start_stage)
     focus(hwnd)
     # v32 (XinRosa, Dec 7: "part 1 no matter what at the same time as my video"): you can move, and T works,
     # the moment the countdown banner shows. This used to wait a second, read the Auto button, press T, wait and
@@ -6837,7 +6894,7 @@ def queue_run(auto=False, preset=None, played=None):
     QUEUE.update(on=True, stop=False, auto=bool(auto), steps=steps if auto else None, label=label,
                  force_geto=bool(force_geto))
     STOP.clear()
-    fixed_window(foreground_roblox() or find_roblox_window(), force=True)      # (v32: the one window size)
+    start_window(foreground_roblox() or find_roblox_window())      # (v32: the one window size; v43: side by side)
     if preset:
         log(f"{label} is ON (F5 or Stop ends it): " + " > ".join(step_name(x) for x in steps) + " > (again). It runs "
             f"like a queue of these steps: its lines in the log start with \"{label}:\". Your own queue isn't changed.")
@@ -13627,7 +13684,7 @@ def main():
             brain.last_results_at = None  # (time spent OFF isn't part of raids per hour)
             brain.known_at = None
             mine = foreground_roblox()
-            fixed_window(mine or find_roblox_window(), force=True)      # (v32: the one window size)
+            start_window(mine or find_roblox_window())      # (v32: the one window size; v43: side by side)
             if mine:
                 runner.hwnd = mine  # the Roblox window you were in when you pressed F7
                 log("Macro is ON, working in the Roblox window you were in. It takes over the keyboard and mouse: "
@@ -13643,6 +13700,7 @@ def main():
             webhook_off()
             ENTERED.update(raid=None, tier=None)
             brain.raid_entered = None           # (the macro is off: the next raid may be one you start yourself)
+            brain.entered_at = None
             AUTO_VERIFY["at"], FAST_START["until"] = None, 0.0
             PICS.update(live=False, since=None)
             log("Macro is OFF.")
@@ -13705,7 +13763,7 @@ def main():
                         label_tries=0, glow_ok=None, glow_miss=0)
             gems_reset()
             mine = foreground_roblox()
-            fixed_window(mine or find_roblox_window(), force=True)      # (v32: the one window size)
+            start_window(mine or find_roblox_window())      # (v32: the one window size; v43: side by side)
             runner.hwnd = mine or None
             mode = cfg.get("farm_mode", "sway")
             if mode == "points" and len(camp_points()) < 2:
@@ -13874,6 +13932,7 @@ def main():
         log("Rejoined" + (f" (try {attempt})" if attempt > 1 else ""))
         HEALTH["rejoins"] += 1
         runner.hwnd = new
+        side_now(new, "rejoin")          # (v43: the new Roblox window next to the macro's again, if switched on)
         focus(new)
         rect = client_rect(new)
         if queue:

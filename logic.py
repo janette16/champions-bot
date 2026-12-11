@@ -389,6 +389,12 @@ ANT_CHEST = sorted([[0.0, "w", 1.307]] + [[round(0.1 * i, 2), "e", 0.05] for i i
 DEFAULT_CONFIG["speedrun"]["ant"]["chest_timeline"] = ANT_CHEST
 DEFAULT_CONFIG["speedrun"]["ant_old"]["chest_timeline"] = ANT_CHEST
 BANNER_DELAY = 0.1     # v32: the first key of stage 1 goes this long after the "Starting in" banner is read. (XinRosa's
+ENTRY_SPAWN_FOR = 180.0    # v43: seconds after the macro's own way in during which stage 1 is played from the spawn (see start_stage)
+# v43: the words "Next Stage" read in the middle of a stage, with no card screen before them (see Brain.next_real):
+NEXT_DOUBT_GAP = 3.0       # not read for longer than this: the earlier readings don't count any more
+NEXT_DOUBT_SHORT = 2.5     # read without a break for this long at the button's own place: it is the button after all
+NEXT_DOUBT_LONG = 8.0      # ...the same somewhere else on the screen
+NEXT_DOUBT_GOING = 12.0    # ...and while the top bar says the stage is still on an earlier area
 #                        video, Dec 7: "Starting in 3" is readable 0.27 s before she moves. Reading it takes the
 #                        macro about 0.2 s, so with this its first key is never earlier than hers.)
 STAGE_DELAY = 0.3      # v32: the first key of stages 2 and 3 goes this long after their top bar is first read. (XinRosa, Dec 7:
@@ -911,6 +917,7 @@ class Brain:
         self.raid_seen = None      # "curse" / "fire" / "ant" / "marines": the raid's name as last read off the screen
         self.raid_seen_at = None   # (when that was, on the looks' clock: a name read long ago may be an earlier raid's)
         self.raid_entered = None   # the raid Auto raid went into (set by the macro; None: you started the raid yourself)
+        self.entered_at = None     # v43: when the macro's own way into a raid ended ("in the raid"), on the looks' clock
         self.now_last = None
         self.hour_wins = [None, 0]
         self.raids_back = None
@@ -1068,6 +1075,7 @@ class Brain:
         self.fast_next_at = None   # ...and when Next Stage was first read while it clicked
         self.pick_first = None     # (when this card screen's first card click was: for the log)
         self.picked_at = None
+        self.next_doubt = None     # (v43: "Next Stage" read mid-stage with no card screen before it: see next_real)
         self.last_click = {}
         self.retry_at = None
         self.confirm_job = None    # the quick click on the question's green Retry handed out last (the macro writes how it ended)
@@ -1174,6 +1182,8 @@ class Brain:
             fast = self.fast_cards(obs, "cards")
             return fast if fast is not None else self.on_cards(obs)
         nxt = has_phrase(lines, "next stage", 0.8)
+        if nxt and not self.next_real(obs, nxt):
+            nxt = None                   # (v43: read in the middle of a stage: not the button, see next_real)
         if nxt:
             fast = self.fast_cards(obs, "next", center(nxt[1]))
             return fast if fast is not None else self.on_next(obs, center(nxt[1]))
@@ -1782,6 +1792,60 @@ class Brain:
             self.note(f"Waiting {wait:g}s before the boss so your team can heal")
         return now - self.heal_from < wait
 
+    def next_real(self, obs, nxt):
+        """The words "Next Stage" were read: is that the button? nxt = (text, rect) as has_phrase gives it.
+        v43 (a member's log, Dec 10 17:22:50, Marines, the Fast reader, the game inside the macro window: in the
+        middle of stage 1, standing at the end of part 2 with the counter at 2/4, one look read "Next Stage"
+        somewhere on the screen. The macro clicked there and took the stage for over; 25 s later it found
+        "Stage 1, area 3" again, took THAT for a stage joined mid-way, "the speedrun recording can't be played from
+        here", and stood still until "lost (out of time)".) The button only comes after the stage's card, and the
+        card only after the stage's last area. So while a stage is being played and its card screen hasn't been
+        seen, those words are not believed at once: they have to stay on the screen without a break, 2.5 s at the
+        button's own place with the button's green under them, 8 s anywhere else, 12 s while the top bar says the
+        stage is still on an earlier area (a real button stays until it is clicked; a misread is gone at the next
+        look). What was read, and where, goes into the log. Everything else is as
+        before: between stages, at the boss, with the macro just switched on, after this stage's card screen, and
+        while Fast Cards Pick is clicking, the words are believed at once."""
+        if not isinstance(self.stage, int):
+            return True
+        since = self.stage_since
+        if (self.cards_seen_at is not None or self.card_clicks
+                or (self.picked_at is not None and (since is None or self.picked_at >= since))
+                or (self.fast_stage is not None and self.fast_stage == self.stage)):
+            return True
+        now, (w, h) = obs.now, obs.size
+        text, rect = nxt
+        cx, cy = center(rect)
+        bx, by = self.next_spot or FAST_NEXT_SPOT
+        at_place = abs(cx / w - bx) <= 0.12 and abs(cy / h - by) <= 0.10 and len(normalize(text)) <= 14
+        if at_place:
+            try:
+                at_place = obs.green() is not None        # (the wide, flat green of the button is there too)
+            except Exception:
+                at_place = False
+        title, area = obs.hud.get("title"), obs.hud.get("area")
+        going = bool(title and title[0] == "stage" and title[1] == self.stage
+                     and area and area[1] > 1 and area[0] < area[1])
+        d = self.next_doubt
+        if d is None or d["stage"] != self.stage or now - d["last"] > NEXT_DOUBT_GAP:
+            d = self.next_doubt = {"stage": self.stage, "since": now, "last": now, "n": 0}
+        d["last"], d["n"] = now, d["n"] + 1
+        need, looks = ((NEXT_DOUBT_GOING, 6) if going else (NEXT_DOUBT_SHORT, 3) if at_place else (NEXT_DOUBT_LONG, 4))
+        where = f"'{text.strip()[:40]}' at {100 * cx / w:.0f}%, {100 * cy / h:.0f}% of the window"
+        if now - d["since"] >= need and d["n"] >= looks:
+            self.next_doubt = None
+            self.note(f"(Next Stage has stayed on the screen for {now - d['since']:.0f}s in stage {self.stage} with "
+                      f"no card screen seen before it: it is the button after all. Read: {where})")
+            return True
+        if d["n"] == 1:                                    # (said when such a reading starts, three times a stage at most)
+            told = f"next-doubt-{self.runs}-{self.stage}-"
+            k = sum(1 for key in self.warned if key.startswith(told))
+            if k < 3:
+                self._warn_once(f"{told}{k}", f"(the words 'Next Stage' were read in the middle of stage {self.stage}"
+                                + (f", area {area[0]}/{area[1]}" if area else "") + ", with no card screen before "
+                                f"them: not clicked unless they stay. Read: {where})")
+        return False
+
     def on_next(self, obs, spot):
         if self.heal_hold(obs.now):
             return []
@@ -1820,6 +1884,7 @@ class Brain:
         self.picked_at = None
         self.cards_seen_at = None
         self.card_clicks = 0
+        self.next_doubt = None
         self.fast_stage = self.fast_next_at = None
         coming = None
         if same is not None:
@@ -1948,6 +2013,7 @@ class Brain:
         self.count_seen, self.count_at, self.nudges = None, obs.now, 0
         self.cards_seen_at = None
         self.card_clicks, self.pick_first = 0, None      # (a new stage: the card screen before it is over)
+        self.next_doubt = None
         self.fast_stage = self.fast_next_at = None
         self.script_i, self.script_next, self.script_on = 0, None, False
         self.gate_wait = self.gate_open = self.gate_seen = None
@@ -1963,6 +2029,17 @@ class Brain:
         # whatever the counter says. A stage first seen with the macro just switched on is still a joined one.
         at_spawn = (kind != "boss" and expected == kind and self.expect_since is not None
                     and 0.0 <= obs.now - self.expect_since < 600.0)
+        # v43 (a member's log, Dec 10 23:49: the macro went into Marines Tier 10 by itself, noticed the raid a few
+        # seconds late, and its first look said "Stage 1 started, already in area 2": his champions had cleared
+        # area 1 from the spawn. It took that for a stage joined mid-way and stood at the spawn for the whole raid:
+        # "lost (out of time)", twice in 30 minutes, both times the first raid after the way in.) The same reasoning
+        # as above holds for the first stage after the macro's OWN way in (Auto raid, the queue): nothing but T was
+        # pressed since it walked in, so the character is at the spawn and the recording plays from its start.
+        # Only for stage 1, only for the first stage seen after that way in, and only for a few minutes.
+        own_entry = (kind == 1 and self.entered_at is not None
+                     and 0.0 <= obs.now - self.entered_at < ENTRY_SPAWN_FOR)
+        self.entered_at = None
+        at_spawn = at_spawn or own_entry
         self.late_spawn = bool(at_spawn and area and area[0] >= 2)
         if self.run_started is None:
             self.run_started = obs.now

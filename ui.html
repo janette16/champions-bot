@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#07081a">
 <title>XinRosa Macro</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 256 256%22%3E%3Cdefs%3E%3ClinearGradient id=%22bg%22 x1=%220%22 y1=%220%22 x2=%221%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%2315173a%22/%3E%3Cstop offset=%221%22 stop-color=%22%2307081a%22/%3E%3C/linearGradient%3E%3ClinearGradient id=%22x1%22 x1=%220%22 y1=%220%22 x2=%221%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23fbcfe8%22/%3E%3Cstop offset=%221%22 stop-color=%22%23f472b6%22/%3E%3C/linearGradient%3E%3ClinearGradient id=%22x2%22 x1=%221%22 y1=%220%22 x2=%220%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%23f472b6%22/%3E%3Cstop offset=%221%22 stop-color=%22%23a855f7%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%22256%22 height=%22256%22 rx=%2256%22 fill=%22url(%23bg)%22/%3E%3Crect x=%223%22 y=%223%22 width=%22250%22 height=%22250%22 rx=%2253%22 fill=%22none%22 stroke=%22%232c3066%22 stroke-width=%223%22/%3E%3Cpath d=%22M62 58 L194 198%22 stroke=%22url(%23x1)%22 stroke-width=%2230%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M194 58 L62 198%22 stroke=%22url(%23x2)%22 stroke-width=%2230%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M128 96 L135 121 L160 128 L135 135 L128 160 L121 135 L96 128 L121 121 Z%22 fill=%22%2307081a%22/%3E%3Cpath d=%22M128 104 L133 123 L152 128 L133 133 L128 152 L123 133 L104 128 L123 123 Z%22 fill=%22%23fff%22/%3E%3Ccircle cx=%22206%22 cy=%22128%22 r=%226%22 fill=%22%23fbcfe8%22/%3E%3Ccircle cx=%2250%22 cy=%22128%22 r=%224%22 fill=%22%239aa0d0%22/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -167,6 +168,7 @@ h3.sub{font-size:13px;font-weight:600;margin:16px 0 6px;color:var(--text)}
 .in.num{width:86px;text-align:right}
 .in.secret:not(:placeholder-shown){-webkit-text-security:disc}
 .in.wide{flex:1 1 280px;min-width:0}
+.pair{display:inline-flex;align-items:center;gap:10px;white-space:nowrap}   /* v43: Copy + Remove stay side by side */
 .unit{color:var(--muted)}
 .note{font-size:12.5px;color:var(--muted);min-height:18px;transition:opacity .4s}
 .note.ok{color:var(--good-mid)} .note.bad{color:var(--bad)}
@@ -438,6 +440,7 @@ select.in option{background:var(--deep)}
 /* numbers, queue, health, activity */
 .tile{padding:16px 20px;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"cap cap" "big big" "sub viz";align-items:end;column-gap:10px;transition:transform .15s,border-color .15s}
 .tile .cap{grid-area:cap} .tile .big{grid-area:big} .tile .sub{grid-area:sub;margin-top:6px}
+.tile .how{grid-column:1/-1;font-size:12px;color:var(--muted);margin-top:4px} .tile .how b{color:var(--text);font-weight:500} .tile .how span{white-space:nowrap}
 .tile:hover{transform:translateY(-2px);border-color:rgba(var(--acc-rgb),.3)}
 .tile .cap{font-weight:600;font-size:11px;letter-spacing:.14em}
 .tile .big{font-size:34px;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-top:8px}
@@ -654,6 +657,43 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
   #pages{padding:12px 14px 16px}
   .themes{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* ===== Holiday Theme (limited time): Christmas red boxes, evergreen buttons, a string of lights (no snow on the boxes: it was too bright) ===== */
+[data-theme="holiday"]{--bg:#170408;--side:rgba(38,8,15,.94);--card:rgba(104,18,34,.72);--deep:#2c0a13;--input:#1d060c;--log:rgba(24,5,10,.9);--edge:#a02c42;--edge2:#6e1a2b;
+  --text:#fff5f3;--soft:#f8d8da;--muted:#e3a9b0;--dim:#ad7681;--acc:#4ade80;--acc-rgb:74,222,128;--acc-ink:#04260f;--acc-text:#dcfce7;--acc-mid:#86efac;--planet-a:#c0263a;--planet-b:#4c0d19;
+  --acc2:#a3e635;--acc2-rgb:163,230,53;--hol-red:#e11d48;--hol-gold:#fcd34d;--snow:#ffffff}
+[data-theme="holiday"] #app::before{background:
+  radial-gradient(900px 520px at 78% -12%,rgba(225,29,72,.34),transparent 62%),
+  radial-gradient(700px 480px at 108% 46%,rgba(252,211,77,.10),transparent 60%),
+  radial-gradient(640px 420px at 14% 112%,rgba(34,197,94,.20),transparent 60%)}
+[data-theme="holiday"] #side{background:linear-gradient(180deg,rgba(60,10,22,.86),rgba(26,6,12,.9))}
+[data-theme="holiday"] #planet{opacity:.75}
+/* the lights along the top of the window (they only twinkle when the theme effect is on) */
+[data-theme="holiday"] #app::after{content:"";position:absolute;left:0;right:0;top:0;height:30px;z-index:6;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='30' viewBox='0 0 240 30'%3E%3Cpath d='M0 6 Q60 22 120 6 Q180 22 240 6' fill='none' stroke='%232b0a10' stroke-width='1.6'/%3E%3Cpath d='M0 5.4 Q60 21.4 120 5.4 Q180 21.4 240 5.4' fill='none' stroke='%23ffffff' stroke-opacity='.18' stroke-width='.6'/%3E%3Ccircle cx='30' cy='18' r='9' fill='%23ff4d5e' fill-opacity='.20'/%3E%3Crect x='28.4' y='11.5' width='3.2' height='3' rx='.8' fill='%233a2a1c'/%3E%3Cellipse cx='30' cy='18' rx='3.3' ry='4.4' fill='%23ff4d5e'/%3E%3Cellipse cx='29' cy='16.6' rx='1' ry='1.5' fill='%23fff' fill-opacity='.7'/%3E%3Ccircle cx='60' cy='20' r='9' fill='%23fcd34d' fill-opacity='.20'/%3E%3Crect x='58.4' y='13.5' width='3.2' height='3' rx='.8' fill='%233a2a1c'/%3E%3Cellipse cx='60' cy='20' rx='3.3' ry='4.4' fill='%23fcd34d'/%3E%3Cellipse cx='59' cy='18.6' rx='1' ry='1.5' fill='%23fff' fill-opacity='.7'/%3E%3Ccircle cx='90' cy='18' r='9' fill='%234ade80' fill-opacity='.20'/%3E%3Crect x='88.4' y='11.5' width='3.2' height='3' rx='.8' fill='%233a2a1c'/%3E%3Cellipse cx='90' cy='18' rx='3.3' ry='4.4' fill='%234ade80'/%3E%3Cellipse cx='89' cy='16.6' rx='1' ry='1.5' fill='%23fff' fill-opacity='.7'/%3E%3Ccircle cx='150' cy='18' r='9' fill='%237dd3fc' fill-opacity='.20'/%3E%3Crect x='148.4' y='11.5' width='3.2' height='3' rx='.8' fill='%233a2a1c'/%3E%3Cellipse cx='150' cy='18' rx='3.3' ry='4.4' fill='%237dd3fc'/%3E%3Cellipse cx='149' cy='16.6' rx='1' ry='1.5' fill='%23fff' fill-opacity='.7'/%3E%3Ccircle cx='180' cy='20' r='9' fill='%23fff3c4' fill-opacity='.20'/%3E%3Crect x='178.4' y='13.5' width='3.2' height='3' rx='.8' fill='%233a2a1c'/%3E%3Cellipse cx='180' cy='20' rx='3.3' ry='4.4' fill='%23fff3c4'/%3E%3Cellipse cx='179' cy='18.6' rx='1' ry='1.5' fill='%23fff' fill-opacity='.7'/%3E%3Ccircle cx='210' cy='18' r='9' fill='%23ff4d5e' fill-opacity='.20'/%3E%3Crect x='208.4' y='11.5' width='3.2' height='3' rx='.8' fill='%233a2a1c'/%3E%3Cellipse cx='210' cy='18' rx='3.3' ry='4.4' fill='%23ff4d5e'/%3E%3Cellipse cx='209' cy='16.6' rx='1' ry='1.5' fill='%23fff' fill-opacity='.7'/%3E%3C/svg%3E") 0 0/240px 30px repeat-x}
+[data-theme="holiday"] main::before{content:"";position:absolute;left:-240px;right:0;top:0;height:30px;z-index:6;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='30' viewBox='0 0 240 30'%3E%3Ccircle cx='30' cy='18' r='9' fill='%23ff4d5e' fill-opacity='.30'/%3E%3Ccircle cx='90' cy='18' r='9' fill='%234ade80' fill-opacity='.30'/%3E%3Ccircle cx='180' cy='20' r='9' fill='%23fff3c4' fill-opacity='.30'/%3E%3C/svg%3E") 0 0/240px 30px repeat-x;opacity:0}
+[data-theme="holiday"] #app:has(#fx .p) main::before{animation:hol-tw 2.2s ease-in-out infinite}
+@keyframes hol-tw{0%,100%{opacity:0}50%{opacity:1}}
+[data-theme="holiday"][data-reduce] main::before{animation:none}
+@media (prefers-reduced-motion:reduce){[data-theme="holiday"] main::before{animation:none!important}}
+[data-theme="holiday"] #top{padding-top:32px}
+[data-theme="holiday"] .brand{position:relative;padding-top:10px}
+[data-theme="holiday"] .brand::before{content:"";position:absolute;left:-5px;top:-7px;width:34px;height:30px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='34' height='30' viewBox='0 0 34 30'%3E%3Cpath d='M6 21 C7 9 15 2 23 4 C28 5 31 10 31 16 C28 12 25 11 22 12 C24 15 25 18 25 21 Z' fill='%23e11d48'/%3E%3Cpath d='M6 21 C7 9 15 2 23 4 C17 5 12 11 11 21 Z' fill='%23be123c'/%3E%3Crect x='3' y='19.5' width='24' height='7' rx='3.5' fill='%23fff'/%3E%3Ccircle cx='31' cy='17.5' r='3.4' fill='%23fff'/%3E%3C/svg%3E") center/contain no-repeat;transform:rotate(-18deg);z-index:1;pointer-events:none}
+/* the "now" box: a candy-cane ribbon, and a warmer red */
+[data-theme="holiday"] .hero::before{content:"";position:absolute;left:0;right:0;top:0;height:5px;z-index:2;background:repeating-linear-gradient(135deg,#fff 0 9px,var(--hol-red) 9px 18px)}
+[data-theme="holiday"] .card.hero{background:linear-gradient(135deg,rgba(190,18,60,.5),rgba(76,13,25,.55) 55%,rgba(20,83,45,.42)) padding-box,linear-gradient(135deg,rgba(255,255,255,.5),rgba(252,211,77,.5) 40%,rgba(74,222,128,.6)) border-box}
+[data-theme="holiday"] .card,[data-theme="holiday"] .tile{--rim:linear-gradient(135deg,rgba(255,255,255,.42),rgba(225,29,72,.55) 26%,rgba(225,29,72,.3) 66%,rgba(74,222,128,.55))}
+[data-theme="holiday"] .nav.on{background:linear-gradient(90deg,rgba(225,29,72,.42),rgba(225,29,72,.12));box-shadow:inset 0 0 0 1px rgba(255,255,255,.22),inset 4px 0 0 #fff}
+[data-theme="holiday"] .nav.on svg{color:var(--hol-gold)}
+[data-theme="holiday"] .navcap,[data-theme="holiday"] .tile .cap{color:var(--hol-gold)}
+[data-theme="holiday"] .pico{background:linear-gradient(135deg,rgba(225,29,72,.6),rgba(20,83,45,.6));box-shadow:inset 0 0 0 1px rgba(252,211,77,.5);color:#fff}
+[data-theme="holiday"] .kbd,[data-theme="holiday"] .go .mono{color:var(--hol-gold)}
+[data-theme="holiday"] .btn.acc .kbd{color:inherit}
+[data-theme="holiday"] .th[data-theme="holiday"]{background:linear-gradient(135deg,#7a1226,#2c0a13 60%,#14532d)}
+.th .lim{position:absolute;right:8px;top:8px;font:600 10.5px var(--body);padding:2px 7px;border-radius:999px;background:#fff;color:#9f1239}
+/* snow (the Holiday Theme's effect) */
+[data-theme="holiday"] #fx{z-index:5}
+.p.snow{border-radius:50%;top:-14px;background:#fff;animation:hol-snow 12s linear infinite}
+@keyframes hol-snow{0%{transform:translate(0,-20px)}100%{transform:translate(var(--dx,20px),105vh)}}
 </style>
 </head>
 <body>
@@ -694,7 +734,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
   <!-- DASHBOARD -->
   <section class="page" id="p-dash">
     <div class="tiles">
-      <div class="tile"><div class="cap"><span>RAIDS</span><span class="dots" id="dots" title="Stage 1, 2, 3, boss"><span>1</span><span>2</span><span>3</span><span>B</span></span></div><div class="big" id="t-raids">0</div><div class="sub" id="t-raids-sub"></div></div>
+      <div class="tile"><div class="cap"><span>RAIDS</span><span class="dots" id="dots" title="Stage 1, 2, 3, boss"><span>1</span><span>2</span><span>3</span><span>B</span></span></div><div class="big" id="t-raids">0</div><div class="sub" id="t-raids-sub"></div><div class="how" id="t-raids-how" hidden></div></div>
       <div class="tile"><div class="cap"><span>GEMS</span></div><div class="big" id="t-gems">-</div><div class="sub" id="t-gems-sub"></div></div>
       <div class="tile"><div class="cap"><span>GETO</span></div><div class="big" id="t-geto">0</div><div class="sub" id="t-geto-sub"></div></div>
       <div class="tile"><div class="cap"><span>RUNTIME</span></div><div class="big" id="t-run">-</div><div class="sub" id="t-run-sub"></div></div>
@@ -965,7 +1005,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
         <h2>Auto rejoin</h2>
         <div class="row" data-search="auto rejoin on off disconnect"><label for="rejoin_on">Rejoin after a disconnect</label><span class="sw"><input type="checkbox" id="rejoin_on" data-g="rejoin" data-k="rejoin_on"><span></span></span></div>
         <div class="row" data-search="rejoin wait seconds"><label for="rejoin_wait">Wait first</label><input class="in num" id="rejoin_wait" data-g="rejoin" data-k="rejoin_wait" inputmode="numeric"><span class="unit">seconds</span></div>
-        <div class="row" data-search="server link private privateServerLinkCode"><label for="rejoin_link">Server link</label><input class="in wide secret" id="rejoin_link" data-g="rejoin" data-k="rejoin_link" data-secret="rejoin_link_set" autocomplete="off" spellcheck="false"><button class="link" data-remove="rejoin_link">Remove</button></div>
+        <div class="row" data-search="server link private privateServerLinkCode"><label for="rejoin_link">Server link</label><input class="in wide secret" id="rejoin_link" data-g="rejoin" data-k="rejoin_link" data-secret="rejoin_link_set" autocomplete="off" spellcheck="false"><span class="pair"><button class="link" data-copy="rejoin_link" title="Puts your saved link on the clipboard. It stays hidden here">Copy</button><button class="link" data-remove="rejoin_link">Remove</button></span></div>
         <div class="row" data-search="reconnect every minutes memory"><label for="rejoin_every_min">Also reconnect every</label><input class="in num" id="rejoin_every_min" data-g="rejoin" data-k="rejoin_every_min" inputmode="numeric"><span class="unit">minutes (0 = off)</span></div>
         <div class="row" data-search="stuck watchdog minutes nothing happens rejoin"><label for="watchdog_min">Stuck watchdog: rejoin if nothing is finished for<br><small class="unit">No raid finished / no camp done. For the raid macro and the auto gem farm. 0 = off.</small></label><input class="in num" id="watchdog_min" data-g="rejoin" data-k="watchdog_min" inputmode="numeric"><span class="unit">minutes</span></div>
         <div class="note" data-note="rejoin"></div>
@@ -993,7 +1033,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
       <div class="card">
         <h2>Discord webhook</h2>
         <div class="row" data-search="discord webhook url"><label for="webhook_url">Webhook URL</label><input class="in wide secret" id="webhook_url" data-g="webhook" data-k="webhook_url" data-secret="webhook_url_set" autocomplete="off" spellcheck="false"></div>
-        <div class="row"><span class="lab"></span><button class="btn small" id="whtest">Send a test</button><button class="link" data-remove="webhook_url">Remove the URL</button></div>
+        <div class="row"><span class="lab" style="flex-basis:0"></span><button class="btn small" id="whtest">Send a test</button><span class="pair"><button class="link" data-copy="webhook_url" title="Puts your saved URL on the clipboard. It stays hidden here">Copy</button><button class="link" data-remove="webhook_url">Remove the URL</button></span></div>
         <div class="note" data-note="webhook"></div>
         <p class="help big">Discord: your channel &gt; Edit Channel &gt; Integrations &gt; Webhooks &gt; New Webhook &gt; Copy URL. Keep the URL private: anyone with it can post there.</p>
       </div>
@@ -1010,7 +1050,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
       <div class="grid2" style="gap:6px 24px">
         <div>
           <div class="row" data-search="discord commands bot on off status pause stop screenshot"><label for="discord_on">Answer my commands</label><span class="sw"><input type="checkbox" id="discord_on" data-g="discord" data-k="discord_on"><span></span></span></div>
-          <div class="row" data-search="discord bot token"><label for="discord_token">Bot token</label><input class="in wide secret" id="discord_token" data-g="discord" data-k="discord_token" data-secret="discord_token_set" autocomplete="off" spellcheck="false"><button class="link" data-remove="discord_token">Remove</button></div>
+          <div class="row" data-search="discord bot token"><label for="discord_token">Bot token</label><input class="in wide secret" id="discord_token" data-g="discord" data-k="discord_token" data-secret="discord_token_set" autocomplete="off" spellcheck="false"><span class="pair"><button class="link" data-copy="discord_token" title="Puts your saved token on the clipboard. It stays hidden here">Copy</button><button class="link" data-remove="discord_token">Remove</button></span></div>
           <div class="row" data-search="discord channel id"><label for="discord_channel">Channel ID</label><input class="in" id="discord_channel" data-g="discord" data-k="discord_channel" inputmode="numeric" autocomplete="off"></div>
           <div class="row" data-search="discord owner user id"><label for="discord_owner">Your user ID</label><input class="in" id="discord_owner" data-g="discord" data-k="discord_owner" inputmode="numeric" autocomplete="off"></div>
           <div class="row" data-search="discord panel buttons start pause stop restart roblox"><span class="lab">Panel with buttons</span><button class="btn small" id="discord-panel" title="Posts the panel of buttons in your channel again">Post the panel</button></div>
@@ -1089,12 +1129,11 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
         <p class="help">Effects are off unless you turn them on here. They only move while this window is in view.</p>
       </div>
     </div>
-    <div class="card" data-search="game inside the macro window dock embed layout one window side bottom strip">
+    <div class="card" data-search="macro window next to the game side by side left right roblox window place line up corner">
       <h2>Window</h2>
-      <div class="row"><label for="dock">Game inside the macro window<br><small class="unit">The Roblox window and this page become one window, with the macro's status, log and buttons in a strip under the game.</small></label><span class="sw"><input type="checkbox" id="dock" data-g="dock" data-k="dock"><span></span></span></div>
-      <div class="row" data-search="layout settings right left"><label for="dock_layout">Layout</label><select class="in" id="dock_layout" data-g="dock" data-k="dock_layout" style="flex:1 1 220px;min-width:0"><option value="right">Settings on the right</option><option value="left">Settings on the left</option><option value="tall">On the right, no strip</option></select></div>
-      <div class="note" data-note="dock"></div>
-      <p class="help">Off (the usual): the game and this window stay separate. On: it needs a screen with about 1900&times;930 free, so a 1920&times;1080 monitor at 100% scaling; a smaller screen gets a note here and it stays off. The game keeps its 1280&times;720 inside, so the macro reads and clicks exactly as before. Turning it off, the strip's "Windows apart" button, or closing the macro puts both windows back on their own. Close the macro the normal way while it's on: a force-close (Task Manager) takes the Roblox window down with the macro's.</p>
+      <div class="row" data-search="macro window next to the game side by side left right roblox"><label for="win_side">Macro window next to the game<br><small class="unit">Puts Roblox in a top corner of the screen and this window right next to it. Roblox stays a window of its own: it is only moved.</small></label><select class="in" id="win_side" data-g="side" data-k="side" style="flex:1 1 220px;min-width:0"><option value="off">Off</option><option value="right">Game on the left, macro on the right</option><option value="left">Game on the right, macro on the left</option></select></div>
+      <div class="note" data-note="side"></div>
+      <p class="help">Off unless you pick a side. The two windows are lined up when you pick it, each time you start something (F4, F5, F7...) and after each rejoin; nothing is moved while the macro plays. It needs a screen about 1770 wide (a 1920&times;1080 monitor at 100% scaling is fine): on a smaller one it says so and leaves the windows alone. "Game inside the macro window" is gone since version 43: the game is never put inside this window any more.</p>
     </div>
     <div class="card" data-search="screen reader ocr standard fast windows slow pc laptop speed compare readers">
       <h2>Screen reader</h2>
@@ -1267,7 +1306,7 @@ async function saveGroup(group) {
   const r = await post({ a: "save", group, values });
   if (r.ok) { note(group, "Saved", "ok"); for (const i of $$('[data-g="' + group + '"][data-secret]')) { i.value = ""; delete i.dataset.touched; delete i.dataset.clear; } lastSaved[group] = JSON.stringify(groupValues(group)); }
   else { note(group, r.error || "not saved", "bad"); if (group === "reader") { const d = $("#reader"); if (d) { d.value = "standard"; delete d.dataset.dirty; } }   // (v38: Fast isn't ready on this PC: the choice shows Standard, as saved)
-    if (group === "dock") { const d = $("#dock"); if (d) { d.checked = false; delete d.dataset.dirty; } }   // (v37: the dock couldn't go on, e.g. the screen is too small: the switch shows off, as saved)
+    if (group === "side") { const d = $("#win_side"); if (d) { d.value = "off"; delete d.dataset.dirty; } }   // (v43: the screen is too small for it: the choice shows Off, as saved)
     if (group === "queue_opts" && /server link/.test(r.error || "")) { const d = $("#queue_private"); if (d) { d.checked = false; delete d.dataset.dirty; } } }   // (v40: no server link yet: the switch shows off, as saved; it looked on before and the macro never rejoined)
 }
 function changed(i, now) {
@@ -1280,7 +1319,7 @@ function changed(i, now) {
 const pending = new Set();
 async function flushSaves() { for (const g of [...pending]) { clearTimeout(timers[g]); await saveGroup(g); } }   // (what was typed a moment ago is saved before a profile switch)
 document.addEventListener("input", e => { const i = e.target; if (i.dataset && i.dataset.g && i.type !== "radio" && i.type !== "checkbox") changed(i, false); });
-document.addEventListener("change", e => { const i = e.target; if (i.dataset && i.dataset.g) changed(i, i.type === "radio" || i.type === "checkbox"); });
+document.addEventListener("change", e => { const i = e.target; if (i.dataset && i.dataset.g) changed(i, i.type === "radio" || i.type === "checkbox" || i.id === "win_side"); });   // (v43: the window choice is saved the moment it is picked, so a start right after it already uses it)
 window.addEventListener("pagehide", () => { navigator.sendBeacon && navigator.sendBeacon("/api/bye?k=" + encodeURIComponent(KEY)); });
 
 let filled = false;
@@ -1304,13 +1343,15 @@ function fillSettings(cfg, all) {
 /* ---- looks: theme, accent, effects ---- */
 const THEMES = [["space", "Space", "Sparkles", ["#07081a", "#171a3a", "#f472b6"]], ["sakura", "Sakura", "Falling petals", ["#170a14", "#3a162e", "#f9a8d4"]],
   ["ocean", "Ocean", "Bubbles", ["#03121e", "#0a2d42", "#38bdf8"]], ["gold", "Gold", "Embers", ["#0c0a05", "#2c220e", "#fbbf24"]],
-  ["blood", "Blood", "Embers", ["#120607", "#381216", "#f87171"]], ["mint", "Mint", "Sparkles", ["#04120f", "#0c3028", "#34d399"]]];
-const FX = { space: "sparkles", sakura: "petals", ocean: "bubbles", gold: "embers", blood: "embers", mint: "sparkles" };
+  ["blood", "Blood", "Embers", ["#120607", "#381216", "#f87171"]], ["mint", "Mint", "Sparkles", ["#04120f", "#0c3028", "#34d399"]], ["holiday", "Holiday Theme", "Snow", ["#170408", "#9f1239", "#4ade80"]]];
+const FX = { space: "sparkles", sakura: "petals", ocean: "bubbles", gold: "embers", blood: "embers", mint: "sparkles", holiday: "snow" };
 let looks = { ui_theme: "space", ui_accent: "", ui_effect: false, ui_reduce: false }, fxKey = "";
 function hexRgb(h) { return [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); }
 function applyLooks() {
   const root = document.documentElement;
   root.dataset.theme = looks.ui_theme;
+  const bar = document.querySelector('meta[name="theme-color"]');      // (v43: asks the browser to colour the window's own top strip like the theme)
+  if (bar) bar.content = getComputedStyle(root).getPropertyValue("--bg").trim() || "#07081a";
   for (const p of ["--acc", "--acc-rgb", "--acc-ink", "--acc-text", "--acc-mid"]) root.style.removeProperty(p);
   if (looks.ui_accent) {
     const [r, g, b] = hexRgb(looks.ui_accent), lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
@@ -1335,12 +1376,13 @@ function drawFx(kind) {
   let seed = 7; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
   const acc = getComputedStyle(document.documentElement).getPropertyValue("--acc").trim();
   const mid = getComputedStyle(document.documentElement).getPropertyValue("--acc-mid").trim();
-  const n = kind === "sparkles" ? 46 : 26;
+  const n = kind === "sparkles" ? 46 : kind === "snow" ? 90 : 26;
   for (let i = 0; i < n; i++) {
     const p = el("span", "p " + kind), c = [kind === "sparkles" ? "#ffffff" : mid, acc, mid][Math.floor(rnd() * 3)];
-    const size = kind === "petals" ? 7 + rnd() * 6 : kind === "bubbles" ? 6 + rnd() * 10 : 1.2 + rnd() * 2.6;
+    const size = kind === "petals" ? 7 + rnd() * 6 : kind === "bubbles" ? 6 + rnd() * 10 : kind === "snow" ? 2.5 + rnd() * 5 : 1.2 + rnd() * 2.6;
     p.style.cssText = "left:" + (rnd() * 100).toFixed(1) + "%;width:" + size.toFixed(1) + "px;height:" + size.toFixed(1) + "px;animation-delay:-" + (rnd() * 9).toFixed(2) + "s;" +
-      (kind === "sparkles" ? "top:" + (rnd() * 100).toFixed(1) + "%;background:" + c + ";box-shadow:0 0 6px " + c + ";animation-duration:" + (2.4 + rnd() * 2.6).toFixed(2) + "s"
+      (kind === "snow" ? "opacity:" + (0.4 + rnd() * 0.5).toFixed(2) + ";--dx:" + Math.round(rnd() * 70 - 35) + "px;animation-duration:" + (9 + rnd() * 9).toFixed(1) + "s"
+        : kind === "sparkles" ? "top:" + (rnd() * 100).toFixed(1) + "%;background:" + c + ";box-shadow:0 0 6px " + c + ";animation-duration:" + (2.4 + rnd() * 2.6).toFixed(2) + "s"
         : kind === "bubbles" ? "border:1px solid " + c + ";animation-duration:" + (6 + rnd() * 6).toFixed(1) + "s"
         : kind === "embers" ? "background:" + c + ";box-shadow:0 0 6px " + c + ";animation-duration:" + (4 + rnd() * 5).toFixed(1) + "s"
         : "background:" + c + ";opacity:.8;animation-duration:" + (7 + rnd() * 6).toFixed(1) + "s");
@@ -1351,6 +1393,7 @@ for (const [k, name, fx, sw] of THEMES) {
   const b = el("button", "th"); b.dataset.theme = k;
   const s = el("span", "sw3"); for (const c of sw) { const i = el("i"); i.style.background = c; s.append(i); }
   b.append(s, el("b", "", name), el("small", "", "Effect: " + fx));
+  if (k === "holiday") b.append(el("span", "lim", "Limited time"));
   b.onclick = () => { looks.ui_theme = k; looks.ui_accent = ""; applyLooks(); saveLooks(); };
   $("#themes").append(b);
 }
@@ -1953,6 +1996,26 @@ function drawWelcome() {
   const p = t => { const e = el("p", "", t); body.append(e); return e; };
   if (wl.kind === "new") {
     setText("wl-title", "What's new in version " + wl.v);
+    if (wl.join) {     // (v43: the new server, very big, at the very top; the whole box is the link)
+      const j = el("a"); j.href = wl.join[1]; j.target = "_blank"; j.rel = "noopener"; j.id = "wl-join";
+      j.style.cssText = "display:block;text-align:center;text-decoration:none;margin:2px 0 14px;padding:18px 14px 16px;border-radius:16px;border:2px solid var(--acc);background:linear-gradient(135deg,rgba(var(--acc-rgb),.22),rgba(var(--acc2-rgb),.16))";
+      for (const [i, line] of [].concat(wl.join[0]).entries()) {       // (English, then Portuguese: both very big)
+        const big = el("div", "", line); big.style.cssText = "font:700 40px/1.1 var(--head);color:var(--text);letter-spacing:.01em;text-wrap:balance" + (i ? ";margin-top:10px" : "");
+        j.append(big);
+      }
+      const link = el("div"), url = el("span", "", wl.join[1]); link.append(url);      // (the link: as big as fits on one line, up to the size of the lines above it)
+      link.style.cssText = "margin-top:12px;font:700 30px/1.25 var(--body);color:var(--acc);text-decoration:underline;overflow-wrap:anywhere";
+      j.append(link); body.append(j);
+      const fit = () => {
+        if (!link.isConnected) { window.removeEventListener("resize", fit); return; }
+        const room = link.clientWidth; if (room < 50) return;      // (not on the screen yet)
+        url.style.whiteSpace = "nowrap"; link.style.fontSize = "40px";
+        const wide = url.getBoundingClientRect().width; url.style.whiteSpace = "";
+        link.style.fontSize = Math.max(18, Math.min(40, Math.floor(40 * (room - 2) / Math.max(1, wide)))) + "px";
+      };
+      fit(); requestAnimationFrame(fit); setTimeout(fit, 400); window.addEventListener("resize", fit);     // (again once the window's own font is in)
+      j.onclick = async e => { e.preventDefault(); const r = await post({ a: "open_link", which: wl.join[2] }); if (!r.ok) window.open(j.href, "_blank", "noopener"); };
+    }
     if (wl.thanks) {   // (v38: a thank-you above the list)
       const t = el("div"); t.style.cssText = "text-align:center;padding:6px 0 2px";
       const big = el("div", "", wl.thanks[0]); big.style.cssText = "font:700 24px var(--head);color:var(--acc);letter-spacing:.01em;line-height:1.25";
@@ -2201,6 +2264,11 @@ document.addEventListener("click", e => {   // "Remove": the only way a saved li
   if (b.dataset.remove === "rejoin_link") { for (const id of ["rejoin_on", "queue_private"]) { const c = document.getElementById(id); if (c) c.checked = false; } }   // (v34: no link, so what needs it goes off with it; the macro does the same when it saves)
   saveGroup(i.dataset.g);
 });
+document.addEventListener("click", async e => {   // v43 "Copy": the macro puts the saved value on the clipboard itself, so it stays hidden on this page
+  const b = e.target.closest("[data-copy]"); if (!b) return;
+  const i = document.getElementById(b.dataset.copy), r = await post({ a: "copy_secret", which: b.dataset.copy });
+  note(i.dataset.g, r.ok ? "Copied: paste it where you need it, and keep it private" : r.error, r.ok ? "ok" : "bad");
+});
 function arm(btn, action, label) {
   let t = 0;
   btn.onclick = async () => {
@@ -2281,6 +2349,8 @@ function render(s) {
   // tiles
   setText("t-raids", num(s.runs));
   $("#t-raids-sub").innerHTML = s.session.wins + s.session.losses ? "<b>" + s.session.wins + " won</b> · " + s.session.losses + " lost" : "No raids yet this session";
+  { const hw = $("#t-raids-how"), x = s.session, sig = x.losses ? x.defeated + "/" + x.late : "";       // (v43: how the lost raids were lost)
+    if (hw.dataset.sig !== sig) { hw.dataset.sig = sig; hw.hidden = !sig; hw.innerHTML = sig ? "<span><b>" + num(x.defeated) + "</b> defeated ·</span> <span><b>" + num(x.late) + "</b> out of time</span>" : ""; } }
   $$("#dots span").forEach((d, i) => { d.className = s.stage == null ? "" : i < s.stage ? "done" : i === s.stage ? "now" : ""; });
   setText("t-gems", s.gems.gained || "-"); setText("t-gems-sub", s.gems.rate && s.gems.rate !== "-" ? s.gems.rate + " per hour" : s.gems.total != null ? "Total " + num(s.gems.total) : "Counts while the macro runs");
   setText("t-geto", num(s.geto.kills)); setText("t-geto-sub", s.geto.back_in == null ? "Timer not read yet" : s.geto.back_in <= 0 ? "He is back" : "Back in " + Math.floor(s.geto.back_in / 60) + ":" + String(s.geto.back_in % 60).padStart(2, "0"));

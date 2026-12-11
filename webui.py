@@ -30,7 +30,16 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what End and the queue's gem step do (more 
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {42: [
+NOTES = {43: [
+    "A raid could stand still until \"lost (out of time)\": in the middle of a stage, one look at the screen read the words \"Next Stage\" where no button was. The macro clicked there, took the stage for over, and when it found the same stage again it took it for one joined half-way and waited. Now those words are only believed when the stage's card screen came first; without it they have to stay on the screen (a real button does, a misread is gone at the next look). The log says what was read and where.",
+    "The first raid after the macro goes in by itself (Auto raid, the queue) could also stand at the spawn for the whole raid: the raid was noticed a few seconds late, your champions had already cleared area 1, and the macro took \"area 2\" for a stage joined half-way. After its own way in it now plays the recording from the start.",
+    "\"Game inside the macro window\" is gone. The game is never put inside the macro's window any more: Roblox stays an ordinary window, so nothing of the macro can get in its way. If you had it on, it is off now and the two windows are on their own.",
+    "New on Customize > Window: \"Macro window next to the game\". Off unless you pick a side: the game on the left with the macro to its right, or the other way round. Roblox is moved to a top corner of the screen and the macro's window is put right next to it, when you pick it, each time you start something (F4, F5, F7...) and after each rejoin. Nothing is moved while the macro plays. It needs a screen about 1770 wide (1920x1080 at 100% scaling is fine).",
+    "Holiday Theme, for a limited time: a seventh theme on the Customize page, with lights along the top and Snow as its effect. Like every effect, the snow is off unless you turn \"Theme effect\" on. The theme you have now stays as it is.",
+    "Dashboard, the Raids box: under \"won\" and \"lost\" it now says how the lost raids were lost (defeated, or out of time).",
+    "The top strip of the macro's window (the one with its name and the x) is asked to take the theme's colour. Whether it does depends on your browser and Windows; if it stays as it was, nothing else changes.",
+    "New Copy buttons for what the macro keeps hidden: your webhook URL and your bot token (Discord & Webhook), and your private server link (Rejoin). They stay hidden on the page; the macro puts them on your clipboard itself, ready to paste. Keep them private: anyone with them can post in your channel, use your bot or join your server.",
+], 42: [
     "\"No Vanguards\": a raid can carry a rule, written under its name in the raid menu. With a Vanguard champion in your team, Start does nothing there. The macro didn't notice: it wrote \"started, loading\", waited 90 seconds and walked the whole way in again, three times. Now it reads the game's \"No Vanguards\" banner right after Start (and the red \"No Vanguards\" under your name in the party panel a few seconds later, in case the banner was missed) and goes into the next raid on your raid priority list at once: E opens the raid menu again from where it stands.",
     "Team swap, a new choice on Raids & Paths (\"When a raid doesn't allow your team\"): play the next raid on the list (as it comes), or switch to one of your teams 1 to 5 and start the same raid again. The macro does it the way you would: Champions, Teams, the team's row, close the Inventory. The team stays on afterwards. If that team isn't allowed either, or it is the team that was on already, the next raid on the list is played.",
     "A raid that kept your team out, with nothing left to try, isn't clicked through again while its card in the raid menu still says \"No Vanguards\": the macro goes straight to the next raid. When the rule is gone from the menu, the raid is played again. Discord gets one message when it happens (what kept the team out, and what is played instead), not one every hour.",
@@ -377,8 +386,7 @@ def clean_cfg(cfg):
         "ui_effect": bool(cfg.get("ui_effect", False)),
         "ui_reduce": bool(cfg.get("ui_reduce", False)),
         "ref_pics": bool(cfg.get("ref_pics", False)),        # v37: "Save reference pictures"
-        "dock": bool(cfg.get("dock", False)),                # v37: the game inside the macro window
-        "dock_layout": dock_layout(cfg),
+        "side": side_of(cfg),                                # v43: the macro's window next to the game (off / right / left)
         "reader": "fast" if cfg.get("reader") == "fast" else "standard",     # v38: the screen reader
         "reader_auto": bool(cfg.get("reader_auto", True)),                   # "Let the macro pick the reader for this PC"
         "reader_backup": bool(cfg.get("reader_backup", True)),               # "Use Standard as a backup"
@@ -507,6 +515,11 @@ def checks():
 
 # A thank-you at the top of "What's new" (XinRosa, Dec 9): version -> (the big line, the line under it)
 THANKS = {38: ("THANK YOU Bresiak and Alwin \U0001F49C", "for supporting me")}
+# v43 (XinRosa, Dec 11: "on the next update on whats new ... have a big, I mean very big, JOIN THE NEW SERVER
+# https://discord.gg/kCBY9p6Y9z. Link is clickable", and right after: "one in english and one in portgues"):
+# version -> (the very big lines, English then Portuguese; the link under them; its name in OPEN_LINKS). Shown at
+# the very top of "What's new", once, like the thank-you.
+JOIN = {43: (["JOIN THE NEW SERVER", "ENTRE NO NOVO SERVIDOR"], "https://discord.gg/kCBY9p6Y9z", "server")}
 
 
 def first_look():
@@ -524,7 +537,8 @@ def first_look():
         # stuff"): only this version's notes, not everything since the version last seen (the window's title
         # always said "What's new in version N").
         thanks = next((THANKS[ver] for ver in sorted(THANKS, reverse=True) if seen < ver <= v), None)
-        return {"kind": "new", "v": v, "thanks": thanks, "notes": list(NOTES[v])}
+        join = next((JOIN[ver] for ver in sorted(JOIN, reverse=True) if seen < ver <= v), None)
+        return {"kind": "new", "v": v, "thanks": thanks, "join": join, "notes": list(NOTES[v])}
     return None
 
 
@@ -942,7 +956,7 @@ def save_group(name, v):
             + (": from the next raid" if C.ENABLED else ""))
     elif name == "looks":
         theme = v.get("ui_theme", "space")
-        if theme not in ("space", "sakura", "ocean", "gold", "blood", "mint"):
+        if theme not in ("space", "sakura", "ocean", "gold", "blood", "mint", "holiday"):     # (v43: "holiday" = the Holiday Theme, there for a limited time)
             raise ValueError("unknown theme")
         accent = str(v.get("ui_accent", "") or "")
         if accent and not (len(accent) == 7 and accent[0] == "#"
@@ -952,20 +966,23 @@ def save_group(name, v):
                  "ui_reduce": bool(v.get("ui_reduce"))})
     elif name == "refpics":         # v37: "Save reference pictures" (shots\v38, for the faster reading)
         cfg_set({"ref_pics": bool(v.get("ref_pics"))})
-    elif name == "dock":            # v37: the game inside the macro window
-        layout = v.get("dock_layout", "right")
-        if layout not in DOCK_LAYOUTS:
-            raise ValueError("unknown layout")
-        want = bool(v.get("dock"))
-        was = DOCK.get("thread") is not None and DOCK["thread"].is_alive()
-        cfg_set({"dock": want, "dock_layout": layout})
-        try:
-            dock_apply({"dock": want, "dock_layout": layout})
-        except ValueError:
-            cfg_set({"dock": False})
-            raise
-        if was and not want:
-            say("Game inside the macro window: off: the game and this window on their own again")
+    elif name == "side":            # v43: the macro's window next to the game (v37's "game inside the macro window" is gone)
+        side = v.get("side", "off")
+        if side not in SIDES:
+            raise ValueError("pick Off, or a side for the game")
+        if side != "off" and not C.macro_running():
+            # (picked while nothing runs: lined up right away, so you see it; a screen that is too small says so here
+            #  and the choice stays off. While the macro plays nothing is moved: it happens at the next start.)
+            hwnd = C.find_roblox_window()
+            why_not = side_place(hwnd, "picked", side=side) if hwnd else None
+            if isinstance(why_not, str) and why_not != "wait":
+                cfg_set({"side": "off"})
+                raise ValueError("Macro window next to the game: " + why_not + ". Left off.")
+        cfg_set({"side": side})
+        say("Macro window next to the game: " + ("off: the windows stay where you put them" if side == "off" else
+                                                 SIDES[side] + ". Lined up at each start and after a rejoin")
+            + (" (something is running now: the windows move the next time you start something)"
+               if side != "off" and C.macro_running() else ""))
     elif name == "revive":          # v39 (XinRosa, Dec 9: "This is a TOGGLE btw! Not on by default", Cards page)
         on = bool(v.get("revive_first"))
         if on != bool(cfg.get("revive_first")):
@@ -1011,7 +1028,23 @@ def reader_note():
             }.get(r["state"], r["note"] or r["state"])
 
 
-OPEN_LINKS = {"discord_dev": "https://discord.com/developers/applications"}     # (v39: see "open_link")
+OPEN_LINKS = {"discord_dev": "https://discord.com/developers/applications",     # (v39: see "open_link")
+              "server": JOIN[43][1]}                                            # (v43: the new server, on "What's new")
+COPY_SECRETS = {"webhook_url": "webhook URL", "discord_token": "bot token",       # (v43: see "copy_secret")
+                "rejoin_link": "server link"}
+
+
+def clip_put(text):
+    """Puts text on Windows' clipboard with Windows' own clip.exe (by its full path), fed through a pipe: the
+    text is never on a command line, in the log or on the page. True when it worked. Says nothing about the text."""
+    try:
+        exe = os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32", "clip.exe")
+        data = text.encode("ascii") if text.isascii() else b"\xff\xfe" + text.encode("utf-16-le")
+        done = subprocess.run([exe], input=data, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=5, creationflags=0x08000000)                       # CREATE_NO_WINDOW
+        return done.returncode == 0
+    except Exception:
+        return False
 
 
 def reader_lang_ask():
@@ -1333,6 +1366,15 @@ def do(req):
         if not link:
             raise ValueError("unknown link")
         C.os.startfile(link)
+    elif a == "copy_secret":             # v43: the page's Copy buttons. The saved value goes straight to the clipboard;
+        which = str(req.get("which"))    #      the page never gets it, and nothing about it is logged
+        if which not in COPY_SECRETS:
+            raise ValueError("that can't be copied")
+        value = str((C.SHARED.get("cfg") or {}).get(which, "") or "").strip()
+        if not value:
+            raise ValueError(f"no {COPY_SECRETS[which]} is saved yet")
+        if not clip_put(value):
+            raise ValueError("couldn't put it on the clipboard: try again")
     elif a == "discord_panel":           # the Discord & Webhook page's button: post the panel of buttons again
         if not C.discord_set():
             raise ValueError("fill in the bot token, the channel ID and your user ID, and switch it on first")
@@ -1524,7 +1566,70 @@ def busy():
     return C.running_now()
 
 
-# --- v37: the game inside the macro window ("dock") ---------------------------------------------------------------
+# --- v43: the macro's window next to the game -----------------------------------------------------------------------
+SIDES = {"off": "off", "right": "the game on the left, the macro's window on the right",
+         "left": "the game on the right, the macro's window on the left"}
+
+
+def side_of(cfg):
+    side = (cfg or {}).get("side", "off")
+    return side if side in SIDES else "off"
+
+
+def side_place(hwnd, why="", side=None):
+    """Put the Roblox window `hwnd` in a top corner of its screen and the macro's own window right next to it
+    (champions.side_plan says where). Roblox stays an ordinary window: it is moved, nothing else; its size is not
+    touched. Returns None when it is off or done, "wait" when the game's window can't be moved now (minimized,
+    fullscreen, maximized), or the reason (a text) why the screen is too small. Called when something is started,
+    after a rejoin, and when the choice is made on the Customize page."""
+    side = side or side_of(C.SHARED.get("cfg") or {})
+    if side == "off" or not hwnd:
+        return None
+    u = C.user32
+    if u.IsIconic(hwnd) or u.IsZoomed(hwnd) or not (_style(hwnd, GWL_STYLE) & WS_CAPTION):
+        return "wait"                    # (minimized, maximized, fullscreen or without a frame: left alone)
+    fr = C._window_frame(hwnd)
+    if fr is None:
+        return "wait"
+    outer, client, work, _screen = fr
+    plan = C.side_plan(side, outer, client, work)
+    if isinstance(plan, str):
+        if C.SIDE.get("told") != plan:
+            C.SIDE["told"] = plan
+            C.log("Macro window next to the game: " + plan + ". The windows are left where they are.")
+        return plan
+    (gx, gy), (px, py, pw, ph) = plan
+    moved = []
+    flags = SWP_NOZORDER | SWP_NOACTIVATE
+    if (outer[0], outer[1]) != (gx, gy):
+        u.SetWindowPos(hwnd, 0, gx, gy, 0, 0, flags | SWP_NOSIZE)
+        moved.append("the game")
+    panel = find_panel_window()
+    if panel:
+        if u.IsIconic(panel) or u.IsZoomed(panel):
+            u.ShowWindow(panel, 4)                           # SW_SHOWNOACTIVATE: out of minimized / maximized
+        r = C.wintypes.RECT()
+        got = u.GetWindowRect(panel, C.ctypes.byref(r))
+        if not got or (r.left, r.top, r.right - r.left, r.bottom - r.top) != (px, py, pw, ph):
+            u.SetWindowPos(panel, 0, px, py, pw, ph, flags)
+            moved.append("the macro's window")
+        # (XinRosa's test, Dec 11: "my Roblox got focused on top of everything ... but my macro didnt show up, my google
+        #  chrome was on top of it". The macro's window is lifted above other programs' windows: made "always on top"
+        #  and at once ordinary again, which leaves it in front. It is not given the keyboard, and it sits next to the
+        #  game, not over it.)
+        lift = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+        u.SetWindowPos(panel, C.wintypes.HWND(-1), 0, 0, 0, 0, lift)             # HWND_TOPMOST
+        u.SetWindowPos(panel, C.wintypes.HWND(-2), 0, 0, 0, 0, lift)             # HWND_NOTOPMOST
+    if moved and C.SIDE.get("told") != (side, gx, gy, px, py, pw, ph):
+        C.SIDE["told"] = (side, gx, gy, px, py, pw, ph)
+        C.log("Windows: " + SIDES[side] + " (Customize > Window). Roblox is only moved, not changed.")
+    return None
+
+
+# --- v37: the game inside the macro window ("dock"). Gone from the Customize page since v43 (XinRosa, Dec 11: "we are
+# gonna remove window option next update ... not attached to it. So it doesnt interfere with rblx at all"): nothing
+# switches it on any more (see dock_boot). What is still used of it: dock_heal (a Roblox window an old macro left
+# without its title bar gets it back) and the window helpers above it. --------------------------------------------
 # (zinglebob, Dec 8: a paid macro he saw had "his screen inside the macro and the macro settings on the side and
 #  bottom"; XinRosa: yes, as a setting, off by default, with a choice of layouts.) When it is on, the Roblox window
 #  and this settings window sit in one window of the macro's (a plain window with a strip of status, log lines and
@@ -2109,15 +2214,17 @@ def dock_heal():
 
 
 def dock_boot():
-    """On start: the dock, if it was on the last time (said in the log when the screen is too small now)."""
+    """On start. v43: "Game inside the macro window" is gone. Where it was on, it is switched off in the saved
+    settings and the log says so once; the game and the macro are two ordinary windows."""
     try:
         cfg = C.load_user_config() or {}
         if cfg.get("dock"):
-            dock_apply(cfg)
-    except ValueError as exc:
-        C.log(f"!! {exc}: left off this time (Customize page)")
+            cfg_set({"dock": False})
+            C.log("\"Game inside the macro window\" was removed in version 43: the game and the macro are two "
+                  "ordinary windows now. New on the Customize page: \"Macro window next to the game\" (it puts the "
+                  "two side by side without touching Roblox).")
     except Exception as exc:
-        C.log(f"!! Game inside the macro window: couldn't start ({type(exc).__name__}: {exc}): left off")
+        C.log(f"(the old \"Game inside the macro window\" setting: {type(exc).__name__}: {exc})")
 
 
 def dock_release():
@@ -2189,8 +2296,9 @@ def run():
         print("The new window didn't open.")
         return True
     C.log("Window: open (" + ("Edge" if "edge" in os.path.basename(proc.args[0]).lower() else "Chrome") + ").")
+    C.SIDE["fn"] = side_place                                # (v43: the macro's window next to the game, at each start)
     dock_heal()                                              # (a Roblox window left without its title bar: back)
-    dock_boot()                                              # (v37: the game inside the macro window, if it was on)
+    dock_boot()                                              # (v43: "game inside the macro window" is gone: saved as off)
     ended = None
     while not (STATE.get("close") or window_closed(proc.poll() is not None, ended)):
         if proc.poll() is not None and ended is None:

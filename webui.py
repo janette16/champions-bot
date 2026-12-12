@@ -30,7 +30,13 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what End and the queue's gem step do (more 
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {44: [
+NOTES = {45: [
+    "The Ant Invasion gem farm could stand in the wrong place for hours. When the game is updated it moves you to a new server without the \"Disconnected\" box: you wake up in a town, and the macro kept \"farming\" there and counted the few gems that still come in by themselves. Now the farm watches its own gems: when they come in far slower than before for 10 minutes, it makes the trip to the boss again and tells you in Discord. It needs about 15 minutes at the boss first, to know what is usual. If the gems stay slow after two trips back, it takes that as the normal rate.",
+    "Reset Character (the Discord panel) could say \"can't tell what this screen is\" out in a town, with the Travel button right there: the Fast reader hadn't read the word Travel. It now looks for the Travel button the way the trips do, with the Standard reader as its backup.",
+    "Gem farm messages in Discord: with \"Every ... raids\" picked there are no raids to count during a gem farm, so nothing was posted. The gem farm now posts every 30 minutes by itself, with its screenshot. With \"Every ... minutes\" picked it is your number, as before. Raid messages are unchanged.",
+    "The preset \"1 Raid and Geto\" is now \"2 Raid and Geto\": two raids, then Geto, again and again (Queue page and the Discord panel). A queue you built yourself stays as it is.",
+    "New on the Customize page: Watch only, for a raid the macro doesn't know yet. You play by hand and the macro presses and clicks nothing. It keeps a picture of the game window every second, what it can read in it, and your key presses and clicks in Roblox, and packs it all into zip files in the macro folder (\"watch\"). Nothing is sent anywhere. It is how new raids get added without sending videos.",
+], 44: [
     "The chat: the macro now tells that the game's chat is on by its button at the top (the white, filled bubble), not only by reading the chat's words. An open chat covers the Travel button, and when its words couldn't be read the macro didn't close it: the trip found nothing of the Travel menu and could end with \"3 steps in a row did not work\". Now it closes the chat with a click on that lit button before a trip, also when the chat's window has faded away (it still blocks the Travel button then). A top bar with a microphone works too.",
     "New on Raids & Paths, under \"When a raid doesn't allow your team\": auto ability off, slot by slot. The round arrows on a champion's card are green when it uses its ability by itself; the game turns them green again for champions a team switch brings in. Tick the slots (1 to 5) that should have it off: right after the macro's own team switch it right-clicks that champion, clicks the green arrows on its info card (they turn red) and right-clicks it again. Arrows that are red already are left alone, and every step is checked on the screen: before it clicks, the card at the slot's place must show the slot's own number (so for now it needs five champions on the bar; with fewer, nothing is touched). \"Try it now\" next to the boxes does it right away, so you can see it work. Nothing is ticked unless you tick it.",
 ], 43: [
@@ -532,7 +538,7 @@ THANKS = {38: ("THANK YOU Bresiak and Alwin \U0001F49C", "for supporting me")}
 # version -> (the very big lines, English then Portuguese; the link under them; its name in OPEN_LINKS). Shown at
 # the very top of "What's new", once, like the thank-you.
 NEW_SERVER = (["JOIN THE NEW SERVER", "ENTRE NO NOVO SERVIDOR"], "https://discord.gg/kCBY9p6Y9z", "server")
-JOIN = {43: NEW_SERVER, 44: NEW_SERVER}
+JOIN = {43: NEW_SERVER, 44: NEW_SERVER, 45: NEW_SERVER}
 # v44 (XinRosa, Dec 11: "I want the JOIN NEW SERVER ... for the next few updates. I'll tell you when to remove it. Not
 # everyone joined"): the big box is on EVERY "What's new" from now on, whatever the version, until she says to take it
 # off. To take it off: set this to None (the versions listed in JOIN above then decide again).
@@ -643,7 +649,10 @@ def snapshot(since):
         "rec": {"armed": list(C.REC["armed"]) if C.REC["armed"] else None, "on": bool(C.REC["on"]),
                 "secs": round(time.perf_counter() - C.REC["t0"], 1) if C.REC["on"] else 0, "count": C.REC["count"],
                 "last": C.REC["last"]},
-        "ptest": bool(C.PTEST["on"]), "checks": checks(), "first": first_look(),
+        # (v45: Watch only runs as a job of its own, like a path test, but isn't one for the path editor)
+        "ptest": bool(C.PTEST["on"]) and not C.WATCH["on"], "checks": checks(), "first": first_look(),
+        "watch": {"on": bool(C.WATCH["on"]), "n": C.WATCH["n"], "keys": C.WATCH["keys"], "last": C.WATCH["last"],
+                  "secs": round(time.perf_counter() - C.WATCH["t0"]) if C.WATCH["on"] else 0},
         "free": {"on": bool(C.FREE_REC["on"]), "count": C.FREE_REC["count"], "last": C.FREE_REC["last"],
                  "secs": round(time.perf_counter() - C.FREE_REC["t0"], 1) if C.FREE_REC["on"] else 0,
                  "text": C.FREE_REC["text"], "file": C.FREE_REC["file"]},
@@ -732,6 +741,8 @@ def stop_all():
     elif C.FARMING:
         C.STOP.set()
         C.FARM_PRESSED.set()
+    elif C.WATCH["on"]:                  # (v45: Watch only: Stop ends and saves it, like its own button)
+        C.watch_stop()
 
 
 def later(fn, secs=0.3):
@@ -1326,6 +1337,10 @@ def do(req):
         roblox_front()
     elif a == "free_rec_stop":
         C.free_rec_stop(save=bool(req.get("save", True)))
+    elif a == "watch_start":            # v45: Watch only (Customize page)
+        C.watch_start()
+    elif a == "watch_stop":
+        C.watch_stop()
     elif a == "path_test_stop":
         C.path_test_stop()
     elif a == "ability_test":            # v44: the Raids & Paths page's "Try it now" (auto ability off for the ticked slots)

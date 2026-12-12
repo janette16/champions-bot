@@ -2810,6 +2810,94 @@ def afk_mode():
     return (SHARED.get("cfg") or {}).get("farm_mode", "sway") == "afk"
 
 
+# --- v45: the Ant Invasion farm notices that it isn't standing at the boss any more ----------------------------------
+# (XinRosa's other PC, Dec 12: the game updated from v1.1.0 to v1.1.3 and moved her to a new server, with no
+#  "Disconnected" box. She respawned in a town, and the farm "stood at the boss" there for hours: it jumped, clicked
+#  the AFK screen away and counted the gems that still came in by themselves, 4,080 an hour where the boss had given
+#  more than twice that. Nothing looked at where it stood. Her words: "shouldn't it go to the gem farm again after?")
+# How it tells: every 5 minutes of standing it notes the gems per hour of those 5 minutes. Once it has 3 notes (15
+# minutes at the boss), a new one below 60% of their middle value counts as slow (the middle value, so one lucky or
+# unlucky stretch changes nothing). Two slow ones in a row, 10 minutes: the trip to the boss again. At most twice, 20
+# minutes apart; if the gems are still slow after that, the game gives less now (an event ended, another team) and
+# the slow rate is the normal one from there.
+MOVED = {"rates": [], "t0": None, "g0": None, "seen": 0.0, "low": 0, "tries": 0, "trip_t": -1e9, "due": False,
+         "base": None, "rate": None, "keep": False}
+MOVED_SAMPLE = 300.0      # seconds of standing per note
+MOVED_MIN = 3             # notes before a slow one can be told
+MOVED_FRACTION = 0.6      # below this share of the usual rate = slow
+MOVED_TRIES = 2           # trips back before the slow rate is taken as normal
+MOVED_GAP = 1200.0        # seconds between two trips back
+MOVED_KEEP = 24           # notes kept (the last 2 hours)
+
+
+def moved_reset():
+    MOVED.update(rates=[], t0=None, g0=None, seen=0.0, low=0, tries=0, trip_t=-1e9, due=False, base=None, rate=None,
+                 keep=False)
+
+
+def moved_window(now=None):
+    """A new 5 minutes start here (after a trip: its seconds without gems aren't the boss's rate)."""
+    now = mono() if now is None else now
+    MOVED.update(t0=now, g0=GEMS.get("last"), seen=now)
+
+
+def moved_tick(now=None):
+    """Called about once a second while the Ant Invasion farm stands at the boss. "trip": the gems have come in far
+    slower than before for 10 minutes, go back to the boss. "back": they are as before again after such a trip.
+    "settled": still slow after the trips, taken as normal now. Else None. MOVED["rate"] / ["base"]: the last 5
+    minutes' gems per hour and the usual ones."""
+    now = mono() if now is None else now
+    gap = now - MOVED["seen"] > 30.0          # (the farm wasn't standing: Geto, a rejoin, a pause: a new 5 minutes)
+    MOVED["seen"] = now
+    g = GEMS.get("last")
+    if gap or MOVED["t0"] is None or MOVED["g0"] is None or g is None:
+        MOVED.update(t0=now, g0=g)
+        return None
+    if now - MOVED["t0"] < MOVED_SAMPLE:
+        return None
+    secs, g0 = now - MOVED["t0"], MOVED["g0"]
+    MOVED.update(t0=now, g0=g)
+    if now - (GEMS.get("last_t") or -1e9) > 60.0 or g < g0:
+        return None            # (the gem number wasn't read lately, or the count began again: no note from this)
+    rate = (g - g0) * 3600.0 / secs
+    rates = MOVED["rates"]
+    if len(rates) < MOVED_MIN:
+        rates.append(rate)
+        return None
+    mid = sorted(rates)
+    base = mid[len(mid) // 2] if len(mid) % 2 else (mid[len(mid) // 2 - 1] + mid[len(mid) // 2]) / 2.0
+    MOVED.update(base=base, rate=rate)
+    if base <= 0 or rate >= MOVED_FRACTION * base:
+        was = MOVED["tries"]
+        MOVED.update(low=0, tries=0)
+        rates.append(rate)
+        del rates[:-MOVED_KEEP]
+        return "back" if was else None
+    MOVED["low"] += 1
+    if MOVED["low"] < 2:
+        return None
+    if MOVED["tries"] >= MOVED_TRIES:
+        MOVED.update(rates=[rate], low=0, tries=0)
+        return "settled"
+    if now - MOVED["trip_t"] < MOVED_GAP:
+        return None
+    MOVED.update(tries=MOVED["tries"] + 1, trip_t=now, low=0)
+    return "trip"
+
+
+FARM_POST_MINUTES = 30.0     # v45: the gem farm's own Discord messages with "Every N raids" picked (see below)
+
+
+def farm_post_every(cfg):
+    """Seconds between the gem farm's own Discord messages. v45 (XinRosa, Dec 12: gem farm only from the panel, no
+    message all night: "I thought it'd show like it always does with raids ... every 30 minutes would send a
+    screenshot if set to gem farm only"): with "Every N raids" picked the gem farm has no raids to count, so it
+    posts every 30 minutes by itself; with "Every N minutes" it is that number, as before."""
+    if cfg.get("webhook_mode", "raids") == "minutes":
+        return max(1.0, float(cfg.get("webhook_minutes", 30) or 30)) * 60
+    return FARM_POST_MINUTES * 60
+
+
 def farm_name():
     return ("Ant Invasion farm" if afk_mode() else "Camp points" if points_mode() else "Camp farm" if three_camps()
             else "Rooftop farm")
@@ -3981,6 +4069,13 @@ def reset_to_champion(sct, hwnd, rect):
         forfeit = logic.has_phrase(lines, "forfeit", 0.8)
         travel = logic.has_phrase(lines, "travel", 0.8)
         results = logic.has_phrase(lines, "results", 0.8)
+        if not (ret or forfeit or travel or results) and not logic.has_phrase(lines, "leave run", 0.8):
+            # v45 (XinRosa's other PC, Dec 12 04:43: out in a town with the Travel button on screen, and twice
+            # "can't tell what this screen is": the Fast reader hadn't read the word Travel there. A minute later
+            # the trip's own look at the button said "the Fast reader didn't read 'travel': the Standard reader
+            # found it"). Before giving up, the Travel button is looked for the way the trip does it: its piece of
+            # the window, and the Standard reader when the Fast one misses it.
+            travel = travel_button_seen(sct, rect)
 
         if ret and (logic.has_phrase(lines, "retry", 0.8) or logic.has_phrase(lines, "next tier", 0.8) or results):
             a, b, c, d = ret
@@ -7171,6 +7266,22 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
             farm = SHARED.get("farm") or {}
             t_farm += mono() - geto_at             # (v26: the trip to Geto doesn't count as farming minutes)
             continue
+        if MOVED["due"] and FARMING and not REJOINING["on"] and not REJOIN.get("pending"):
+            # v45: the Ant Invasion farm found the gems coming in far slower than before (moved away from the
+            # boss, see MOVED): the trip again, from here, where the queue has the keyboard and mouse
+            MOVED["due"] = False
+            if spot == "ant_boss" and not roof:
+                log("Queue: gem farm: the trip to the boss again")
+                MOVED["keep"] = True
+                bot_mode(want_farm=False)
+                GEM_STOOD["t"] = -1e9
+                if not trip(False):
+                    MOVED["keep"] = False
+                    street_mode(False)
+                    return False
+                bot_mode(want_farm=True)
+                farm = SHARED.get("farm") or {}
+                continue
         if mono() - told > 300:
             told = mono()
             log(f"Queue: gem farm {int((mono() - t_farm) // 60)} min"
@@ -7240,7 +7351,8 @@ GETO_MIN_LEFT = 60           # an "until xx:00" gem step starts no Geto trip wit
 # switch for this run: True = a Gem farm step leaves for Geto whenever he is back, whatever the saved switch says).
 QUEUE_PRESETS = {
     "geto_gem": ("Geto and Gem farm", [{"type": "geto"}, {"type": "gem", "minutes": 5}], True),
-    "raid_geto": ("1 Raid and Geto", [{"type": "raid", "until": "raids", "n": 1}, {"type": "geto"}], False),
+    # (v45, XinRosa, Dec 11: "make the 1 Raid and Geto preset into 2 Raid and Geto": two raids, then Geto)
+    "raid_geto": ("2 Raid and Geto", [{"type": "raid", "until": "raids", "n": 2}, {"type": "geto"}], False),
 }
 
 
@@ -10663,6 +10775,275 @@ def path_test(keys, what, start=0.0):
     threading.Thread(target=run, daemon=True, name="path-test").start()
 
 
+# --- v45: Watch only, for a raid the macro doesn't know yet ---------------------------------------------------------
+# (XinRosa, Dec 12, about the Holiday Raid: "maybe turn the macro on but not make it do anything, and it only sees /
+#  reads my screen while I'm doing it ... for new raids, instead of me sending you clips and pics, I can do the new
+#  raid manually while it watches me and saves things like 9 areas or 10+ enemies or new cards".)
+# While it is on, the macro sends nothing to the game: no click, no key, no mouse move, and Roblox isn't brought to
+# the front (that takes a made-up Alt tap). Only the window is set to its one size, once, at the start, as every
+# start does. Once a second: a picture of the game window, and what the readers make of that very picture (the top
+# bar by the reader in use and by the Standard reader, and every piece of text on the window). In between: the keys
+# pressed and the mouse clicks made in Roblox, with their times. Stop packs it into zip files of 150 MB at most
+# (watch\watch_<date>_<time>_1.zip, _2.zip ...) in the macro folder. Nothing is sent anywhere.
+WATCH = {"on": False, "n": 0, "t0": 0.0, "last": "", "files": [], "keys": 0}
+WATCH_DIR = ROOT / "watch"
+WATCH_MAX = 20 * 60.0                # seconds: after this it stops and saves by itself
+WATCH_PART = 150 * 1024 * 1024       # bytes in one zip file at most
+WATCH_KEYS = ("w", "a", "s", "d", "q", "e", "r", "t", "f", "1", "2", "3", "4", "5", "space", "shift")
+WATCH_MOUSE = {"left": 0x01, "right": 0x02, "middle": 0x04}
+WATCH_WHAT = "Watch only run"
+WATCH_GONE = 15.0                    # seconds without Roblox's window (closed, minimized) before it ends
+
+
+def watch_start():
+    """The Customize page's "Start watching"."""
+    if WATCH["on"]:
+        raise ValueError("it is watching already")
+    if running_now() or REC["armed"] or FREE_REC["on"] or CAMERA_TEST["on"]:
+        raise ValueError("stop what is running first")
+    hwnd = find_roblox_window()
+    if not hwnd:
+        raise ValueError("Roblox isn't open")
+    try:
+        import shutil
+        free = shutil.disk_usage(str(ROOT)).free
+    except (OSError, ValueError):
+        free = None
+    if free is not None and free < 2 * 1024 ** 3:
+        raise ValueError("less than 2 GB is free on this drive: Watch only needs room for its pictures")
+    STOP.clear()
+    WATCH.update(on=True, n=0, t0=time.perf_counter(), last="", files=[], keys=0)
+    PTEST.update(on=True, what=WATCH_WHAT)       # (nothing else starts on top of it; the stop keys end it)
+    threading.Thread(target=watch_run, args=(hwnd,), daemon=True, name="watch").start()
+
+
+def watch_stop():
+    """The page's "Stop & save" (a stop key does the same)."""
+    WATCH["on"] = False
+
+
+def watch_read(img, n):
+    """What the readers make of this picture, as text lines for frames.txt. The top bar reader keeps count of how
+    well its shapes fit on this PC and gives them up for the run when they don't (BAR, BAR_WEAK): a raid it doesn't
+    know must not count there, so both are put back as they were."""
+    out = []
+    keep_bar, keep_weak = dict(BAR), dict(BAR_WEAK)
+    fast = READER["use"] == "fast"
+    try:
+        looks = [("top bar, the reader in use (" + READER["use"] + ")", {})]
+        if fast:
+            looks.append(("top bar, Standard reader", {"read": standard_lines, "fast": False}))
+        for label, kw in looks:
+            try:
+                hud, lines = read_hud(img, **kw)
+                title = hud.get("title")
+                shown = "none" if not title else "Boss" if title[0] == "boss" else f"Stage {title[1]}"
+                out.append(f"-- {label}: title {shown}, enemies {hud.get('enemies')}, area {hud.get('area')}, "
+                           f"time {hud.get('timer')}" + (f", skull as read: {hud.get('skull_raw')}" if hud.get("skull_raw") else ""))
+                out += [f"   {tuple(int(v) for v in r)}  {text}" for text, r in lines]
+            except Stopped:
+                raise
+            except Exception as exc:
+                out.append(f"-- {label}: couldn't be read ({type(exc).__name__}: {exc})")
+        looks = [("whole window, the reader in use (" + READER["use"] + ")", read_lines)]
+        if fast and n % 5 == 1:
+            looks.append(("whole window, Standard reader (every 5th picture)", standard_lines))
+        for label, read in looks:
+            try:
+                lines = read(img)
+                out.append(f"-- {label}: {len(lines)} pieces of text")
+                out += [f"   {tuple(int(v) for v in r)}  {text}" for text, r in lines]
+            except Stopped:
+                raise
+            except Exception as exc:
+                out.append(f"-- {label}: couldn't be read ({type(exc).__name__}: {exc})")
+    finally:
+        # (only the counts are put back: the bar's shapes, once unpacked, stay unpacked)
+        BAR.update(misses=keep_bar.get("misses", 0), told=keep_bar.get("told", False))
+        BAR_WEAK.clear()
+        BAR_WEAK.update(keep_weak)
+    return out
+
+
+def watch_keys(t0, events, done):
+    """Its own thread: the keys of WATCH_KEYS and the mouse buttons, as they are pressed while Roblox is the window
+    in front. events gets [seconds since t0, "KEY" / "MOUSE", name, seconds held, x, y] (x, y: where in the game
+    window, mouse only). It only asks Windows whether a key is down: nothing is sent."""
+    vks = {key: (VK_SHIFT if key == "shift" else user32.MapVirtualKeyW(0x39 if key == "space" else US_SCAN[key], 3))
+           for key in WATCH_KEYS}
+    down, front, front_at, rect = {}, None, -1e9, None
+    while not done.is_set():
+        now = time.perf_counter()
+        if now - front_at > 0.1:
+            front, front_at = foreground_roblox(), now
+            rect = client_rect(front) if front else None
+        for kind, names in (("KEY", vks), ("MOUSE", WATCH_MOUSE)):
+            for name, vk in names.items():
+                is_down = _down(vk)
+                if is_down and (kind, name) not in down:
+                    if not front:
+                        continue                 # (pressed somewhere else: not the game's)
+                    x = y = None
+                    if kind == "MOUSE":
+                        pt = wintypes.POINT()
+                        user32.GetCursorPos(ctypes.byref(pt))
+                        if not rect or not (0 <= pt.x - rect["left"] < rect["width"]
+                                            and 0 <= pt.y - rect["top"] < rect["height"]):
+                            continue             # (a click outside the game's picture: its title bar, another window)
+                        x, y = pt.x - rect["left"], pt.y - rect["top"]
+                    down[(kind, name)] = (now, x, y)
+                elif not is_down and (kind, name) in down:
+                    t, x, y = down.pop((kind, name))
+                    events.append([round(t - t0, 3), kind, name, round(max(0.01, now - t), 3), x, y])
+                    WATCH["keys"] = len(events)
+        time.sleep(0.003)
+    now = time.perf_counter()
+    for (kind, name), (t, x, y) in down.items():
+        events.append([round(t - t0, 3), kind, name, round(max(0.01, now - t), 3), x, y])
+
+
+def watch_keys_text(events):
+    lines = ["# XinRosa Macro, Watch only: what was pressed in Roblox. Seconds count from the same moment as in frames.txt.",
+             "# seconds|KEY|name|seconds held", "# seconds|MOUSE|button|seconds held|x,y in the game window"]
+    for at, kind, name, held, x, y in sorted(events, key=lambda e: e[0]):
+        lines.append(f"{at:.3f}|{kind}|{name}|{held:.3f}" + (f"|{x},{y}" if kind == "MOUSE" else ""))
+    return "\n".join(lines) + "\n"
+
+
+def watch_pack(folder, stamp):
+    """The folder's files into zip files of WATCH_PART at most (the text files first, in the first one); the
+    pictures are stored as they are (they are packed already). Returns the zip files' names."""
+    files = sorted(p for p in folder.iterdir() if p.is_file())
+    files.sort(key=lambda p: (p.suffix != ".txt", p.name))
+    parts, part, size = [], None, 0
+    try:
+        for p in files:
+            n = p.stat().st_size
+            if part is None or (size and size + n > WATCH_PART):
+                if part is not None:
+                    part.close()
+                name = f"watch_{stamp}_{len(parts) + 1}.zip"
+                part, size = zipfile.ZipFile(WATCH_DIR / name, "w", zipfile.ZIP_STORED), 0
+                parts.append(name)
+            part.write(p, p.name)
+            size += n
+    finally:
+        if part is not None:
+            part.close()
+    return parts
+
+
+def watch_save(path, ext, img, *params):
+    """A picture into a file. Packed in memory and written as bytes: OpenCV's own file writing fails, without a
+    word, where the folder's name has letters outside English (a Windows user name with an accent)."""
+    ok, buf = cv2.imencode(ext, img, list(params))
+    if not ok:
+        raise ValueError(f"the picture couldn't be packed as {ext}")
+    path.write_bytes(buf.tobytes())
+
+
+def watch_run(hwnd):
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    folder = WATCH_DIR / f"watch_{stamp}"
+    events, done = [], threading.Event()
+    why, notes, t0, size_note = "you stopped it", None, time.perf_counter(), ""
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        start_window(hwnd)                       # (the window's one size; nothing is sent to the game)
+        time.sleep(0.5)
+        rect = client_rect(hwnd)
+        if rect and (rect["width"], rect["height"]) != FIXED_SIZE:
+            size_note = (f" The game window is {rect['width']}x{rect['height']}, not {FIXED_SIZE[0]}x{FIXED_SIZE[1]}: "
+                         "the pictures are taken as it is.")
+        log("Watch only is ON: play by hand, the macro presses and clicks nothing. A picture of the game window is "
+            "kept every second, with what the macro can read in it and your key presses and clicks in Roblox. "
+            f"{keep(hotkey_name('raid')) if hotkey('raid')['vk'] else 'A stop key'} or Stop & save (Customize page) ends it; "
+            f"{WATCH_MAX / 60:.0f} minutes at most." + size_note)
+        t0 = time.perf_counter()
+        WATCH["t0"] = t0
+        threading.Thread(target=watch_keys, args=(t0, events, done), daemon=True, name="watch-keys").start()
+        notes = open(folder / "frames.txt", "w", encoding="utf-8")
+        notes.write("XinRosa Macro, Watch only: what the macro read in each picture (NNNNN.jpg). Places are in the "
+                    "game window, (left, top, right, bottom).\n")
+        last_png, last_small, gone = -1e9, None, None
+        with mss.MSS() as sct:
+            while WATCH["on"] and not STOP.is_set():
+                t = time.perf_counter() - t0
+                if t > WATCH_MAX:
+                    why = f"{WATCH_MAX / 60:.0f} minutes were up"
+                    break
+                rect = client_rect(hwnd) if user32.IsWindow(hwnd) else None
+                if not rect:
+                    gone = t if gone is None else gone
+                    if t - gone > WATCH_GONE:
+                        why = "Roblox's window was gone (closed or minimized)"
+                        break
+                    time.sleep(0.5)
+                    continue
+                gone = None
+                img = cv2.cvtColor(np.asarray(sct.grab(rect)), cv2.COLOR_BGRA2BGR)
+                n = WATCH["n"] + 1
+                h, w = img.shape[:2]
+                watch_save(folder / f"{n:05d}.jpg", ".jpg", img, cv2.IMWRITE_JPEG_QUALITY, 90)
+                watch_save(folder / f"{n:05d}_bar.png", ".png", img[0:int(0.17 * h), int(0.25 * w):int(0.75 * w)])
+                small = cv2.resize(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (160, 90), interpolation=cv2.INTER_AREA)
+                if t - last_png >= 5.0 and (last_small is None or float(cv2.absdiff(small, last_small).mean()) > 6.0):
+                    # (the whole window with every pixel as it is, every 5 seconds, when the picture has changed)
+                    watch_save(folder / f"{n:05d}.png", ".png", img)
+                    last_png, last_small = t, small
+                WATCH["n"] = n
+                notes.write(f"\n=== {n:05d}  {t:.2f} s  {w}x{h}\n" + "\n".join(watch_read(img, n)) + "\n")
+                notes.flush()
+                while WATCH["on"] and not STOP.is_set() and time.perf_counter() - t0 < t + 1.0:
+                    time.sleep(0.02)
+    except Stopped:
+        pass
+    except Exception as exc:
+        why = f"something went wrong ({type(exc).__name__}: {exc})"
+        log(f"!! Watch only: {type(exc).__name__}: {exc}")
+    finally:
+        done.set()
+        time.sleep(0.05)
+        secs, n = time.perf_counter() - t0, WATCH["n"]
+        try:
+            if notes is not None:
+                notes.close()
+            (folder / "keys.txt").write_text(watch_keys_text(events), encoding="utf-8")
+            try:
+                version = (ROOT / "version.txt").read_text(encoding="utf-8").strip()
+            except OSError:
+                version = "?"
+            (folder / "info.txt").write_text(
+                f"XinRosa Macro V{version}, Watch only\nstarted {stamp}\npictures {n} in {secs:.0f} s\n"
+                f"ended because {why}\nreader in use: {READER['use']}\nwindow size wanted: {FIXED_SIZE[0]}x{FIXED_SIZE[1]}\n"
+                f"keys watched: {', '.join(WATCH_KEYS)} and the mouse buttons (only while Roblox was in front)\n"
+                f"key presses and clicks: {len(events)}\n", encoding="utf-8")
+            if n:
+                parts = watch_pack(folder, stamp)
+                mb = sum((WATCH_DIR / p).stat().st_size for p in parts) / 1048576
+                for p in folder.iterdir():
+                    p.unlink()
+                folder.rmdir()
+                WATCH.update(files=parts, last=f"Saved {n} pictures ({mb:.0f} MB) in the macro folder: watch\\{parts[0]}"
+                             + (f" to _{len(parts)}.zip" if len(parts) > 1 else ""))
+                log(f"Watch only is OFF ({why}): {n} pictures and {len(events)} key presses and clicks, {mb:.0f} MB, saved "
+                    f"in the macro folder as watch\\{parts[0]}" + (f" to _{len(parts)}.zip ({len(parts)} files)" if len(parts) > 1 else "")
+                    + ". Nothing was sent anywhere.")
+            else:
+                for p in folder.iterdir():
+                    p.unlink()
+                folder.rmdir()
+                WATCH.update(files=[], last="Nothing was saved: no picture could be taken")
+                log(f"Watch only is OFF ({why}): no picture could be taken, nothing was saved.")
+        except Exception as exc:
+            WATCH["last"] = f"Couldn't pack it ({type(exc).__name__}); the pictures are in watch\\watch_{stamp}"
+            log(f"!! Watch only: couldn't pack the pictures ({type(exc).__name__}: {exc}). They are in the macro "
+                f"folder, watch\\watch_{stamp}.")
+        WATCH["on"] = False
+        PTEST.update(on=False, what="path test")
+        STOP.clear()
+
+
 def ability_test():
     """v44, the Raids & Paths page's "Try it now": auto ability off for the ticked slots, right now, in the game as
     it stands (no team switch needed to see it work). A stop key, or the window's Stop, ends it."""
@@ -11018,7 +11399,7 @@ DISCORD_GATEWAY = "wss://gateway.discord.gg/?v=10&encoding=json"
 PANEL_MODES = (("queue", "Queue", "Your own steps from the Queue page"),
                ("gemtrip", "Gem farm only", "The farm picked on the Gem Farm page, non-stop"),
                ("geto_gem", "Geto and Gem farm", "Geto first, then the gem farm, back to Geto every time he is alive"),
-               ("raid_geto", "1 Raid and Geto", "One raid, then Geto, and again. Gems when the hour's wins are used"),
+               ("raid_geto", "2 Raid and Geto", "Two raids, then Geto, and again. Gems when the hour's wins are used"),
                ("autoraid", "15 Raids then gem farm until Raid reset",
                 "The hour's 15 raids, then the gem farm until xx:00, and again"))
 # v33 (XinRosa, Dec 7: "have it where you can switch between Small chest and Both chests from the panel")
@@ -14182,6 +14563,11 @@ def main():
                 return
             if mode == "afk":
                 farm.update(afk_check=mono(), afk_look=mono(), afk_jump=mono())
+                if MOVED.get("keep"):            # (v45: the queue's trip back to the boss: what was usual is kept)
+                    MOVED["keep"] = False
+                    moved_window()
+                else:
+                    moved_reset()
                 log("Ant Invasion farm is ON: standing at the boss with auto attack on (your champions fight what "
                     "comes in range). F6 turns it off.")
                 set_title()
@@ -14491,8 +14877,10 @@ def main():
             rejoin_now(f"every {float(cfg.get('rejoin_every_min', 0)):g} min", hwnd, planned=True)
             return
         now = mono()
+        moved = None
         with mss.MSS() as s5:
             gems_tick(s5, rect)
+            moved = moved_tick(now)              # (v45: still at the boss? told by the gems coming in)
             if now - farm.get("afk_check", 0.0) > 30.0:
                 farm["afk_check"] = now
                 spot_afk = afk_screen_spot(s5, rect)
@@ -14514,14 +14902,48 @@ def main():
                 if focus(hwnd):
                     log(f"{farm_name()}: a jump (so Roblox doesn't see you as away)")
                     tap_key("space")
-        if cfg.get("webhook_mode", "raids") == "minutes":
-            every = max(1.0, float(cfg.get("webhook_minutes", 30) or 30)) * 60
-            if not farm.get("wh_last"):
-                farm["wh_last"] = mono()
-            elif mono() - farm["wh_last"] >= every:
-                farm["wh_last"] = mono()
-                farm_webhook(cfg, hwnd, farm, "Gem farm \u00b7 Ant Invasion")
+        if moved is not None:
+            moved_said(moved, hwnd, rect)
+            if moved == "trip":
+                return
+        every = farm_post_every(cfg)             # (v45: also with "Every N raids" picked: every 30 minutes then)
+        if not farm.get("wh_last"):
+            farm["wh_last"] = mono()
+        elif mono() - farm["wh_last"] >= every:
+            farm["wh_last"] = mono()
+            farm_webhook(cfg, hwnd, farm, "Gem farm \u00b7 Ant Invasion")
         pause(1.0)
+
+    def moved_said(what, hwnd, rect):
+        """v45: what moved_tick found, said in the log and in Discord; "trip": back to the boss (the queue's gem
+        step does that trip itself, it has the keyboard and mouse there)."""
+        rate, base = MOVED.get("rate") or 0.0, MOVED.get("base") or 0.0
+        if what == "back":
+            log(f"{farm_name()}: back at the boss, the gems come in as before ({rate:,.0f} an hour)")
+            return
+        if what == "settled":
+            log(f"{farm_name()}: the gems still come in slower than before after going back to the boss "
+                f"{MOVED_TRIES} times ({rate:,.0f} an hour): this is taken as the normal rate from here")
+            return
+        if what != "trip":
+            return
+        if gem_spot() != "ant_boss" and not QUEUE["on"]:
+            return                               # (another farm is picked on the Gem Farm page now: no trip from here)
+        log(f"!! {farm_name()}: the gems come in much slower than before ({rate:,.0f} an hour now, about "
+            f"{base:,.0f} before). It looks like you were moved away from the boss (a game update does that): "
+            "going back to the boss")
+        try:
+            rejoin_webhook(cfg, "Gem farm: moved away from the boss?",
+                           f"Gems come in at {rate:,.0f} an hour now, about {base:,.0f} before.\n"
+                           "Going back to the boss.", 0xFFB84D, hwnd)
+        except Exception as exc:
+            log(f"!! Webhook (gem farm): {type(exc).__name__}: {exc}")
+        if QUEUE["on"]:
+            MOVED["due"] = True
+            return
+        trip_or_rejoin(hwnd, rect)
+        farm.update(afk_check=mono(), afk_look=mono(), afk_jump=mono())
+        moved_window()
 
     def camps_cycle():
         """One camp: click it, then the moment the units dash back to the roof (the camp is dead) go on to the next
@@ -14981,14 +15403,14 @@ def main():
                     log(f"{farm_name()}: {camp_name(i)}: no 'done' sign after {el:.0f}s (fight never ended / camp "
                         f"not there?): next camp")
                     break
-        if cfg.get("webhook_mode", "raids") == "minutes":
-            # "Every N minutes" in Tune also for the gem farm (before: only raids, at their results screen)
-            every = max(1.0, float(cfg.get("webhook_minutes", 30) or 30)) * 60
-            if not farm.get("wh_last"):
-                farm["wh_last"] = mono()
-            elif mono() - farm["wh_last"] >= every:
-                farm["wh_last"] = mono()
-                farm_webhook(cfg, hwnd, farm, f"Gem farm · {farm.get('done', 0) * 4} kills so far")
+        # "Every N minutes" in Tune also for the gem farm (before: only raids, at their results screen); v45: with
+        # "Every N raids" picked the gem farm posts every 30 minutes by itself (farm_post_every)
+        every = farm_post_every(cfg)
+        if not farm.get("wh_last"):
+            farm["wh_last"] = mono()
+        elif mono() - farm["wh_last"] >= every:
+            farm["wh_last"] = mono()
+            farm_webhook(cfg, hwnd, farm, f"Gem farm · {farm.get('done', 0) * 4} kills so far")
         reset_at = int(cfg.get("street_reset_kills", 0) or 0)
         if (reset_at > 0 and cfg.get("farm_mode") == "camps3" and farm.get("round_camps", 0) * 4 >= reset_at):
             farm["resets"] = farm.get("resets", 0) + 1

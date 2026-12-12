@@ -796,7 +796,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
       <div class="pbar">
         <button class="btn small" data-qpreset="gem">Gem farm only</button>
         <button class="btn small" data-qpreset="geto_gem">Geto and Gem farm</button>
-        <button class="btn small" data-qpreset="raid_geto">1 Raid and Geto</button>
+        <button class="btn small" data-qpreset="raid_geto">2 Raid and Geto</button>
         <button class="btn small" data-qpreset="raids_gem">15 Raids then gem farm until Raid reset</button>
       </div>
       <p class="help" id="q-preset-about">Pick one and its steps appear below; you can still change them by hand. Nothing starts until you press <span data-key="queue">F5</span>.</p>
@@ -1047,7 +1047,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
       </div>
       <div class="card">
         <h2>When to post</h2>
-        <label class="opt" data-search="webhook every raids"><input type="radio" name="webhook_mode" value="raids" data-g="webhook" data-k="webhook_mode"><span>Every <input class="in num" id="webhook_raids" data-g="webhook" data-k="webhook_raids" inputmode="numeric" aria-label="Raids between posts" style="margin:0 6px"> raids</span></label>
+        <label class="opt" data-search="webhook every raids gem farm 30 minutes"><input type="radio" name="webhook_mode" value="raids" data-g="webhook" data-k="webhook_mode"><span>Every <input class="in num" id="webhook_raids" data-g="webhook" data-k="webhook_raids" inputmode="numeric" aria-label="Raids between posts" style="margin:0 6px"> raids<small>During the gem farm, where there are no raids to count: every 30 minutes.</small></span></label>
         <label class="opt" data-search="webhook every minutes gem farm"><input type="radio" name="webhook_mode" value="minutes" data-g="webhook" data-k="webhook_mode"><span>Every <input class="in num" id="webhook_minutes" data-g="webhook" data-k="webhook_minutes" inputmode="numeric" aria-label="Minutes between posts" style="margin:0 6px"> minutes<small>Also during the gem farm.</small></span></label>
         <div class="row" data-search="webhook screenshot picture"><label for="webhook_shot">Include a screenshot</label><span class="sw"><input type="checkbox" id="webhook_shot" data-g="webhook" data-k="webhook_shot"><span></span></span></div>
         <div class="row" data-search="webhook alert losses stuck"><label for="webhook_alerts">Alert: 3 losses in a row, or stuck</label><span class="sw"><input type="checkbox" id="webhook_alerts" data-g="webhook" data-k="webhook_alerts"><span></span></span></div>
@@ -1159,6 +1159,16 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
       <div class="row"><label for="ref_pics">Save reference pictures<br><small class="unit">For the faster screen reading that is coming: one picture of the game window at each moment it needs (the stage bar, the skull, the buttons, the Auto button, Geto).</small></label><span class="sw"><input type="checkbox" id="ref_pics" data-g="refpics" data-k="ref_pics"><span></span></span></div>
       <div class="note" data-note="refpics"></div>
       <p class="help">Off unless you turn it on. The pictures go into the macro folder, <code>shots\v38</code>, one of each moment (about 150 MB once every raid has been played); only the Roblox window, and nothing is sent anywhere. It doesn't change how the macro plays. Turn it off again once you have them.</p>
+    </div>
+    <div class="card" data-search="watch only new raid by hand pictures read keys clicks zip holiday">
+      <h2>Watch only <small>for a raid the macro doesn't know yet</small></h2>
+      <div class="row">
+        <span class="lab">You play by hand. The macro presses and clicks nothing: it only keeps a picture of the game window every second, what it can read in it, and your key presses and clicks in Roblox.</span>
+        <button class="btn small acc" id="watch-btn">Start watching</button>
+      </div>
+      <div class="banner" id="watch-banner" hidden></div>
+      <div class="note" id="n-watch"></div>
+      <p class="help">Open the new raid's town first, then press Start watching and click on Roblox. Play the whole raid as you normally would, up to its results screen, then press Stop &amp; save (or your Raid macro key, F7 unless you changed it). Everything is packed into zip files in the macro folder, <code>watch</code>; a raid of 10 minutes is about 300 MB. 20 minutes at most. Nothing is sent anywhere. For raids that already work, use Save reference pictures above instead.</p>
     </div>
   </section>
 
@@ -1477,14 +1487,14 @@ document.addEventListener("click", e => {
   qsave("Added: " + stepName(s)).then(() => { if ($("#n-queue").classList.contains("bad")) { qsteps = before; drawQueue(); } });
 });
 
-/* ---- queue presets (v26): ready-made step lists. Three of them also set the Geto switch (Options below); "1 Raid and Geto" leaves it to the steps (v34: a Geto step coming in switches it on, see qsave) ---- */
+/* ---- queue presets (v26): ready-made step lists. Three of them also set the Geto switch (Options below); "2 Raid and Geto" (v45; "1 Raid and Geto" before) leaves it to the steps (v34: a Geto step coming in switches it on, see qsave) ---- */
 const QPRESETS = {
   gem: { name: "Gem farm only", steps: [{ type: "gem", minutes: 0 }], geto: false,
          about: "Gem farm only: the farm picked on the Gem Farm page, non-stop. It never leaves for Geto (the Geto switch in Options is off now)." },
   geto_gem: { name: "Geto and Gem farm", steps: [{ type: "geto" }, { type: "gem", minutes: 5 }], geto: true,
               about: "Geto and Gem farm: Geto first, then the gem farm, and back to Geto every time he is alive again, about every 5 minutes (the Geto switch in Options is on now)." },
-  raid_geto: { name: "1 Raid and Geto", steps: [{ type: "raid", until: "raids", n: 1 }, { type: "geto" }],
-               about: "1 Raid and Geto: one raid, then Geto, again and again. When the hour's 15 wins are used up it farms gems until xx:00 and still goes to Geto." },
+  raid_geto: { name: "2 Raid and Geto", steps: [{ type: "raid", until: "raids", n: 2 }, { type: "geto" }],
+               about: "2 Raid and Geto: two raids, then Geto, again and again. When the hour's 15 wins are used up it farms gems until xx:00 and still goes to Geto." },
   raids_gem: { name: "15 Raids then gem farm until Raid reset", steps: [{ type: "raid", until: "wins" }, { type: "gem", until: "hour" }], geto: false,
                about: "15 Raids then gem farm until Raid reset: raids until the hour's 15 wins are used, then the gem farm until xx:00 when the wins are back, again and again (the same loop as F4). It never leaves for Geto (the Geto switch in Options is off now)." },
 };
@@ -2127,6 +2137,28 @@ $("#free-rec").onclick = async () => {
   const r = await post({ a: S && S.free.on ? "free_rec_stop" : "free_rec_start" }); if (!r.ok) note("free", r.error, "bad");
 };
 $("#free-cancel").onclick = () => post({ a: "free_rec_stop", save: false });
+/* ---- v45: Watch only (Customize page) ---- */
+let watchAt = 0, watchWas = false;
+$("#watch-btn").onclick = async () => {
+  if (Date.now() - watchAt < 1200) return;                // (a double click is one click)
+  watchAt = Date.now();
+  const r = await post({ a: S && S.watch && S.watch.on ? "watch_stop" : "watch_start" });
+  if (!r.ok) note("watch", r.error, "bad"); else note("watch", "", "");
+};
+function paintWatch(s) {
+  const w = s.watch || { on: false, n: 0, keys: 0, secs: 0, last: "" }, b = $("#watch-banner"), rk = s.keys && s.keys.raid;
+  setText("watch-btn", w.on ? "\u25A0 Stop & save" : "Start watching");
+  b.hidden = !w.on;
+  if (w.on) {
+    b.className = "banner rec";
+    const m = Math.floor(w.secs / 60), sec = String(w.secs % 60).padStart(2, "0");
+    setText(b, "Watching\u2026 " + m + ":" + sec + " \u00b7 " + w.n + (w.n === 1 ? " picture" : " pictures") + " \u00b7 " + w.keys + (w.keys === 1 ? " key press or click" : " key presses and clicks") + ". The macro presses nothing. Stop & save here" + (rk && rk !== "None" ? ", or " + rk + "." : "."));
+  } else if (watchWas && w.last) {                       // (it stays up: where the zip files are)
+    const n = $("#n-watch"); clearTimeout(noteTimers.watch);
+    n.textContent = w.last; n.className = "note " + (w.last.startsWith("Saved") ? "ok" : "bad");
+  }
+  watchWas = w.on;
+}
 $("#free-copy").onclick = async () => {
   try { await navigator.clipboard.writeText($("#free-text").value); note("free", "Copied", "ok"); }
   catch (e) { $("#free-text").select(); note("free", "Select all of it and copy (Ctrl+C)", ""); }
@@ -2374,7 +2406,7 @@ function render(s) {
   // start buttons
   const live = s.queue.on ? (s.queue.auto ? "autoraid" : "queue") : s.autoraid ? "autoraid" : s.gemtrip ? "gemtrip" : s.status_text === "Going into a raid" ? "autoraid" : s.status_text === "Going to the gem spot" ? "gemtrip" : s.farming ? "farm" : s.enabled ? "raid" : "";
   $$("[data-start]").forEach(b => { b.disabled = !s.ready || (running && b.dataset.start !== live); b.classList.toggle("live", b.dataset.start === live); });
-  drawKeys(s); paintPaths(s); paintCamps(s); paintFree(s); paintHealth(s); paintWelcome(s); paintProfile(s); if (window.paintV2) paintV2(s);
+  drawKeys(s); paintPaths(s); paintCamps(s); paintFree(s); paintWatch(s); paintHealth(s); paintWelcome(s); paintProfile(s); if (window.paintV2) paintV2(s);
   $$("[data-key]").forEach(k => { const v = s.keys[k.dataset.key], chip = k.classList.contains("kbd") || k.classList.contains("mono"); setText(k, chip && v === "None" ? "" : v); if (chip) k.hidden = v === "None"; });
   $$("[data-keyclear]").forEach(b => { b.hidden = s.keys[b.dataset.keyclear] === "None"; });
   if (s.paused && !wasPaused) tip("Paused: nothing is pressed. The game keeps going, and Roblox disconnects after 20 minutes without input.");

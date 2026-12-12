@@ -5156,7 +5156,18 @@ TEAM_ROWS = 5                         # the Teams window shows five teams
 # its Teams button at (217, 658), its X at (1213, 121). The Champions button of the left buttons at (126, 356).
 TEAM_AT = {"champions": (0.098, 0.494), "teams": (0.170, 0.914), "close": (0.948, 0.168),
            "row_dx": -163, "row_dy": 68, "row_step": 78.75, "tick_dx": 160, "x_dx": 181, "x_dy": 10}
-TEAM_SEES = {"inventory": (0.0, 0.1, 0.35, 0.22), "title": (0.42, 0.185, 0.58, 0.235),
+# v47 (a member's log of V46, Dec 12 16:00, and XinRosa watching his screen: "it clicked champion > teams > but it
+# didnt select the loot team, and it pressed X ... kept repeating"): the Teams window was open every time, and the
+# macro wrote "the Teams window didn't open". Its title was looked for in a strip 36 px high around the place it has
+# on XinRosa's screen (y 146). The window is as tall as its rows: with five full teams it stands there; with an
+# empty fifth team ("Copy your team here", a lower row) it stands lower: in a friend's picture its X is 39 px
+# further down. So the title is looked for from the Inventory's tabs down to the middle of the window;
+# everything else (the rows, the tick, its X) is measured from where the title is found, as before.
+# Her Watch only run of Dec 12 15:27 (1280x720, the Fast reader's own reads): the title "Teams" at (610-670,
+# 137-153): the old strip began 4 px above it. And when the title can't be read at all, the window is known by its
+# own red X (a red shape 41 x 35 px, its middle at (822, 153)): the title stands 181 px left of it (TEAM_X).
+TEAM_X = (0.60, 0.12, 0.69, 0.50)     # where the Teams window's red X is looked for (of the window)
+TEAM_SEES = {"inventory": (0.0, 0.1, 0.35, 0.22), "title": (0.40, 0.14, 0.60, 0.46),
              "button": (0.1, 0.885, 0.23, 0.945), "hud": (0.0, 0.2, 0.2, 0.62)}
 
 
@@ -5534,7 +5545,7 @@ def ability_after_swap(sct, hwnd, rect, who="Auto raid"):
         return {}
 
 
-def team_switch(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None):
+def team_switch(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None, note=None):
     """v42: puts team `team` (1 to 5) on: the Champions button of the left buttons, the Inventory's Teams button, the
     team's row, then the Inventory's X. "on" when the row was clicked and the Teams window closed by itself (in her
     clip the click on the row puts the team on and closes that window), "same" when that team was on already (its
@@ -5544,7 +5555,9 @@ def team_switch(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None):
     of the five with the green tick, or None when that isn't clear (no row or more than one looks ticked).
     `blocked` (a function, for the Loot team): the Inventory hasn't opened a second after the click on the
     Champions button, so a window in front took that click (a chest's Items window closes at any click): it is
-    called once to click away what is still in front, and the button is clicked a second time."""
+    called once to click away what is still in front, and the button is clicked a second time.
+    v47: `note` (a dict): note["clicked"] becomes True once a team's row was clicked (so a caller knows whether
+    the team can have changed when this ends with None)."""
     w, h = rect["width"], rect["height"]
     s = h / 720.0
 
@@ -5578,7 +5591,71 @@ def team_switch(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None):
         hsv = cv2.cvtColor(np.ascontiguousarray(grab(sct, box)[..., :3]), cv2.COLOR_BGR2HSV)
         return int(cv2.countNonZero(cv2.inRange(hsv, (40, 120, 150), (80, 255, 255)))) >= max(12, int(30 * s * s))
 
-    def close_inventory():
+    def champions_spot(tries=3):
+        """v47: the point to click for the Champions button of the left buttons: on its picture, right above its
+        name. Her Watch only run (after the boss the buttons are only Items, Champions, Results): the reader gives
+        the two names as ONE line, "Items- Champions" at (31-168, 338-357), and four times out of seven with a
+        wrong first letter ("Items- shampions", "Items- Éhampions", "Items- 9tampions"). V46 took the middle of
+        that line (x 99, the left end of the button; her own clicks: (121, 317) and (129, 324)), and when the
+        name was misread it clicked a fixed place that is the lower edge of the name in this row of buttons.
+        Now: the word that ends in "ampions" (never the "Champion Pass" button), its own middle within the line,
+        22 px above the name. None when no such word is read."""
+        for i in range(tries):
+            for text, r in lines_in(sct, rect, TEAM_SEES["hud"]):
+                low = str(text).lower()
+                if "pass" in low:
+                    continue
+                m = re.search(r"\S*ampions\b", low)
+                if not m or not 7 <= len(m.group(0)) <= 11:
+                    continue
+                a, b, c, d = r
+                mid = (m.start() + len(m.group(0)) / 2.0) / max(1, len(low))
+                return int(a + mid * (c - a)), int((b + d) // 2 - 22 * s)
+            if i + 1 < tries:
+                pause(0.25)
+        return None
+
+    def title_by_x():
+        """v47: the Teams window's own red X, found by its colour: the point its title stands at (181 px left of
+        the X, 7 px above its middle), or None. For when the title can't be read."""
+        x0, y0, x1, y1 = (int(TEAM_X[0] * w), int(TEAM_X[1] * h), int(TEAM_X[2] * w), int(TEAM_X[3] * h))
+        img = grab(sct, {"left": rect["left"] + x0, "top": rect["top"] + y0, "width": x1 - x0, "height": y1 - y0})
+        b_, g_, r_ = (np.ascontiguousarray(img[..., i]).astype(np.int32) for i in range(3))
+        red = ((r_ > 150) & (r_ * 10 > g_ * 18) & (r_ * 10 > b_ * 18)).astype(np.uint8)
+        n, _lab, st, cen = cv2.connectedComponentsWithStats(red, 8)
+        best = None
+        for i in range(1, n):
+            bw, bh, area = int(st[i, cv2.CC_STAT_WIDTH]), int(st[i, cv2.CC_STAT_HEIGHT]), int(st[i, cv2.CC_STAT_AREA])
+            if 26 * s <= bw <= 60 * s and 22 * s <= bh <= 54 * s and area >= 380 * s * s and (best is None or area > best[0]):
+                best = (area, float(cen[i][0]), float(cen[i][1]))
+        if best is None:
+            return None
+        return (int(rect["left"] + x0 + best[1] - TEAM_AT["x_dx"] * s),
+                int(rect["top"] + y0 + best[2] - (TEAM_AT["x_dy"] - 3) * s))
+
+    def teams_there(tries=1):
+        """The Teams window is open: the point of its title (read, or worked out from its red X), or None."""
+        for i in range(tries):
+            pt = seen("teams", "title")
+            if not pt:
+                try:
+                    pt = title_by_x()
+                except Stopped:
+                    raise
+                except Exception:
+                    pt = None
+            if pt:
+                return pt
+            if i + 1 < tries:
+                pause(0.25)
+        return None
+
+    def close_inventory(force=False):
+        """The Inventory's X until its title is gone. force: clicked once whatever is read (with the Teams window
+        open in front, the Inventory's title isn't read: her Watch only run)."""
+        if force:
+            click_at(*at(TEAM_AT["close"]))
+            pause(0.5)
         for _ in range(3):
             if not seen("inventory", "inventory"):
                 return True
@@ -5589,22 +5666,32 @@ def team_switch(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None):
     if not focus(hwnd):
         return None
     if not seen("inventory", "inventory"):
-        click_at(*(seen("champions", "hud", tries=3) or at(TEAM_AT["champions"])))
+        click_at(*(champions_spot() or seen("champions", "hud") or at(TEAM_AT["champions"])))
         if blocked is not None and not seen("inventory", "inventory", tries=4):
             blocked()
-            click_at(*(seen("champions", "hud", tries=3) or at(TEAM_AT["champions"])))
+            click_at(*(champions_spot() or seen("champions", "hud") or at(TEAM_AT["champions"])))
         if not seen("inventory", "inventory", tries=12):
             log(f"!! {who}: team swap: the Inventory didn't open (the Champions button of the left buttons)")
             click_at(*at(TEAM_AT["close"]))     # (in case it is open and only its title wasn't read: its X)
             pause(0.4)
             return None
-    title = seen("teams", "title")
+    title = teams_there()
     if not title:
         click_at(*(seen("teams", "button", tries=3) or at(TEAM_AT["teams"])))
-        title = seen("teams", "title", tries=12)
+        title = teams_there(tries=12)
     if not title:
-        log(f"!! {who}: team swap: the Teams window didn't open (the Inventory's Teams button)")
-        close_inventory()
+        read = ""
+        try:                                    # (v47: what IS there, for the log: a few words from the middle)
+            words = [str(t).strip() for t, _r in lines_in(sct, rect, (0.36, 0.1, 0.66, 0.5)) if str(t).strip()]
+            read = " Read in the middle of the window: " + " | ".join(words[:8])[:160] + "." if words else \
+                " Nothing could be read in the middle of the window."
+        except Stopped:
+            raise
+        except Exception:
+            pass
+        log(f"!! {who}: team swap: the Teams window wasn't found after the click on the Inventory's Teams button "
+            f"(neither its title nor its red X).{read}")
+        close_inventory(force=True)
         return None
     row = (int(title[0] + TEAM_AT["row_dx"] * s),
            int(title[1] + (TEAM_AT["row_dy"] + TEAM_AT["row_step"] * (team - 1)) * s))
@@ -5618,16 +5705,18 @@ def team_switch(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None):
     else:
         for _ in range(2):
             click_at(*row)
+            if note is not None:
+                note["clicked"] = True
             t0 = mono()
-            while mono() - t0 < 2.0 and seen("teams", "title"):
+            while mono() - t0 < 2.0 and teams_there():
                 pause(0.15)
-            if not seen("teams", "title"):
+            if not teams_there():
                 got = "on"                      # (the window closed by itself: the team is on)
                 break
             if ticked(row):
                 got = "on"                      # (it stayed open, but the tick is on this row now)
                 break
-    if seen("teams", "title"):                  # (still open: its own X)
+    if teams_there():                           # (still open: its own X)
         click_at(int(title[0] + TEAM_AT["x_dx"] * s), int(title[1] + TEAM_AT["x_dy"] * s))
         pause(0.4)
     if not close_inventory():
@@ -5761,7 +5850,7 @@ def holiday_to_upgrades(sct, rect, who):
     return False
 
 
-LOOT = {"on": False, "back": None}      # v46: the Loot team was put on (or tried): the Main team has to go back on
+LOOT = {"on": False, "back": None, "untouched": False}  # v46: the Loot team was put on (or tried): the Main team has to go back on
 #   "back": your team-swap team (Raids & Paths, v42: the team for a raid that keeps your team out), when THAT team was
 #   the one that was on before the chests: it goes back on then, not the Main team (the raid would keep that one out)
 
@@ -5823,9 +5912,12 @@ def loot_switch(sct, rect, which, who, hwnd=None):
     hwnd = hwnd or foreground_roblox() or find_roblox_window()
     if which == "loot":
         LOOT["on"] = True               # (whatever comes of it: the Main team is put back before Retry)
+        LOOT["untouched"] = False
+    note = {}
     try:
         if which == "loot":
-            got = team_switch(sct, hwnd, rect, team, who) if was is None else team_switch(sct, hwnd, rect, team, who, was=was)
+            got = (team_switch(sct, hwnd, rect, team, who, note=note) if was is None else
+                   team_switch(sct, hwnd, rect, team, who, was=was, note=note))
         else:
             # (the chests' Items windows first: a click on the Champions button would only close one of them; and
             #  once more if one came up just as the button was clicked)
@@ -5845,6 +5937,11 @@ def loot_switch(sct, rect, which, who, hwnd=None):
                     f"chests, not the Main team (team {teams[1]})")
         log(f"{who}: Loot team: team {team} is on: now the chests" if got else
             f"!! {who}: Loot team: couldn't switch to team {team}: the chests are opened with the team that is on")
+        if not got and not note.get("clicked"):
+            # (v47, the same log: the switch ended before any team's row was clicked, so the team that is on is
+            #  the one that was on. Nothing has to be put back: no three tries at it on the results screen.)
+            LOOT["on"] = False
+            LOOT["untouched"] = True
     elif got:
         LOOT["on"] = False
         log(f"{who}: Loot team: the Main team (team {team}) is back on" if team == teams[1] else
@@ -6023,7 +6120,9 @@ HOLIDAY_PARTS = [
               [7.226, "w", 1.359]]},
     {"area": 8, "skull": None, "keys": [[0.0, "d", 5.255], [5.417, "w", 0.489]]},
     {"area": 9, "skull": None,
-     "keys": [[0.0, "d", 2.999], [3.265, "d", 3.411], [3.265, "w", 3.411], [6.994, "d", 2.689]]},
+     "keys": [[0.0, "d", 2.999], [3.265, "d", 3.411], [3.265, "w", 3.411], [6.994, "d", 2.689],
+              # v47 (XinRosa, Dec 12 15:04: "part 10 add W+D at the end for 1 second"): both down and up together
+              [9.95, "w", 1.0], [9.95, "d", 1.0]]},
     # "after part 10 there's a card selection and Fight Boss after selecting card (similar to Next Stage)"
     {"cards": True},
     {"fight": True},
@@ -6377,39 +6476,52 @@ def holiday_chests_now(sct, rect, looks=8, need=3, keep=None):
     return bx, by, sx, sy
 
 
-# --- v46: the Holiday boss's Blizzard (XinRosa, Dec 12 14:24, with her video of it) ---------------------------------
+# --- the Holiday boss's Blizzard (XinRosa, Dec 12 14:24 with a video; 15:30 with a Watch only run of it) -----------
 # In a long fight Evil Santa casts BLIZZARD: his health bar turns into a bar that says BLIZZARD, he can't be hurt,
-# and 1 to 3 "Blizzard Crystals" stand around him; they have to be destroyed before the fight goes on. The skull
-# pill of the top bar shows more than 1 while they stand (her video: 1 before, 4 when the three came, 5, 4, 3, 2 as
-# they were broken: other enemies count too, so the number doesn't say how many crystals are left).
-# Her report: with auto attack on, the units stay locked on the boss "and gets stuck forever until out of time"; at
-# 14:34: "I have confirmed they havent fixed it ... on blizzard phase, it targets the icicles". What she asked for:
-# "make the macro hover over the icicles. If one of them says retreat dont do anything, it means your team is
-# already attacking one of them ... if all shows Attack means none of them are being attacked, so the macro left
-# clicks on one of them. After it dies, it checks again."
-# So: when the skull number has stood still above 1 for BLIZZARD_STUCK seconds, the mouse is moved over the arena,
-# place by place (nothing is clicked), and at each place the word the game shows under the mouse is read, as the
-# gem farm does at its camps (camp_label): ATTACK or RETREAT. A place counts as a crystal only when its name tag
-# ("Blizzard Crystal", above it while the mouse is on it) is read too: the boss shows those words as well. One
-# crystal says RETREAT: the team is on it, nothing is clicked. Crystals are found and none says RETREAT: one left
-# click on the first, and only after its ATTACK was read once more. Anything unclear: nothing is clicked.
-# The places of the crystals found are remembered for this boss fight: after that only those are looked at (a
-# second or two), every few seconds, until the skull number is back at 1.
-# NOT tried in the real game (she publishes without a test run).
-BLIZZARD_STUCK = 8.0          # the skull number above 1 and unchanged for this long: the crystals are looked for
-BLIZZARD_KNOWN = 2.0          # ... the same, once their places are known (that look only takes a second or two)
-BLIZZARD_AGAIN = 10.0         # after a look at the whole arena that clicked nothing: the next one this much later at the earliest
-BLIZZARD_BUSY = 4.0           # after a look at the known places: the next one this much later
-BLIZZARD_CLICKED = 6.0        # after a click: the next look this much later (the team needs a moment to get there)
+# and Blizzard Crystals stand around him (1 to 3); they have to be destroyed before the fight goes on. With auto
+# attack on the units stay locked on the boss "and gets stuck forever until out of time" ("I have confirmed they
+# havent fixed it"). What she asked for: "make the macro hover over the icicles. If one of them says retreat dont do
+# anything, it means your team is already attacking one of them ... if all shows Attack means none of them are being
+# attacked, so the macro left clicks on one of them. After it dies, it checks again." And (15:30): "After destroying
+# all icicles, you do not need to click on boss, since auto attack is on".
+# What her Watch only run shows (1280x720, the Fast reader's own reads, her clicks; watch_20261212_152747):
+#  - the bar's word BLIZZARD is read at every look while it lasts, at (588-693, 109-126); the skull pill goes 1, 4,
+#    6, 5, 4, 3, 2, 1: other enemies count too, so it doesn't say how many crystals are left;
+#  - she clicked the three crystals at (777, 42), (364, 274) and (807, 476); in her video of an hour before they
+#    stood at about (757, 44), (374, 261), (790, 479): the same three places, within 20 px (BLIZZARD_SPOTS);
+#  - with the mouse on a crystal the game draws a yellow outline around it and a sword with the word ATTACK (or
+#    RETREAT) at the mouse, 5 to 7 px high; the reader reads it. Above the crystal its name tag "Blizzard Crystal"
+#    (read as "Blizzard C ystal", "Bizard Crystal", "Blizzard Grystal"), level and health bar: but NOT for the top
+#    crystal, whose tag is above the window's edge. After her click the word still said ATTACK 0.3 s later and
+#    RETREAT 1.3 s later.
+# V46 (the first try, built from the video alone) looked at 125 places before it clicked and asked for the name tag
+# everywhere; a member's log: three looks of 29 s, a word read at 1, 0 and 3 places, never a crystal's name.
+# Now: the three places first, each for up to 0.75 s (the word takes a moment). A place counts as a crystal when
+# its name tag says so, or when it is at one of the three places and its tag doesn't say Evil Santa. A crystal
+# that says RETREAT: the team is on it, nothing is clicked. Crystals are there and none says RETREAT: one left
+# click on the first. Their places are remembered and looked at again every few seconds; when the clicked one is
+# broken the next is clicked, until none is left. The boss is never clicked. Only when nothing shows at the three
+# places is the whole arena gone over (place by place, the likeliest first).
+BLIZZARD_BAR = 1.0            # the bar says BLIZZARD and the skull number has been still this long: the crystals are looked for
+BLIZZARD_STUCK = 6.0          # ... on a PC where the bar's word can't be read: the skull number above 1 and still this long
+BLIZZARD_KNOWN = 1.0          # ... once their places are known (that look takes a second or two)
+BLIZZARD_AGAIN = 8.0          # after a look at the whole arena that found nothing: the next one this much later at the earliest
+BLIZZARD_BUSY = 3.0           # after a look at the known places: the next one this much later
+BLIZZARD_CLICKED = 3.0        # after a click: the next look this much later (the team needs a moment to get there)
 BLIZZARD_ROUNDS = 8           # looks at the whole arena at most in one boss fight,
-BLIZZARD_LOOKS = 90           # and looks at the known places
-BLIZZARD_STEP = (0.06, 0.078)                     # the places the mouse visits: this far apart (of the window's width / height),
+BLIZZARD_LOOKS = 120          # and looks at the known places
+BLIZZARD_DWELL = 0.16         # the second read of the word under the mouse comes this long after the first
+BLIZZARD_STEP = (0.06, 0.078)                     # the whole arena: places this far apart (of the window's width / height),
 BLIZZARD_AREA = (0.15, 0.03, 0.885, 0.78)         # every other row shifted by half a step, inside this part of the window
-BLIZZARD = {"since": None, "skull": None, "next": 0.0, "rounds": 0, "looks": 0, "known": [], "told": None}
+BLIZZARD_SPOTS = ((0.602, 0.060), (0.2875, 0.372), (0.625, 0.6625))   # the three crystals: (770, 43), (368, 268), (800, 477)
+BLIZZARD_NEAR = 0.11                              # "at one of the three places": within this much of the window's height (79 px)
+BLIZZARD_RING = (0.494, 0.378, 0.36)              # they stand on a ring around this point, this far from it (of the height)
+BLIZZARD = {"since": None, "skull": None, "next": 0.0, "rounds": 0, "looks": 0, "known": [], "told": None, "read": "",
+            "bar": False, "bar_next": 0.0}
 
 
 def blizzard_points(rect):
-    """The screen points the mouse visits when it looks at the whole arena, row by row from the top. (Also behind
+    """The screen points the mouse visits when it goes over the whole arena, row by row from the top. (Also behind
     the top bar: where the game's bar takes the mouse, no word shows, and nothing comes of it.)"""
     w, h, out = rect["width"], rect["height"], []
     x0, y0, x1, y1 = BLIZZARD_AREA
@@ -6424,9 +6536,45 @@ def blizzard_points(rect):
     return out
 
 
+def blizzard_spots(rect):
+    """The three places the crystals stand at: [[its middle, then four points 38 px beside and 32 px above / under
+    it], ...], as screen points inside the window."""
+    w, h, out = rect["width"], rect["height"], []
+    for fx, fy in BLIZZARD_SPOTS:
+        pts = []
+        for dx, dy in ((0, 0), (-0.03, 0), (0.03, 0), (0, 0.045), (0, -0.045)):
+            x, y = rect["left"] + int((fx + dx) * w), rect["top"] + int((fy + dy) * h)
+            if rect["left"] + 6 <= x <= rect["left"] + w - 6 and rect["top"] + 6 <= y <= rect["top"] + h - 6:
+                pts.append((x, y))
+        out.append(pts)
+    return out
+
+
+def blizzard_is_crystal(rect, x, y, name):
+    """A place where a word shows under the mouse is a crystal: its name tag says so, or it is at one of the three
+    places and its tag doesn't say Evil Santa (the top crystal's tag is above the window's edge)."""
+    if name == "crystal":
+        return True
+    if name == "boss":
+        return False
+    w, h = rect["width"], rect["height"]
+    return any(math.hypot(x - (rect["left"] + fx * w), y - (rect["top"] + fy * h)) <= BLIZZARD_NEAR * h
+               for fx, fy in BLIZZARD_SPOTS)
+
+
+def blizzard_bar(sct, rect):
+    """The boss's bar says BLIZZARD right now (read as text). False also when it can't be read."""
+    try:
+        return bool(logic.has_phrase(lines_in(sct, rect, (0.38, 0.12, 0.62, 0.2)), "blizzard", 0.8))
+    except Stopped:
+        raise
+    except Exception:
+        return False
+
+
 def blizzard_name(sct, rect, x, y):
     """With the mouse at (x, y): what the name tag above it says: "crystal" (a Blizzard Crystal), "boss" (Evil
-    Santa) or None (no name tag read). The tag stands 10 to 75 px above the mouse in her video."""
+    Santa) or None (no name tag read). The tag stands about 65 px above the mouse in her Watch only run."""
     w, h = rect["width"], rect["height"]
     x0, y0 = max(rect["left"], int(x - 0.11 * w)), max(rect["top"], int(y - 0.17 * h))
     x1, y1 = min(rect["left"] + w, int(x + 0.11 * w)), min(rect["top"] + h, int(y + 0.03 * h))
@@ -6434,108 +6582,226 @@ def blizzard_name(sct, rect, x, y):
         return None
     img = grab(sct, {"left": x0, "top": y0, "width": x1 - x0, "height": y1 - y0})
     big = cv2.resize(img[..., :3], None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
-    try:
-        lines = read_lines(big)
-    except Stopped:
-        raise
-    except Exception:
-        return None
-    found = None
-    for text, _ in lines:
-        for word in re.findall(r"[A-Za-z]+", str(text)):
-            word = word.upper()
-            if 5 <= len(word) <= 9 and difflib.SequenceMatcher(None, word, "CRYSTAL").ratio() >= 0.72:
-                return "crystal"
-            if 4 <= len(word) <= 7 and difflib.SequenceMatcher(None, word, "SANTA").ratio() >= 0.8:
-                found = "boss"
+    found, seen_words = None, []
+    for reader in ((read_lines, exact_lines) if READER.get("use") == "fast" else (read_lines,)):
+        # (the tag's small letters, first by the reader in use; when that tells no crystal and it is the Fast
+        #  reader, once more by the Standard reader. Only at the few places where a word shows under the mouse.)
+        try:
+            lines = reader(big)
+        except Stopped:
+            raise
+        except Exception:
+            continue
+        for text, _ in lines:
+            seen_words.append(str(text).strip())
+            for word in re.findall(r"[A-Za-z]+", str(text)):
+                word = word.upper()
+                if 5 <= len(word) <= 9 and difflib.SequenceMatcher(None, word, "CRYSTAL").ratio() >= 0.72:
+                    BLIZZARD["read"] = "crystal"
+                    return "crystal"
+                if 4 <= len(word) <= 7 and difflib.SequenceMatcher(None, word, "SANTA").ratio() >= 0.8:
+                    found = "boss"
+    BLIZZARD["read"] = " | ".join(w for w in seen_words if w)[:90]
     return found
 
 
-def blizzard_look(sct, rect, x, y):
+def blizzard_look(sct, rect, x, y, reads=2):
     """Puts the mouse on (x, y), no click: (the word under it: "attack" / "retreat" / None, the name tag above it:
-    "crystal" / "boss" / None). The name tag is only read where a word shows."""
+    "crystal" / "boss" / None). The word is read up to `reads` times, 0.18 s after the mouse arrives and then every
+    0.16 to 0.2 s (a member's log of V46: read once after 0.18 s it was found at 1, 0 and 3 of 125 places: the game
+    shows it a moment after the mouse arrives). The name tag is only read where a word shows."""
     check_stop()
     _mouse_to(x, y)
     pause(0.03)
     _mouse(1, 0, MOUSEEVENTF_MOVE)        # (a small wiggle: Roblox notices the hover)
     pause(0.03)
     _mouse(-1, 0, MOUSEEVENTF_MOVE)
-    pause(0.14)                           # (the word and the name tag take a moment to show)
+    pause(0.12)
     word = camp_label(sct, rect, x, y)
-    return (word, blizzard_name(sct, rect, x, y)) if word else (None, None)
+    for i in range(1, max(1, reads)):
+        if word:
+            break
+        pause(BLIZZARD_DWELL if i == 1 else 0.2)
+        word = camp_label(sct, rect, x, y)
+    if not word:
+        return None, None
+    pause(0.12)                           # (the name tag and the health bar come after the word)
+    return word, blizzard_name(sct, rect, x, y)
 
 
-def blizzard_sweep(sct, rect, who, skull0, known=None):
-    """One look for the Blizzard Crystals (see above): at the whole arena, or only at the places in `known`.
-    Returns {"clicked": a crystal was clicked, "retreat": one says RETREAT, "places": [(x, y) of each crystal seen]}.
-    (The skull number may change while it looks, her video: 4, 5, 4, 3, 2. The look goes on: what counts is what
-    the crystals say, and the one picked is asked once more before the click.)"""
+def blizzard_sweep(sct, rect, who, skull0, known=None, why=""):
+    """One look for the Blizzard Crystals (see above): at the places in `known`, or (none known yet) at the three
+    places they stand at and, when nothing shows there, at the whole arena.
+    Returns {"clicked": a crystal was clicked, "retreat": one says RETREAT, "places": [(x, y) of each crystal seen]}."""
     w, h = rect["width"], rect["height"]
     rest = (rect["left"] + int(CARD_REST[0] * w), rect["top"] + int(CARD_REST[1] * h))
-    pts = list(known) if known else blizzard_points(rect)
     out = {"clicked": False, "retreat": False, "places": []}
-    if not known:
-        log(f"{who}: Blizzard: the skull number has stood at {skull0} for {BLIZZARD_STUCK:g}s, so your team isn't breaking "
-            f"the Blizzard Crystals. Looking for them with the mouse ({len(pts)} places, nothing is clicked while looking)")
-    hits = []                                   # (x, y, word) where a crystal's name tag was read
-    others = 0                                  # places with a word but no crystal name (the boss, or a tag not read)
-    t0 = mono()
-    for x, y in pts:
-        word, name = blizzard_look(sct, rect, x, y)
-        if word and name == "crystal":
-            hits.append((x, y, word))
-        elif word:
-            others += 1
     crystals = []                               # neighbouring places are one crystal: [[(x, y, word), ...], ...]
-    for hit in hits:
-        for group in crystals:
-            if any(abs(hit[0] - g[0]) <= 0.11 * w and abs(hit[1] - g[1]) <= 0.14 * h for g in group):
-                group.append(hit)
+    others = 0                                  # places with a word that are no crystal (the boss, another enemy)
+    told = []                                   # ... the first few of them, for the log
+    t0 = mono()
+    state = {"mine": None, "check": 0.0, "busy": False}     # (the crystal this look clicked, while it stands)
+
+    def group_of(x, y):
+        return next((g for g in crystals if any(abs(x - q[0]) <= 0.11 * w and abs(y - q[1]) <= 0.14 * h for q in g)), None)
+
+    def click(x, y, how):
+        """One left click on the crystal at (x, y), then what the word under the mouse becomes: in her run it
+        still said ATTACK 0.3 s after her click and RETREAT 1.3 s after. Still ATTACK after 1.6 s: the click
+        didn't take, once more (a click on ATTACK can only send the team there)."""
+        after = None
+        for attempt in (1, 2):
+            quick_click(x, y)
+            for _ in range(4):
+                pause(0.4)
+                after = camp_label(sct, rect, x, y)
+                if after == "retreat":
+                    break
+            if after != "attack":
                 break
+        BLIZZARD["told"] = "click"
+        out["clicked"] = True
+        state.update(mine=(x, y), check=mono() + BLIZZARD_BUSY)
+        log(f"{who}: Blizzard: {how}: left click on the crystal at ({x - rect['left']}, {y - rect['top']})"
+            + (": it says RETREAT now, your team is on it" if after == "retreat" else
+               f" (under the mouse afterwards: {after or 'no word read'})"))
+
+    def note(x, y, word, name):
+        """One place where a word shows. True when it is a crystal."""
+        nonlocal others
+        if not blizzard_is_crystal(rect, x, y, name):
+            others += 1
+            if len(told) < 4:
+                told.append(f"{word.upper()} at ({x - rect['left']}, {y - rect['top']}), above it: "
+                            + (BLIZZARD.get("read") or "nothing read"))
+            return False
+        group = group_of(x, y)
+        if group is None:
+            group = []
+            crystals.append(group)
+        mine_group = group_of(*state["mine"]) if state["mine"] else None
+        if word == "retreat":
+            out["retreat"] = True
+            if group is not mine_group:
+                state["busy"] = True            # (a crystal this look didn't click says RETREAT: the team is on it)
+        elif not known and state["mine"] is None and not state["busy"]:
+            # (no crystal known yet: one that says ATTACK while the team is on none is clicked at once)
+            group.append((x, y, "retreat"))
+            click(x, y, "a Blizzard Crystal says ATTACK and your team is on none")
+            return True
+        group.append((x, y, word))
+        return True
+
+    def mine_now():
+        """The crystal this look clicked, looked at again every few seconds while the look goes on. Broken (no
+        word there any more): the next crystal already seen that still says ATTACK is clicked at once."""
+        mx, my = state["mine"]
+        state["check"] = mono() + BLIZZARD_BUSY
+        word, name = blizzard_look(sct, rect, mx, my, reads=3)
+        if word == "retreat":
+            return                              # (the team is still on it)
+        if word == "attack" and blizzard_is_crystal(rect, mx, my, name):
+            click(mx, my, "the crystal clicked before says ATTACK again")
+            return
+        gone = group_of(mx, my)
+        if gone is not None:
+            crystals.remove(gone)
+        state["mine"] = None
+        for g in list(crystals):
+            x2, y2 = g[len(g) // 2][:2]
+            word, name = blizzard_look(sct, rect, x2, y2, reads=3)
+            if word == "attack" and blizzard_is_crystal(rect, x2, y2, name):
+                g[:] = [(q[0], q[1], "retreat") for q in g]
+                click(x2, y2, "the crystal clicked before is broken; the next one says ATTACK")
+                return
+            if not word:
+                crystals.remove(g)              # (that one is gone too)
+
+    def done():
+        out["places"] = [(state["mine"] if state["mine"] and g is group_of(*state["mine"]) else g[len(g) // 2][:2])
+                         for g in crystals]
+        _mouse_to(*rest)
+        return out
+
+    if known:
+        for x, y in known:
+            word, name = blizzard_look(sct, rect, x, y, reads=3)
+            if word:
+                note(x, y, word, name)
+        n_c = f"{len(crystals)} Blizzard Crystal{'s' if len(crystals) != 1 else ''}"
+        if not crystals:
+            return done()                       # (none at the known places any more: the caller starts afresh)
+        if out["retreat"]:
+            if BLIZZARD["told"] != "retreat":
+                log(f"{who}: Blizzard: {n_c} left, and one says RETREAT: your team is attacking it. Nothing is clicked")
+            BLIZZARD["told"] = "retreat"
+            return done()
+        x, y = crystals[0][len(crystals[0]) // 2][:2]
+        word, name = blizzard_look(sct, rect, x, y, reads=3)        # (asked once more, right before the click)
+        if word == "attack" and blizzard_is_crystal(rect, x, y, name):
+            click(x, y, f"{n_c} left, none being attacked (all say ATTACK)")
         else:
-            crystals.append([hit])
-    out["places"] = [group[len(group) // 2][:2] for group in crystals]
-    out["retreat"] = any(g[2] == "retreat" for group in crystals for g in group)
-    n_c = f"{len(crystals)} Blizzard Crystal{'s' if len(crystals) != 1 else ''}"
+            log(f"{who}: Blizzard: {n_c} left, but the one picked doesn't say ATTACK any more (it says "
+                f"{word or 'nothing'}): nothing is clicked")
+        return done()
+
+    # none known yet: the three places first
+    log(f"{who}: Blizzard: {why or f'the skull number has stood at {skull0} for {BLIZZARD_STUCK:g}s'}: looking for the "
+        "Blizzard Crystals with the mouse, first at the three places they stand at")
+    for pts in blizzard_spots(rect):
+        for x, y in pts:
+            if state["mine"] is not None and mono() >= state["check"]:
+                mine_now()
+            word, name = blizzard_look(sct, rect, x, y, reads=4)
+            if word and note(x, y, word, name):
+                break                           # (this place's crystal is found: on to the next place)
+    if crystals or out["clicked"]:
+        n_c = f"{len(crystals)} Blizzard Crystal{'s' if len(crystals) != 1 else ''}"
+        if out["clicked"]:
+            log(f"{who}: Blizzard: {n_c} standing ({mono() - t0:.0f}s); they are looked at again every few seconds")
+        elif BLIZZARD["told"] != "retreat":
+            log(f"{who}: Blizzard: {n_c} found ({mono() - t0:.0f}s), and one says RETREAT: your team is attacking it. "
+                "Nothing is clicked")
+            BLIZZARD["told"] = "retreat"
+        return done()
+    # nothing at the three places: the whole arena, the places nearest the crystals' ring first
+    pts = blizzard_points(rect)
+    cx, cy, ring = rect["left"] + BLIZZARD_RING[0] * w, rect["top"] + BLIZZARD_RING[1] * h, BLIZZARD_RING[2] * h
+    pts.sort(key=lambda p: abs(math.hypot(p[0] - cx, p[1] - cy) - ring))
+    log(f"{who}: Blizzard: no word under the mouse at the three places: going over the whole arena ({len(pts)} places; a "
+        "crystal that says ATTACK is clicked once)")
+    for x, y in pts:
+        if state["mine"] is not None and mono() >= state["check"]:
+            mine_now()
+            if state["mine"] is None and not crystals:
+                sk, _ar = holiday_bar(grab(sct, rect))
+                if sk is not None and sk < 2:
+                    break                       # (every crystal is broken and the boss stands alone: done)
+        word, name = blizzard_look(sct, rect, x, y)
+        if word:
+            note(x, y, word, name)
     took = f"{mono() - t0:.0f}s"
-    if not crystals:
-        _mouse_to(*rest)
-        if not known:
-            log(f"{who}: Blizzard: no Blizzard Crystal found under the mouse ({took}"
-                + (f"; {others} place{'s' if others != 1 else ''} showed ATTACK or RETREAT without a crystal's name tag"
-                   if others else "") + "): nothing is clicked")
-        return out
-    if out["retreat"]:
-        _mouse_to(*rest)
-        if not known or BLIZZARD["told"] != "retreat":
-            log(f"{who}: Blizzard: {n_c} found ({took}), and one says RETREAT: your team is attacking it. Nothing is "
-                "clicked")
+    if out["clicked"]:
+        log(f"{who}: Blizzard: the look at the whole arena is over ({took}): "
+            + (f"{len(crystals)} Blizzard Crystal{'s' if len(crystals) != 1 else ''} still standing" if crystals
+               else "every crystal it found is broken"))
+    elif crystals:
+        if BLIZZARD["told"] != "retreat":
+            log(f"{who}: Blizzard: {len(crystals)} Blizzard Crystal{'s' if len(crystals) != 1 else ''} found ({took}), and "
+                "one says RETREAT: your team is attacking it. Nothing is clicked")
         BLIZZARD["told"] = "retreat"
-        return out
-    x, y = out["places"][0]
-    word, name = blizzard_look(sct, rect, x, y)         # (once more, right before the click)
-    if word != "attack" or name != "crystal":
-        _mouse_to(*rest)
-        log(f"{who}: Blizzard: {n_c} found ({took}), but the one picked doesn't say ATTACK any more (it says "
-            f"{word or 'nothing'}): nothing is clicked")
-        return out
-    quick_click(x, y)
-    pause(0.7)
-    after = camp_label(sct, rect, x, y)
-    _mouse_to(*rest)
-    BLIZZARD["told"] = "click"
-    out["clicked"] = True
-    log(f"{who}: Blizzard: {n_c} found ({took}), none being attacked (all say ATTACK): one left click on the crystal at "
-        f"({x - rect['left']}, {y - rect['top']})"
-        + (": it says RETREAT now, your team is on it" if after == "retreat" else
-           f" (under the mouse afterwards: {after or 'no word read'})"))
-    return out
+    else:
+        log(f"{who}: Blizzard: no Blizzard Crystal found under the mouse ({took}"
+            + (f"; {others} place{'s' if others != 1 else ''} showed ATTACK or RETREAT but no crystal" if others else "")
+            + "): nothing is clicked" + ("".join(f"\n        {line}" for line in told) if told else ""))
+    return done()
 
 
 def holiday_blizzard(sct, rect, who, skull, area):
     """Called at every look of the wait for the boss to be down. Starts a look for the crystals (blizzard_sweep) when
-    the skull number has stood still above 1 for BLIZZARD_STUCK seconds (BLIZZARD_KNOWN once their places are
-    known). Never raises but for a stop: a problem in here must not cost the raid."""
+    the skull number is above 1 and the boss's bar says BLIZZARD (or, where that word can't be read, when the
+    number has stood still for BLIZZARD_STUCK seconds); once the crystals' places are known, every few seconds.
+    Never raises but for a stop: a problem in here must not cost the raid."""
     st, now = BLIZZARD, mono()
     if skull is None or area != (1, 1):
         return                                  # (not read at this look: nothing is concluded from that)
@@ -6548,16 +6814,30 @@ def holiday_blizzard(sct, rect, who, skull, area):
         st.update(skull=skull, since=now)       # (the number moved: something was broken, or came)
         return
     known = list(st["known"])
-    if now - st["since"] < (BLIZZARD_KNOWN if known else BLIZZARD_STUCK) or now < st["next"]:
+    still = now - st["since"]
+    if now < st["next"] or tuple((rect["width"], rect["height"])) != FIXED_SIZE:
         return
-    if tuple((rect["width"], rect["height"])) != FIXED_SIZE:
-        return
-    if (st["looks"] >= BLIZZARD_LOOKS) if known else (st["rounds"] >= BLIZZARD_ROUNDS):
-        return
+    why = ""
+    if known:
+        if still < BLIZZARD_KNOWN or st["looks"] >= BLIZZARD_LOOKS:
+            return
+    else:
+        if st["rounds"] >= BLIZZARD_ROUNDS or still < BLIZZARD_BAR:
+            return
+        if still < BLIZZARD_STUCK or st["bar"]:
+            # (sooner than the 6 s: the bar says BLIZZARD. On a PC where that word was read once in this fight,
+            #  only it starts a look: enemies that stand around after the Blizzard don't.)
+            if now < st["bar_next"]:
+                return
+            st["bar_next"] = now + 0.7
+            if not blizzard_bar(sct, rect):
+                return
+            st["bar"] = True
+            why = "the boss's bar says BLIZZARD"
     st["looks" if known else "rounds"] += 1
     got = None
     try:
-        got = blizzard_sweep(sct, rect, who, skull, known=known)
+        got = blizzard_sweep(sct, rect, who, skull, known=known, why=why)
     except Stopped:
         raise
     except Exception as exc:
@@ -6565,11 +6845,11 @@ def holiday_blizzard(sct, rect, who, skull, area):
     if got is None:
         st["next"] = mono() + BLIZZARD_AGAIN
     else:
-        st["known"] = list(got["places"])       # (none seen at the known places: the whole arena again next time)
+        st["known"] = list(got["places"])       # (none seen at the known places: the three places again next time)
         st["next"] = mono() + (BLIZZARD_CLICKED if got["clicked"] else BLIZZARD_BUSY if (known or got["places"])
                                else BLIZZARD_AGAIN)
     if not known and st["rounds"] >= BLIZZARD_ROUNDS:
-        log(f"{who}: Blizzard: that was look {BLIZZARD_ROUNDS} of {BLIZZARD_ROUNDS} at the whole arena for this boss: no more")
+        log(f"{who}: Blizzard: that was look {BLIZZARD_ROUNDS} of {BLIZZARD_ROUNDS} for this boss: no more")
 
 
 def holiday_boss_down(sct, rect, who, then):
@@ -6577,7 +6857,8 @@ def holiday_boss_down(sct, rect, who, then):
     the game disconnected, or it took 15 minutes."""
     log(f"{who}: waiting for the boss to be down, then {then}")
     t0, said, looked, seen = mono(), mono(), mono(), 0
-    BLIZZARD.update(since=None, skull=None, next=0.0, rounds=0, looks=0, known=[], told=None)
+    BLIZZARD.update(since=None, skull=None, next=0.0, rounds=0, looks=0, known=[], told=None, read="", bar=False,
+                    bar_next=0.0)
     while seen < HOLIDAY_SURE:
         skull, area = holiday_bar(grab(sct, rect))
         seen = seen + 1 if (area == (1, 1) and skull == 0) else 0
@@ -14711,6 +14992,8 @@ class Runner:
                 job = action[1]
                 with mss.MSS() as s9:
                     job["got"] = loot_switch(s9, rect, job["what"], "Raid macro", hwnd=self.hwnd)
+                if job["what"] == "loot" and not job["got"] and LOOT.get("untouched"):
+                    job["untouched"] = True     # (v47: no row was clicked: the brain has nothing to put back)
 
 
 def describe(obs):

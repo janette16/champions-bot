@@ -30,7 +30,11 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what End and the queue's gem step do (more 
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {46: [
+NOTES = {47: [
+    "Loot team: on some accounts the macro opened Champions > Teams, picked no team, closed the window again, and after the raid tried three times to put the Main team back. It looked for the Teams window's title in one small spot. Now it looks in a much larger part of the window, and when the title can't be read it knows the window by its red X. The click on the Champions button now lands on the button's picture (after the boss the game shows other buttons there, and the click could land on the edge). And when the Loot team couldn't be put on, there is nothing to put back: it goes straight to Retry.",
+    "Holiday Raid, the boss's Blizzard, built again from a recording of the real thing. V46 went over the whole arena first (half a minute) and clicked afterwards, and on a member's PC it read almost nothing under the mouse. Now the macro starts as soon as the boss's bar says BLIZZARD, goes straight to the three places the crystals stand at, gives the game a moment to show ATTACK or RETREAT, and clicks a crystal that says ATTACK. When that one is broken it clicks the next, until none is left. The boss is never clicked. This part is still new: if it doesn't break the crystals for you, send your log in the Discord server.",
+    'Holiday Raid, part 10: W+D for one second at its end, before the card.',
+], 46: [
     "New raid: the Holiday Raid. Pick it on Raids & Paths (it has its own tier) and press F4. The macro walks to its gate in Champion City, plays the whole raid (both cards from your Cards list, Fight Boss, the boss) and clicks Retry until its 25 wins of the day are used. A lost raid is retried. With no wins left it clicks Return and stops. Its path is built in and can't be edited yet.",
     "Holiday Raid first, a new switch on Raids & Paths (off unless you turn it on). With Auto raid (F4), the Queue and the presets: whenever the Holiday Raid has wins, the macro finishes the raid it is in, clicks Return, plays the Holiday Raid until none are left, and then goes on with what it was doing. A gem farm step is left for it too. Started with F7 inside a raid, it looks when the hour's 15 wins are used. The switch shows when the wins refill, in your PC's time.",
     'Chests, new: you pick the raids whose big chest is opened. Under Both chests there is a row of boxes: Curse City, Marines, Ant Hive, Holiday Raid. Untick a raid and the macro does there what Small chest does, so no raid key is spent in it. Example: tick only Holiday Raid to keep your keys for it. All four start ticked, so nothing changes until you untick one.',
@@ -553,7 +557,7 @@ THANKS = {38: ("THANK YOU Bresiak and Alwin \U0001F49C", "for supporting me")}
 # version -> (the very big lines, English then Portuguese; the link under them; its name in OPEN_LINKS). Shown at
 # the very top of "What's new", once, like the thank-you.
 NEW_SERVER = (["JOIN THE NEW SERVER", "ENTRE NO NOVO SERVIDOR"], "https://discord.gg/kCBY9p6Y9z", "server")
-JOIN = {43: NEW_SERVER, 44: NEW_SERVER, 45: NEW_SERVER, 46: NEW_SERVER}
+JOIN = {43: NEW_SERVER, 44: NEW_SERVER, 45: NEW_SERVER, 46: NEW_SERVER, 47: NEW_SERVER}
 # v44 (XinRosa, Dec 11: "I want the JOIN NEW SERVER ... for the next few updates. I'll tell you when to remove it. Not
 # everyone joined"): the big box is on EVERY "What's new" from now on, whatever the version, until she says to take it
 # off. To take it off: set this to None (the versions listed in JOIN above then decide again).

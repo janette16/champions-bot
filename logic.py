@@ -2781,6 +2781,8 @@ class Brain:
             job = self.team_job
             if job is not None and job.get("what") == "loot":
                 self.team_job = None        # (how it went is in the log already: champions.loot_switch)
+                if job.get("untouched"):
+                    self.loot_on = False    # (v47: no team's row was clicked: the Main team is still on)
             return None
         if obs.now - start < LOOT_AFTER:
             return []                   # (the VICTORY banner lies over the Teams window's title for a moment)

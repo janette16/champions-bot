@@ -30,7 +30,18 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what End and the queue's gem step do (more 
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {45: [
+NOTES = {46: [
+    "New raid: the Holiday Raid. Pick it on Raids & Paths (it has its own tier) and press F4. The macro walks to its gate in Champion City, plays the whole raid (both cards from your Cards list, Fight Boss, the boss) and clicks Retry until its 25 wins of the day are used. A lost raid is retried. With no wins left it clicks Return and stops. Its path is built in and can't be edited yet.",
+    "Holiday Raid first, a new switch on Raids & Paths (off unless you turn it on). With Auto raid (F4), the Queue and the presets: whenever the Holiday Raid has wins, the macro finishes the raid it is in, clicks Return, plays the Holiday Raid until none are left, and then goes on with what it was doing. A gem farm step is left for it too. Started with F7 inside a raid, it looks when the hour's 15 wins are used. The switch shows when the wins refill, in your PC's time.",
+    'Chests, new: you pick the raids whose big chest is opened. Under Both chests there is a row of boxes: Curse City, Marines, Ant Hive, Holiday Raid. Untick a raid and the macro does there what Small chest does, so no raid key is spent in it. Example: tick only Holiday Raid to keep your keys for it. All four start ticked, so nothing changes until you untick one.',
+    'Loot team, new in the Chests box (off unless you pick a team). It is for teams with extra-loot traits: once the boss is dead the macro opens Champions > Teams, puts your Loot team on, opens the chests, and puts your Main team back on before Retry. It does this in the raids where the big chest is opened, in the Holiday Raid and at Geto.',
+    "F7 in a raid you started yourself now plays that raid. The macro used to walk the path of the raid picked on Raids & Paths, so a Fire Clan raid started by hand could get Curse City's path. While the macro is open and off, it now reads the raid's name on the banner a raid starts with and remembers it for two minutes.",
+    '"No Vanguards": after you change your team, the raid is tried again. The macro remembered that a raid had kept your team out and skipped it while its card still showed the rule, also after you had taken the Vanguard out. Every new start (F4, the Queue, a preset) now forgets that and tries each raid once more.',
+    'The question about the English reading pack has to be answered before F7 or F4 start anything. A PC without the pack reads the screen several times slower, and the macro used to start anyway while the question was still on the page.',
+    "Holiday Raid, two helpers. Stuck: when nothing changes on the top bar for 3 minutes, the macro clicks Forfeit, confirms it, and walks in again (three times in a row at most). Blizzard: in a long fight the boss casts Blizzard, and his Blizzard Crystals have to be broken before he can be hurt again, but the units stay on the boss. When the crystals aren't being broken for 8 seconds, the macro moves the mouse over the arena, reads ATTACK or RETREAT under it, and clicks a crystal only when none of them says RETREAT. When that one is broken it clicks the next, until they are gone. This part is brand new and was built from a video, without a test run of its own.",
+    "Discord: raid messages count Holiday Raid runs, and a new line shows the Holiday Raid's wins left today (\U0001f36c 12/25).",
+    'The Holiday Raid, the Loot team and the chest boxes are new. If one of them does something odd, send your log in the Discord server.',
+], 45: [
     "The Ant Invasion gem farm could stand in the wrong place for hours. When the game is updated it moves you to a new server without the \"Disconnected\" box: you wake up in a town, and the macro kept \"farming\" there and counted the few gems that still come in by themselves. Now the farm watches its own gems: when they come in far slower than before for 10 minutes, it makes the trip to the boss again and tells you in Discord. It needs about 15 minutes at the boss first, to know what is usual. If the gems stay slow after two trips back, it takes that as the normal rate.",
     "Reset Character (the Discord panel) could say \"can't tell what this screen is\" out in a town, with the Travel button right there: the Fast reader hadn't read the word Travel. It now looks for the Travel button the way the trips do, with the Standard reader as its backup.",
     "Gem farm messages in Discord: with \"Every ... raids\" picked there are no raids to count during a gem farm, so nothing was posted. The gem farm now posts every 30 minutes by itself, with its screenshot. With \"Every ... minutes\" picked it is your number, as before. Raid messages are unchanged.",
@@ -349,14 +360,17 @@ def clean_cfg(cfg):
         "fire_tier": int(cfg.get("fire_tier", 1) or 1),
         "ant_tier": int(cfg.get("ant_tier", 1) or 1),
         "marines_tier": int(cfg.get("marines_tier", 1) or 1),
+        "holiday_tier": int(cfg.get("holiday_tier", 1) or 1),      # (v46: the Holiday Raid)
         "raid_priority": C.logic.raid_priority(cfg),
         "auto_raid": C.raid_choice(cfg)[0],
         "fast_cards": bool(cfg.get("fast_cards")),
+        "holiday_first": bool(cfg.get("holiday_first")),        # (v46)
         "revive_first": bool(cfg.get("revive_first")),      # (v39) Cards page: Second Wind first when a champion is knocked
         "geto_wait": int(float(cfg.get("geto_wait", 60) or 0)),
         "queue_private": bool(cfg.get("queue_private")),
         "heal_wait": float(cfg.get("heal_wait", 0) or 0),
         "chests": cfg.get("chests", "small"),
+        **{f"big_{r}": (r in C.logic.big_chest_raids(cfg)) for r in C.logic.BIG_CHEST_RAIDS},      # v46: the big chest, raid by raid
         "keys_small": bool(cfg.get("keys_small", True)),
         "farm_mode": (C.STREET.get("prev") or cfg.get("farm_mode", "sway")),   # (the one picked, not End's street mode)
         "street_reset_kills": int(cfg.get("street_reset_kills", 0) or 0),
@@ -364,6 +378,7 @@ def clean_cfg(cfg):
         "gem_geto": bool(cfg.get("gem_geto")),
         "wins_out": C.wins_out(cfg),
         "team_swap": C.team_swap_no(cfg),
+        "loot_team": loot_num(cfg, "loot_team"), "main_team": loot_num(cfg, "main_team") or 1,      # (v46 Loot team)
         **{f"ability_off_{n}": (n in C.ability_slots(cfg)) for n in range(1, C.ABILITY_SLOTS + 1)},      # v44
         "rejoin_on": bool(cfg.get("rejoin_on")),
         "rejoin_wait": int(float(cfg.get("rejoin_wait", 120) or 120)),
@@ -415,7 +430,7 @@ def path_key(cfg):
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = ("queue", "queue_private", "geto_wait", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "heal_wait", "chests", "keys_small", "farm_mode", "gem_spot", "gem_geto", "wins_out", "team_swap", "ability_off",
+PROFILE_KEYS = ("queue", "queue_private", "geto_wait", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "holiday_tier", "holiday_first", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "heal_wait", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -538,7 +553,7 @@ THANKS = {38: ("THANK YOU Bresiak and Alwin \U0001F49C", "for supporting me")}
 # version -> (the very big lines, English then Portuguese; the link under them; its name in OPEN_LINKS). Shown at
 # the very top of "What's new", once, like the thank-you.
 NEW_SERVER = (["JOIN THE NEW SERVER", "ENTRE NO NOVO SERVIDOR"], "https://discord.gg/kCBY9p6Y9z", "server")
-JOIN = {43: NEW_SERVER, 44: NEW_SERVER, 45: NEW_SERVER}
+JOIN = {43: NEW_SERVER, 44: NEW_SERVER, 45: NEW_SERVER, 46: NEW_SERVER}
 # v44 (XinRosa, Dec 11: "I want the JOIN NEW SERVER ... for the next few updates. I'll tell you when to remove it. Not
 # everyone joined"): the big box is on EVERY "What's new" from now on, whatever the version, until she says to take it
 # off. To take it off: set this to None (the versions listed in JOIN above then decide again).
@@ -768,6 +783,9 @@ def act_start(what):
         raise ValueError("still loading the screen reader")
     if C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"] or C.AUTORAID["on"] or C.GOTO["on"]:
         raise ValueError("something is running: press Stop first")
+    if what in ("raid", "autoraid") and not C.ENABLED and C.reader_question_open():
+        # (v46: as F7 / F4 themselves: not while the question about Windows' English reading pack is open)
+        raise ValueError("answer the question about Windows' English reading pack first (Install, or Not now)")
     if what == "raid":            # F7: the raid bot (you start the raid yourself)
         if C.FARMING:
             raise ValueError("the gem farm is on: press Stop first")
@@ -793,6 +811,15 @@ def act_start(what):
     roblox_front()
 
 
+def loot_num(cfg, key):
+    """The Loot team's / the Main team's number as saved: 1 to 5, or 0."""
+    try:
+        n = int((cfg or {}).get(key, 0) or 0)
+    except (TypeError, ValueError):
+        return 0
+    return n if 1 <= n <= C.TEAM_ROWS else 0
+
+
 def save_group(name, v):
     """One group of settings from the page, checked like the old window's Apply did. Raises ValueError(reason)."""
     cfg = C.SHARED.get("cfg") or {}
@@ -807,6 +834,12 @@ def save_group(name, v):
             say("Fast Cards Pick: " + ("on: once a stage's path is played, it clicks the right card's place and "
                                        "Next Stage's place very fast until the next stage loads (a random card)"
                                        if fast else "off: cards are picked from your list again"))
+        first = bool(v.get("holiday_first", cfg.get("holiday_first")))
+        if first != bool(cfg.get("holiday_first")):             # (v46)
+            changes["holiday_first"] = first
+            say("Holiday Raid first: " + ("on: with Auto raid, whenever its wins are available (25 a day) the Holiday Raid is "
+                                          "played until none are left, then your raids and gem farm go on"
+                                          if first else "off"))
         for kind, key in C.logic.RAID_TIER_KEYS.items():        # (v28: every raid's tier box is on the page)
             try:
                 changes[key] = num(v.get(key, cfg.get(key, 1)), 1, 30, C.logic.RAID_NAMES[kind] + " tier")
@@ -820,7 +853,8 @@ def save_group(name, v):
             raise problem
     elif name == "raid_priority":
         want = v.get("raid_priority")
-        if not isinstance(want, list) or sorted(want) != sorted(C.logic.RAID_NAMES):
+        # (v46: the raid menu's raids, RAID_ORDER: the Holiday Raid has its own gate and is never on this list)
+        if not isinstance(want, list) or sorted(want) != sorted(C.logic.RAID_ORDER):
             raise ValueError("the list needs every raid once")
         if want != C.logic.raid_priority(cfg):
             cfg_set({"raid_priority": list(want)})
@@ -844,10 +878,15 @@ def save_group(name, v):
         if v.get("chests") not in ("both", "small"):
             raise ValueError("chests: both or small")
         small = bool(v.get("keys_small", cfg.get("keys_small", True)))     # (v36: the switch under Both chests)
-        cfg_set({"chests": v["chests"], "keys_small": small})
+        was = C.logic.big_chest_raids(cfg)                                       # (v46: the raids ticked for the big chest)
+        big = [r for r in C.logic.BIG_CHEST_RAIDS if bool(v.get(f"big_{r}", r in was))]
+        cfg_set({"chests": v["chests"], "keys_small": small, "big_chest_raids": big})
+        where = ("" if len(big) == len(C.logic.BIG_CHEST_RAIDS) else
+                 " The big chest only in: " + ", ".join(C.logic.RAID_NAMES[r] for r in big) + " (Small chest in the other raids)."
+                 if big else " But no raid is ticked for the big chest: no chest is opened anywhere.")
         say("Chests: " + ("both chests (E after the boss)" + (", Small chest by itself when out of raid keys" if small
                                                              else ", stays on Both chests when out of raid keys")
-                          if v["chests"] == "both" else "small chest only"))
+                          + "." + where if v["chests"] == "both" else "small chest only"))
     elif name == "farm_mode":
         if v.get("farm_mode") not in FARM_NAMES:
             raise ValueError("unknown farm")
@@ -873,6 +912,21 @@ def save_group(name, v):
             say("After the macro's own team switch, auto ability is " + (
                 f"turned off for slot{'s' if len(want) > 1 else ''} {', '.join(str(n) for n in want)}" if want
                 else "left as the game sets it"))
+    elif name == "loot":          # (v46: the Loot team for the chests, and the Main team that goes back on)
+        was = (loot_num(cfg, "loot_team"), loot_num(cfg, "main_team") or 1)
+        try:
+            loot, main = int(v.get("loot_team", was[0]) or 0), int(v.get("main_team", was[1]) or 0)
+        except (TypeError, ValueError):
+            loot = main = -1
+        if not (0 <= loot <= C.TEAM_ROWS and 1 <= main <= C.TEAM_ROWS):
+            raise ValueError(f"pick Off or a team from 1 to {C.TEAM_ROWS} for the Loot team, and 1 to {C.TEAM_ROWS} for the Main team")
+        if loot and loot == main:
+            raise ValueError("the Loot team and the Main team must be two different teams")
+        if (loot, main) != was:
+            cfg_set({"loot_team": loot, "main_team": main})
+            say("Loot team: " + (f"team {loot} goes on after the boss, before the chests are opened (Both chests), "
+                                 f"and team {main}, your Main team, goes back on before Retry. All raids, the "
+                                 "Holiday Raid and Geto." if loot else "off"))
     elif name == "team_swap":
         try:
             want = int(v.get("team_swap", 0) or 0)
@@ -1498,6 +1552,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._live()
         if path == "/api/state":
             STATE["seen"] = time.time()
+            C.PAGE_SEEN["t"] = C.mono()              # (v46: the window is open: see champions.reader_question_open)
             STATE["hits"] += 1
             since = 0
             for part in query.split("&"):
@@ -1528,6 +1583,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(b": still here\n\n")
                 self.wfile.flush()
                 STATE["live_t"] = time.time()
+                C.PAGE_SEEN["t"] = C.mono()          # (v46: the window is there, also while it is hidden)
                 time.sleep(0.5)
         except OSError:
             pass

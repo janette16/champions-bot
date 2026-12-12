@@ -948,11 +948,15 @@ def watch_f7():
             log("F4 pressed")
             if AUTORAID["on"]:
                 STOP.set()          # (F4 again: stop the auto raid)
+            elif reader_question_open():
+                log(READER_QUESTION_FIRST.format(key=keep(hotkey_name("autoraid"))))
             else:
                 start_auto_raid_test()
         if fresh("raid", hk_down("raid")):
             if AUTORAID["on"]:
                 log("F7: the auto raid (F4) is going in: F4 stops it")
+            elif not (ENABLED or FARMING) and reader_question_open():
+                log(READER_QUESTION_FIRST.format(key=keep(hotkey_name("raid"))))
             else:
                 if ENABLED or FARMING:
                     STOP.set()
@@ -1016,7 +1020,7 @@ def scan_code(key):
 
 
 def _send_raw(*inputs):
-    user32.SendInput(len(inputs), (INPUT * len(inputs))(*inputs), ctypes.sizeof(INPUT))
+    return user32.SendInput(len(inputs), (INPUT * len(inputs))(*inputs), ctypes.sizeof(INPUT))   # (how many Windows took)
 
 
 def _hold_change(inp):
@@ -1045,8 +1049,7 @@ def _send(*inputs):
                             HELD[c[0]] = True
                         else:
                             HELD.pop(c[0], None)
-                _send_raw(*inputs)
-                return
+                return _send_raw(*inputs)
             if all(c is not None and not c[1] for c in changes):
                 for c in changes:                    # letting go while paused: Pause already did; don't press it again
                     HELD.pop(c[0], None)
@@ -1158,6 +1161,7 @@ def play_timed(keys, t0=None):
     events.sort(key=lambda e: (e[0], -e[1]))   # (at the same moment: let go first, then press)
     down = set()
     cams = []
+    rows = KEY_SENT["rows"]               # (v46: the Holiday Raid's parts list in the log what went out, and when)
     # t0: the start (mono(), e.g. the moment of a right-click); default: now
     t0 = perf() + ((t0 - mono()) if t0 is not None else 0.0)   # (perf_counter: finer)
     late_n, late_max = 0, 0.0
@@ -1178,14 +1182,20 @@ def play_timed(keys, t0=None):
                 cams.append(th)
             elif up:
                 if scan in down:
-                    _send(_key_input(scan & 0xFF, KEYEVENTF_KEYUP | (0x0001 if scan & 0x100 else 0)))
+                    took = _send(_key_input(scan & 0xFF, KEYEVENTF_KEYUP | (0x0001 if scan & 0x100 else 0)))
                     down.discard(scan)
+                    if rows is not None:
+                        rows.append((perf() - t0, 1, scan, took))
             else:
-                _send(_key_input(scan & 0xFF, 0x0001 if scan & 0x100 else 0))
+                took = _send(_key_input(scan & 0xFF, 0x0001 if scan & 0x100 else 0))
                 down.add(scan)
+                if rows is not None:
+                    rows.append((perf() - t0, 0, scan, took))
     finally:
         for scan in down:
-            _send(_key_input(scan & 0xFF, KEYEVENTF_KEYUP | (0x0001 if scan & 0x100 else 0)))
+            took = _send(_key_input(scan & 0xFF, KEYEVENTF_KEYUP | (0x0001 if scan & 0x100 else 0)))
+            if rows is not None:
+                rows.append((perf() - t0, 1, scan, took))
         for th in cams:                   # (a camera move still going: let it finish, or stop, before anything else)
             th.join(timeout=5)
         if late_max > 0.06 and mono() - LATE["told"] > 20:
@@ -1195,6 +1205,9 @@ def play_timed(keys, t0=None):
 
 
 LATE = {"told": 0.0, "count": 0}     # play_timed: key events that went out more than 30 ms late
+PAGE_SEEN = {"t": -1e9}              # v46: when the macro's own window last asked for its state (webui: every second or so)
+KEY_SENT = {"rows": None}            # v46: a list here, and play_timed notes every key event it sends in it:
+#                                      (seconds from the part's start, 0 = pressed / 1 = let go, scan code, what Windows answered)
 HEALTH = {"watchdog": 0, "rejoins": 0, "rejoin_tries": 0, "queue_rescues": 0}   # what the Health card counts
 
 
@@ -4966,6 +4979,8 @@ def raid_fallbacks(raid, cfg=None):
     """v28 (XinRosa, Dec 6: the game rotates its raids): the other raids in the order of the priority list on Raids
     & Paths, each with its own tier: [(raid, tier), ...]. When the picked raid isn't in the raid menu, Auto raid
     goes into the first of these that is."""
+    if raid == "holiday":
+        return []       # (v46: it has its own gate: the raid menu's raids can't be gone into from there)
     cfg = cfg if cfg is not None else (SHARED.get("cfg") or {})
     return [(r, raid_tier(r, cfg)) for r in logic.raid_priority(cfg) if r != raid]
 
@@ -5121,6 +5136,20 @@ RULE_PANEL = (0.68, 0.42, 1.0, 0.6)   # the party panel's "You" row: the rule st
 RULE_PANEL_AFTER = 4.0                # seconds after Start with nothing loading: the party panel is read for the rule
 RAID_BLOCKED = {}                     # raid -> {"why": the rule, "t": when, "team": .., "sure": ..}, see kept_out
 RULE_TOLD = {}                        # raid -> what Discord was told last (told once per change)
+
+
+def raid_blocks_forget():
+    """v46 (XinRosa, Dec 12 13:48: Curse City kept her team out ("No Vanguards"), she stopped the macro, took the
+    Vanguard out of her team and pressed F4 again, twice: "it keeps taking me to fire camp. ITS NOT EVEN CHECKING.
+    It thinks it remembers". It did: RAID_BLOCKED said that raid keeps this team out, its card still showed the
+    rule (it always does), so it wasn't tried. The macro can't see that the team was changed.) A run started by a
+    person (F4, the Queue, a preset, the panel) forgets all of that: every raid is tried again, once."""
+    if RAID_BLOCKED:
+        names = ", ".join(logic.RAID_NAMES.get(r, r) for r in RAID_BLOCKED)
+        log(f"(a new start: {names} kept your team out before. That is forgotten now: it is tried again, in case "
+            "you changed your team.)")
+    RAID_BLOCKED.clear()
+    RULE_TOLD.clear()
 TEAM_ROWS = 5                         # the Teams window shows five teams
 # The Teams window at 1280x720 (her clip): its title "Teams" at (640, 146); row 1's number at (477, 214), the rows
 # 78.75 px apart, a row's tick at x 800; the window's own X at (821, 156). The Inventory: its title at (129, 115),
@@ -5505,12 +5534,17 @@ def ability_after_swap(sct, hwnd, rect, who="Auto raid"):
         return {}
 
 
-def team_switch(sct, hwnd, rect, team, who="Auto raid"):
+def team_switch(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None):
     """v42: puts team `team` (1 to 5) on: the Champions button of the left buttons, the Inventory's Teams button, the
     team's row, then the Inventory's X. "on" when the row was clicked and the Teams window closed by itself (in her
     clip the click on the row puts the team on and closes that window), "same" when that team was on already (its
     row has the green tick), None when it didn't work. Every step is checked by reading the windows' titles; the
-    Inventory is closed again whatever happened."""
+    Inventory is closed again whatever happened.
+    v46: `was` (a dict, for the Loot team): was["team"] becomes the team that was on before the click: the one row
+    of the five with the green tick, or None when that isn't clear (no row or more than one looks ticked).
+    `blocked` (a function, for the Loot team): the Inventory hasn't opened a second after the click on the
+    Champions button, so a window in front took that click (a chest's Items window closes at any click): it is
+    called once to click away what is still in front, and the button is clicked a second time."""
     w, h = rect["width"], rect["height"]
     s = h / 720.0
 
@@ -5556,6 +5590,9 @@ def team_switch(sct, hwnd, rect, team, who="Auto raid"):
         return None
     if not seen("inventory", "inventory"):
         click_at(*(seen("champions", "hud", tries=3) or at(TEAM_AT["champions"])))
+        if blocked is not None and not seen("inventory", "inventory", tries=4):
+            blocked()
+            click_at(*(seen("champions", "hud", tries=3) or at(TEAM_AT["champions"])))
         if not seen("inventory", "inventory", tries=12):
             log(f"!! {who}: team swap: the Inventory didn't open (the Champions button of the left buttons)")
             click_at(*at(TEAM_AT["close"]))     # (in case it is open and only its title wasn't read: its X)
@@ -5572,6 +5609,10 @@ def team_switch(sct, hwnd, rect, team, who="Auto raid"):
     row = (int(title[0] + TEAM_AT["row_dx"] * s),
            int(title[1] + (TEAM_AT["row_dy"] + TEAM_AT["row_step"] * (team - 1)) * s))
     got = None
+    if was is not None:
+        on_now = [n for n in range(1, TEAM_ROWS + 1) if ticked(
+            (row[0], int(title[1] + (TEAM_AT["row_dy"] + TEAM_AT["row_step"] * (n - 1)) * s)))]
+        was["team"] = on_now[0] if len(on_now) == 1 else None
     if ticked(row):
         got = "same"
     else:
@@ -5595,6 +5636,1720 @@ def team_switch(sct, hwnd, rect, team, who="Auto raid"):
     if got is None:
         log(f"!! {who}: team swap: clicking team {team}'s row didn't put it on")
     return got
+
+
+# --- v46: the Holiday Raid (XinRosa, Dec 12: her recording, her video and her Watch only run of the way in) ----------
+# It is an event raid with a gate of its own in Champion City: it is not in the raid menu. Her way to it, from
+# anywhere: Travel > Blue Planet (always first: a fresh landing resets the camera) > Travel again > one click on the
+# Champion City planet on the map: six icons show next to it (Summon, Raids, Tower, Market, Upgrades,
+# Leaderboards) > the Upgrades icon: a short loading screen, and you stand in the Upgrades hall > A and S held
+# together for 7.87 s, then a short S (0.365 s, at 8.66 s: it touches the gate) > E: the window "Holiday Raid" opens.
+# That window is laid out like a raid's tier page (tier rows, Select Raid, then the party panel's Start), so from
+# there the way in goes on as for every raid. Its "With key" switch is never touched.
+# Her pictures (1280x720): on the map the name "Champion City" stands at (739-896, 305-329) and she clicked the
+# planet under it at (802, 371); with the planet picked the label "Upgrades" stands at (864-925, 498-511) and she
+# clicked the icon above it at (894, 484).
+HOLIDAY_WALK = [[0.0, "a", 7.87], [0.0, "s", 7.87], [8.66, "s", 0.365]]      # (A+S pressed and let go at the same moment)
+HOLIDAY_MAP = (0.3, 0.05, 1.0, 0.95)      # the Travel menu's map, right of its list of towns
+HOLIDAY_LIST = (0, 0.15, 0.3, 1.0)        # that list of towns
+HOLIDAY_ICONS = (0.5, 0.45, 0.95, 0.85)   # where the six icons show, next to the picked planet
+HOLIDAY_PLANET_DOWN = 60 / 720            # the planet's middle, under the middle of its name (of the window's height)
+HOLIDAY_ICON_UP = 24 / 720                # the Upgrades icon's middle, above the middle of its label
+HOLIDAY_TOWNS = ("blue planet", "pirate town", "land of ninjas", "curse city", "ant invasion")
+
+
+def holiday_menu_seen(sct, rect):
+    """The Travel menu is open: its list of towns is on the left (two of the towns' names are read there, or what
+    travel_menu_open goes by)."""
+    lines = lines_in(sct, rect, HOLIDAY_LIST)
+    if sum(1 for town in HOLIDAY_TOWNS if logic.has_phrase(lines, town, 0.8)) >= 2:
+        return True
+    return bool(logic.has_phrase(lines, "coming soon", 0.8) or logic.has_phrase(lines, "home base", 0.8))
+
+
+def holiday_travel_open(sct, rect, who):
+    """The Travel menu, opened with the Travel button on the left (found as town_travel_once finds it). True when
+    the menu is up. Right after a landing the game can ignore the first click: up to three times."""
+    for attempt in range(3):
+        if holiday_menu_seen(sct, rect):
+            return True
+        chat_close(sct, rect, who)      # (an open chat window covers the Travel button)
+        left = lines_in(sct, rect, TRAVEL_LEFT)
+        hit = logic.has_phrase(left, "travel", 0.8)
+        if not hit and logic.has_phrase(left, "forfeit", 0.85):
+            in_raid_told(who)           # (a raid's buttons: no Travel there)
+            return False
+        if hit:
+            UI_ICONS["at"] = None
+            a, b, c, d = word_in_piece(hit[0], hit[1], "travel")
+            click_quick((a + c) // 2, int(b - 1.6 * (d - b)))      # (the globe above the word)
+        else:
+            ui_icons_look(sct, rect, who)
+            goto_click(sct, rect, "travel", ["travel"], region=TRAVEL_LEFT, quick=True)
+        pause(0.7)                      # (the menu's list slides in)
+        t0 = mono()
+        while mono() - t0 < 1.5:
+            if holiday_menu_seen(sct, rect):
+                return True
+            pause(0.15)
+        if attempt < 2:
+            log(f"{who}: the Travel menu didn't open (just landed?): clicking Travel again ({attempt + 2}/3)")
+            pause(1.0)
+    log(f"!! {who}: the Travel menu didn't open")
+    return False
+
+
+def holiday_icon(sct, rect, wait=4.0):
+    """The Upgrades icon next to the picked Champion City planet: its screen point, once its label has stood at
+    the same place in two looks in a row (the map zooms in on the planet for about a second, and the icons move
+    with it). None when the label doesn't show within `wait` seconds."""
+    t0, last, looks = mono(), None, 0
+    while mono() - t0 < wait:
+        spot = goto_find(sct, rect, ["upgrades"], HOLIDAY_ICONS)
+        looks += 1
+        if not spot and looks % 4 == 0:
+            spot = fast_missed(sct, rect, ["upgrades"], HOLIDAY_ICONS)     # (the Fast reader may not read it)
+        if spot and last and abs(spot[0] - last[0]) <= 3 and abs(spot[1] - last[1]) <= 3:
+            return spot[0], spot[1] - int(round(HOLIDAY_ICON_UP * rect["height"]))
+        last = spot
+        pause(0.12)
+    return None
+
+
+def holiday_to_upgrades(sct, rect, who):
+    """From anywhere outside a raid: Travel, the Champion City planet, the Upgrades icon, and the landing in the
+    Upgrades hall. True when landed there."""
+    icon = None
+    for attempt in range(3):
+        if not holiday_travel_open(sct, rect, who):
+            return False
+        icon = holiday_icon(sct, rect, 0.5) if attempt else None      # (a click before may have taken after all)
+        if icon:
+            break
+        lines = lines_in(sct, rect, HOLIDAY_MAP)
+        hit = logic.has_phrase(lines, "champion city", 0.8)
+        if not hit and READER["use"] == "fast":
+            hit = logic.has_phrase(lines_in(sct, rect, HOLIDAY_MAP, exact=True), "champion city", 0.8)
+        if hit:
+            a, b, c, d = word_in_piece(hit[0], hit[1], "champion city")
+            click_quick((a + c) // 2, (b + d) // 2 + int(round(HOLIDAY_PLANET_DOWN * rect["height"])))
+        elif not goto_click(sct, rect, "holiday-city", ["champion city"], region=HOLIDAY_LIST, quick=True):
+            # (not on the map and not in the list: the menu isn't showing what it should)
+            log(f"{who}: can't find Champion City in the Travel menu: opening the menu again")
+            close_travel_menu(sct, rect)
+            pause(1.5)
+            continue
+        icon = holiday_icon(sct, rect)
+        if icon:
+            break
+        log(f"{who}: the icons next to Champion City (Summon, Raids, ... Upgrades) didn't show: clicking the planet again")
+    if not icon:
+        log(f"!! {who}: the Upgrades icon next to Champion City never showed up in the Travel menu")
+        close_travel_menu(sct, rect)
+        return False
+    for attempt in range(2):
+        click_quick(*icon)
+        if travel_wait(sct, rect, "Champion City's Upgrades hall", who):
+            return True
+        # (no loading screen: the click didn't take. The icon is looked for once more, where it stands now)
+        icon = holiday_icon(sct, rect, 2.0) if attempt == 0 and holiday_menu_seen(sct, rect) else None
+        if not icon:
+            break
+        log(f"{who}: no loading screen after the click on Upgrades: clicking it again")
+    log(f"!! {who}: no loading screen after clicking Upgrades: didn't get to the Upgrades hall")
+    close_travel_menu(sct, rect)
+    return False
+
+
+LOOT = {"on": False, "back": None}      # v46: the Loot team was put on (or tried): the Main team has to go back on
+#   "back": your team-swap team (Raids & Paths, v42: the team for a raid that keeps your team out), when THAT team was
+#   the one that was on before the chests: it goes back on then, not the Main team (the raid would keep that one out)
+
+
+def items_away(sct, rect, who, clear=2):
+    """v46 (XinRosa's Curse City run on test build 12, Dec 12 13:55: "when it tried to click champion button, it
+    actually closed Click to continue pop up in the middle ... make it click Click to continue button then champion
+    button"): a chest's "Items Obtained" window is still up, and any click closes it, also the one meant for the
+    Champions button. So it is looked for first (its steady title, or its pulsing "Click to continue...") and
+    clicked away, until `clear` looks in a row show none. True when one was clicked away. Never raises but for a
+    stop."""
+    did, free = False, 0
+    try:
+        for _ in range(8):
+            lines = lines_in(sct, rect, (0.1, 0.1, 0.9, 1.0))
+            hit = logic.has_phrase(lines, "click to continue", 0.8) or logic.has_phrase(lines, "items obtained", 0.85)
+            if not hit:
+                free += 1
+                if free >= clear:
+                    break
+                pause(0.3)
+                continue
+            free = 0
+            if not did:
+                log(f"{who}: Loot team: the Items window is still up: Click to continue first")
+            did = True
+            a, b, c, d = hit[1]
+            click_at((a + c) // 2, (b + d) // 2)
+            pause(0.7)
+    except Stopped:
+        raise
+    except Exception as exc:
+        log(f"(Loot team: couldn't look for the Items window: {type(exc).__name__})")
+    return did
+
+
+def loot_switch(sct, rect, which, who, hwnd=None):
+    """v46 Loot team (logic.loot_team): "loot": the Loot team goes on, before the chests are opened; "main": the
+    Main team goes back on, before Retry. With the macro's own team switch (team_switch: Champions > Teams > the
+    team's row > X, every step read off the screen). "on" / "same" when that team is on, None when it didn't work
+    or the Loot team isn't set. After the Main team was put back on, auto ability is turned off for the slots
+    ticked on Raids & Paths, as after every team switch of the macro. Never raises but for a stop."""
+    cfg = SHARED.get("cfg") or {}
+    teams = logic.loot_team(cfg)
+    if not teams:
+        return None
+    # v42's team swap ("Team swap" on Raids & Paths: a raid keeps your team out, so the macro put another team on
+    # and left it on): when that team is the one that is on before the chests, it is the one that goes back on.
+    swap = team_swap_no(cfg)
+    swap = swap if swap and swap not in teams else 0
+    was = None
+    if which == "loot":
+        team = teams[0]
+        was = {} if swap else None      # (only then: the Teams window's ticks are looked at)
+        if not swap:
+            LOOT["back"] = None
+    else:
+        team = swap if swap and LOOT.get("back") == swap else teams[1]
+    hwnd = hwnd or foreground_roblox() or find_roblox_window()
+    if which == "loot":
+        LOOT["on"] = True               # (whatever comes of it: the Main team is put back before Retry)
+    try:
+        if which == "loot":
+            got = team_switch(sct, hwnd, rect, team, who) if was is None else team_switch(sct, hwnd, rect, team, who, was=was)
+        else:
+            # (the chests' Items windows first: a click on the Champions button would only close one of them; and
+            #  once more if one came up just as the button was clicked)
+            items_away(sct, rect, who)
+            got = team_switch(sct, hwnd, rect, team, who, blocked=lambda: items_away(sct, rect, who, clear=1))
+    except Stopped:
+        raise
+    except Exception as exc:
+        log(f"!! {who}: Loot team: {type(exc).__name__}: {exc}")
+        got = None
+    if which == "loot":
+        if was and was.get("team") not in (None, team):
+            # (the Loot team itself being on means the last put-back didn't work: what was noted then stays)
+            LOOT["back"] = swap if was["team"] == swap else None
+            if LOOT["back"]:
+                log(f"{who}: Loot team: team {swap} was on (your team-swap team): it goes back on after the "
+                    f"chests, not the Main team (team {teams[1]})")
+        log(f"{who}: Loot team: team {team} is on: now the chests" if got else
+            f"!! {who}: Loot team: couldn't switch to team {team}: the chests are opened with the team that is on")
+    elif got:
+        LOOT["on"] = False
+        log(f"{who}: Loot team: the Main team (team {team}) is back on" if team == teams[1] else
+            f"{who}: Loot team: team {team} (your team-swap team, the one that was on) is back on")
+        if got == "on":
+            ability_after_swap(sct, hwnd, rect, who)
+    else:
+        log(f"!! {who}: Loot team: " + (f"the Main team (team {team})" if team == teams[1] else f"team {team}")
+            + " couldn't be put back on")
+    return got
+
+
+def holiday_keys_told(keys, rows):
+    """What play_timed sent for `keys`, from its notes (KEY_SENT): (["S 0.000-5.785", "D 0.000-5.786", ...] in the
+    order they were pressed, how many key events Windows did not take)."""
+    names = {}
+    for _at, key, _held in keys:
+        if key not in CAM_KEYS:
+            scan = ARROW_SCANS[key] | 0x100 if key in ARROW_SCANS else scan_code(key)
+            names[scan] = key.upper() if len(key) == 1 else key.capitalize()
+    held, out, refused = {}, [], 0
+    for at, up, scan, took in rows:
+        no = isinstance(took, int) and not isinstance(took, bool) and took == 0
+        refused += no
+        if not up:
+            held.setdefault(scan, []).append(len(out))
+            out.append([at, None, scan, no])
+        elif held.get(scan):
+            row = out[held[scan].pop(0)]
+            row[1], row[3] = at, row[3] or no
+    return ([f"{names.get(scan, hex(scan))} {a:.3f}-" + (f"{b:.3f}" if b is not None else "?") + (" (not taken)" if no else "")
+             for a, b, scan, no in out], refused)
+
+
+def holiday_play(keys, who, what):
+    """play_timed, and the log lists what went out: every key with the moment it was pressed and let go (seconds
+    from the part's start). XinRosa, Dec 12: part 1 "was holding just S instead of S+D" once, and the log couldn't
+    say whether D was sent: "You should make it list in the future"."""
+    KEY_SENT["rows"] = rows = []
+    try:
+        play_timed(keys)
+    finally:
+        KEY_SENT["rows"] = None
+        if rows:
+            told, refused = holiday_keys_told(keys, rows)
+            for i in range(0, len(told), 10):
+                log(f"{who}: {what}: keys sent" + (f" ({i + 1} to {min(i + 10, len(told))} of {len(told)})" if len(told) > 10 else "")
+                    + ": " + ", ".join(told[i:i + 10]))
+            if refused:
+                log(f"!! {who}: {what}: Windows did not take {refused} of these key events")
+
+
+def holiday_results_return(sct, rect, who):
+    """A raid's results screen is up: Return (it lands in Champion City), as enter_raid does it for the other
+    raids. None when no results screen is up, True when landed, False when it didn't land."""
+    lines = lost_seen(sct, rect, lines_in(sct, rect, (0.0, 0.5, 1.0, 1.0)))
+    ret = next((r for t, r in lines if logic.normalize(t) == "return"), None)
+    if not (ret and (logic.has_phrase(lines, "retry", 0.8) or logic.has_phrase(lines, "next tier", 0.8))):
+        return None
+    a, b, c, d = ret
+    log(f"{who}: results screen: Return (to Champion City)")
+    click_at((a + c) // 2, (b + d) // 2)
+    mid = {"left": rect["left"] + rect["width"] // 4, "top": rect["top"] + rect["height"] // 4,
+           "width": rect["width"] // 2, "height": rect["height"] // 2}
+    t0, seen = mono(), False
+    while mono() - t0 < 40:
+        gray = cv2.cvtColor(grab(sct, mid), cv2.COLOR_BGR2GRAY)
+        dark = float(gray.mean()) < 45 and float(gray.std()) < 42
+        if dark:
+            seen = True
+        elif seen and travel_button_seen(sct, rect):
+            break
+        pause(0.3)
+    else:
+        log(f"!! {who}: didn't land in Champion City after Return")
+        return False
+    pause(1.5)
+    log(f"{who}: in Champion City (after Return), landed after {mono() - t0:.1f}s")
+    return True
+
+
+def holiday_gate(sct, hwnd, rect, who, at_gate, mark, dropped):
+    """The Holiday Raid's way to its window (see above). at_gate: it stands at the gate already: only E. True when
+    the window "Holiday Raid" is open (its top line: "Wins left ... Refills in ...", as in the raid menu)."""
+    if not at_gate:
+        if holiday_results_return(sct, rect, who) is False:
+            return False
+        TRAVEL_QUICK["on"] = True
+        try:
+            if not town_travel(sct, rect, "Blue Planet", "blue", who=who):
+                return False
+        finally:
+            TRAVEL_QUICK["on"] = False
+        if not focus(hwnd):
+            return False
+        if not holiday_to_upgrades(sct, rect, who):
+            return False
+        mark("trips")
+        if not focus(hwnd):
+            return False
+        holiday_play(HOLIDAY_WALK, who, "the walk to the gate")
+        mark("walk to the gate")
+    # (her words: "you can make it press E fast multiple times, for slow PCs in case one E doesn't pick up")
+    pause(0.12)
+    for attempt in range(4):
+        play_timed([[round(0.12 * i, 2), "e", 0.07] for i in range(5)])
+        t0 = mono()
+        while mono() - t0 < 1.2:
+            if raid_menu_up(sct, rect):
+                return True
+            pause(0.15)
+        if dropped():
+            return False
+        if attempt < 3:
+            log(f"{who}: the Holiday Raid window isn't open yet: E again")
+    log(f"!! {who}: the Holiday Raid window never opened (not at its gate?)")
+    return False
+
+
+# v46, TEST BUILD (XinRosa, Dec 12: "make this in test version and i wanna test it, if its good, ill continue"):
+# the first parts of her Holiday Raid path, from her recordings (parts 1 and 2: 07:21, part 3: 07:49, parts 4 and 5:
+# 08:06). Time 0 of a part is its first key. When a part plays (her words):
+#   part 1  at the beginning: the moment the raid is there (the "Starting in" banner);
+#   part 2  "after skull count down from area 1": when area 1's skull shows 0 (it stands at 0 for about 3 s
+#           before the counter goes to 2/9: her Watch only pictures);
+#   part 3  "it doesn't play when next area is opened or when skull is 0: it plays when skull count is 4": in
+#           area 2, when its skull has come down to 4;
+#   part 4  "when skull reaches 0 in area 2";
+#   part 5  "plays after part 4 when skull reaches 0 as well": when area 3's skull shows 0;
+#   part 6  "after picking cards"; parts 7 to 10 "when area 6 / 7 / 8 / 9 out of 9 opens"; then the boss part.
+# Between the parts stands what else the raid asks for: {"cards": True} = the card screen (holiday_card),
+# {"fight": True} = the Fight Boss button (holiday_fight_boss), {"boss": True, "keys": ..} = the boss part.
+# Two keys she held together (S+D, W+A, W+D) go down and up at the same moment (her rule of Dec 12: "any W+A, W+D,
+# S+A, S+D has to be synced and steady"): in the recordings they began up to 12 ms and ended up to 25 ms apart.
+# Left out: her T (auto attack: the way in switches it on) and the Space after each part (her mark for its end;
+# the jumps inside part 6 are played).
+# The raid macro doesn't play this raid yet: F4 with the Holiday Raid picked does the way in and these parts, and stops.
+# A part's "area" and "skull": it plays when the top bar shows that area with the skull at that number or under it
+# (skull None: as soon as the bar shows that area).
+# Both None: it plays at once (part 1: when the raid starts; later parts: when the part before it has ended).
+HOLIDAY_PARTS = [
+    {"area": None, "skull": None,
+     "keys": [[0.0, "s", 5.785], [0.0, "d", 5.785], [6.751, "w", 3.372], [6.751, "a", 3.372], [10.569, "w", 3.072]]},
+    {"area": 1, "skull": 0, "keys": [[0.0, "w", 4.993]]},
+    {"area": 2, "skull": 4,
+     "keys": [[0.0, "w", 1.027], [1.777, "w", 1.271], [1.777, "d", 1.271], [4.208, "w", 1.2], [4.208, "a", 1.2],
+              [5.972, "w", 1.096]]},
+    {"area": 2, "skull": 0, "keys": [[0.0, "w", 5.511]]},
+    {"area": 3, "skull": 0, "keys": [[0.0, "w", 5.323]]},
+    # after area 4 the "Choose a card" screen comes (her picture of 08:27). The card is picked from the Cards list.
+    # "there's no next stage or anything after choosing a card unlike other raids": segment 2 starts by itself.
+    {"cards": True},
+    # part 6, "after picking cards" (her recording of 08:39): the climb at the start of segment 2. It plays when the
+    # bar shows area 5/9 (segment 2 is running: about 2 s after the card in her Watch only run). Its Space presses
+    # ARE played here: they are the jumps of the climb (only the last one, 8 s after her last key, was her end mark).
+    {"area": 5, "skull": None,
+     "keys": [[0.0, "a", 0.946], [1.211, "w", 2.269], [3.814, "w", 2.621], [3.947, "space", 0.09],
+              [4.131, "space", 0.061], [4.283, "space", 0.066], [4.411, "space", 0.1], [4.569, "space", 0.082],
+              [4.747, "space", 0.055], [4.868, "space", 0.078], [5.042, "space", 0.059], [5.159, "space", 0.085],
+              [7.254, "space", 0.139], [7.505, "space", 0.127], [7.764, "a", 0.885], [9.043, "space", 0.087],
+              [9.23, "space", 0.106], [9.423, "a", 0.806], [10.415, "s", 0.342], [11.315, "d", 2.006],
+              [11.631, "space", 0.117], [11.848, "space", 0.122], [12.059, "space", 0.113], [12.383, "q", 0.118],
+              [13.534, "w", 0.717], [14.489, "a", 1.596], [14.943, "space", 0.102], [15.143, "space", 0.074],
+              [15.294, "space", 0.101], [15.43, "space", 0.131], [15.626, "q", 0.139], [16.394, "w", 0.357],
+              [16.918, "d", 1.657], [17.198, "space", 0.101], [17.401, "space", 0.085], [17.569, "space", 0.076],
+              [17.721, "space", 0.066], [17.871, "space", 0.07], [17.964, "q", 0.11], [19.136, "w", 2.1],
+              [19.229, "space", 0.093], [19.417, "space", 0.069], [19.581, "space", 0.075], [19.749, "space", 0.073],
+              [19.921, "space", 0.095], [21.327, "a", 1.718], [22.178, "s", 1.473], [23.998, "w", 2.087],
+              [26.387, "d", 0.73], [26.387, "w", 0.73]]},
+    # parts 7 to 10 (her recordings of 09:00 to 09:02): "when area 6 / 7 / 8 / 9 out of 9 opens"
+    {"area": 6, "skull": None,
+     "keys": [[0.0, "w", 1.483], [0.0, "a", 1.483], [1.773, "w", 2.618], [4.592, "d", 1.226], [4.592, "w", 1.226],
+              [6.137, "d", 0.4]]},
+    {"area": 7, "skull": None,
+     "keys": [[0.0, "d", 1.446], [1.52, "w", 0.933], [2.498, "d", 2.58], [5.145, "w", 0.703], [6.12, "d", 0.838],
+              [7.226, "w", 1.359]]},
+    {"area": 8, "skull": None, "keys": [[0.0, "d", 5.255], [5.417, "w", 0.489]]},
+    {"area": 9, "skull": None,
+     "keys": [[0.0, "d", 2.999], [3.265, "d", 3.411], [3.265, "w", 3.411], [6.994, "d", 2.689]]},
+    # "after part 10 there's a card selection and Fight Boss after selecting card (similar to Next Stage)"
+    {"cards": True},
+    {"fight": True},
+    # the boss part, "after part 10 and card selection and Fight Boss" (her recording and Watch only run of 09:03):
+    # two jumps, four dashes, W, a short A, W. It plays a second after the boss's bar (1/1) shows: that is when
+    # her first key came. "I accidentally tapped 2 Ws after, so remove this": the short W taps 8 to 13 s after
+    # her last held W are left out, and so are her own E presses at the chest. "After stopping holding W you need
+    # to zoom out and pan up": "look" = the macro's look from above (zoom all the way out, camera tilted to its
+    # limit), started 0.2 s after the last W is let go.
+    {"boss": True,
+     "keys": [[0.0, "space", 0.092], [0.212, "space", 0.074], [0.601, "q", 0.098], [0.949, "q", 0.121],
+              [1.357, "q", 0.128], [1.774, "q", 0.124], [2.661, "w", 1.121], [3.987, "a", 0.133], [4.604, "w", 0.528],
+              [5.332, "look", CAM_KEYS["look"]]]},
+]
+HOLIDAY_AREAS = 9             # its top bar counts 1/9 to 9/9
+HOLIDAY_PART_WAIT = 900.0     # the longest a part waits for its moment (15 minutes: longer than a raid's clock
+#                               with an Overtime card; a wait in which nothing changes ends after HOLIDAY_STUCK)
+HOLIDAY_SURE = 3              # a reading counts when this many looks in a row give it
+HOLIDAY_BOSS_AFTER = 1.0      # the boss part starts this long after the boss's bar shows (her first key: about 1 s)
+HOLIDAY_FIGHT = (0.3, 0.2, 0.7, 0.4)    # where the green Fight Boss button shows (she clicked it at 647, 207)
+
+
+def holiday_bar(img):
+    """The Holiday Raid's top bar: (the skull's number or None, the area counter as (area, of) or None), told by
+    the shapes of the digits in its two pills. The pills are every raid's (BAR_PILLS, the same digits at the same
+    places); only this raid's title is new, so the title isn't looked at here (bar_shapes needs it, and gives
+    nothing in this raid). On the bar pictures of her Watch only runs of this raid: the skull told in nearly all
+    of them, 0 to 12, never differently from what the bar shows; the counter told for every area 1/9 to 9/9 and
+    the boss's 1/1, never wrongly. Only in the 1280x720 window."""
+    if img.shape[0] != FIXED_SIZE[1] or img.shape[1] != FIXED_SIZE[0]:
+        return None, None
+    shapes, _titles = bar_load()
+    if not shapes:
+        return None, None
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
+    skull = area = None
+    for which in ("skull", "area"):
+        pieces = bar_glyphs(gray, which)
+        if not pieces:
+            continue
+        chars = [g for g in pieces if 10 <= g[3] <= 13 and 4 <= g[1] <= 8 and 3 <= g[2] <= 10]
+        if len(chars) != len([g for g in pieces if g[3] >= 8]):
+            chars = bar_unmerge(gray, pieces) if which == "area" else None
+            if not chars:
+                continue                              # (something else bright in the pill: not believed)
+        text = [bar_char(g, shapes) for g in chars]
+        if (which == "area" and len(text) == 3 and text[2] is None and text[0] and text[0].isdigit()
+                and text[1] == "/"):
+            # the counter's last digit, the 9 of "x/9": behind a first digit that is a pixel wider (6, 7, 9) it
+            # stands a pixel further right and fits its shape less well (0.67 where 0.78 is asked for: 51 of her
+            # bar pictures). In this raid it can only be a 9: taken for one when 9 is the shape it fits best.
+            _x, _y, gw, _h, gp = chars[2]
+            fits = sorted(((float((t * gp).sum()) - 0.08 * max(0.0, abs(gw - tw) - 1), ch) for ch, (t, tw) in shapes.items()),
+                          reverse=True)
+            if fits[0][1] == str(HOLIDAY_AREAS) and fits[0][0] >= 0.6:
+                text[2] = str(HOLIDAY_AREAS)
+        if not text or None in text:
+            continue
+        text = "".join(text)
+        if which == "skull" and text.isdigit() and len(text) <= 2:
+            skull = int(text)
+        elif (which == "area" and len(text) == 3 and text[1] == "/" and text[0].isdigit() and text[2].isdigit()
+              and 1 <= int(text[0]) <= int(text[2])):
+            area = (int(text[0]), int(text[2]))
+    return skull, area
+
+
+def holiday_part_due(part, skull, area):
+    """Is it this part's moment, by one look at the bar? "play": yes. "late": the bar is already past it (a later
+    area, and the part was to play while its own area still had enemies). None: not yet, or the bar wasn't told.
+    A part that waits for its area's skull to reach 0 also plays when the next area is already open: that says
+    the same (the skull has counted down)."""
+    if not area or area[1] != HOLIDAY_AREAS:
+        return None
+    if area[0] == part["area"]:
+        if part["skull"] is None:
+            return "play"                   # (the area itself is the moment)
+        return "play" if skull is not None and skull <= part["skull"] else None
+    if area[0] > part["area"]:
+        return "play" if part["skull"] == 0 and area[0] == part["area"] + 1 else "late"
+    return None
+
+
+def holiday_card(sct, rect, who="Holiday Raid"):
+    """The Holiday Raid's "Choose a card" screen: waits for it, picks from the Cards list as the raid macro does
+    (the first card of the list that is offered; none of them: a random one) and clicks it CARD_CLICKS times.
+    This raid has no Next Stage button: the screen goes away by itself once a card is taken (in her Watch only
+    run: "CHOSEN" on the card a second after her click, the next segment's bar a second later). A click that
+    didn't take: the card again after 5 s, as in every raid. True when a card was clicked and the screen is gone."""
+    prio = (SHARED.get("cfg") or {}).get("cards") or []
+    w, h = rect["width"], rect["height"]
+    log(f"{who}: waiting for the card screen (Choose a card)")
+    t0, said, looked, first, clicks, last, gone, ranked = mono(), mono(), mono(), None, 0, -1e9, 0, []
+    moved, bar_was = mono(), None
+    while True:
+        lines = read_lines(grab(sct, rect))
+        up = bool(logic.has_phrase(lines, "choose a card", 0.75))
+        if not up:
+            gone = gone + 1 if clicks else 0
+            if gone >= 2:
+                log(f"{who}: the card is taken (the card screen is gone after {mono() - last:.1f}s). No Next Stage in "
+                    "this raid: the next segment starts by itself.")
+                return True
+            if mono() - t0 > HOLIDAY_PART_WAIT and not clicks:
+                skull, area = holiday_bar(grab(sct, rect))
+                log(f"!! {who}: the card screen didn't come within {HOLIDAY_PART_WAIT / 60:g} minutes (the bar now: "
+                    f"skull {skull}, area {area}). This raid is left.")
+                return False
+            if mono() - said > 15 and not clicks:
+                said = mono()
+                skull, area = holiday_bar(grab(sct, rect))
+                log(f"{who}: still waiting for the card screen (the bar now: skull {skull}, area "
+                    + (f"{area[0]}/{area[1]}" if area else "not told") + ")")
+                if (skull, area) != bar_was:
+                    moved, bar_was = mono(), (skull, area)
+                elif mono() - moved > HOLIDAY_STUCK:    # (as in a part's wait: stuck, Forfeit, in again)
+                    log(f"!! {who}: nothing has changed for {HOLIDAY_STUCK / 60:g} minutes while waiting for the card "
+                        "screen: Forfeit, and in again from the start")
+                    return False
+            if holiday_lost_check(sct, rect, who):
+                return False
+            if mono() - looked > 10:
+                looked = mono()
+                why = screen_disconnect(sct, rect)
+                if why:
+                    log(f"!! {who}: disconnected ({why})")
+                    return False
+            pause(0.15)
+            continue
+        gone = 0
+        first = first if first is not None else mono()
+        if mono() - last < 5.0:             # (a card was just clicked: the screen takes a moment to go)
+            pause(0.15)
+            continue
+        if clicks >= 6:
+            log(f"!! {who}: the card screen is still up after {clicks} tries. This raid is left.")
+            return False
+        cards = [c for c in logic.find_cards(lines, (w, h)) if c["card"] or logic.card_rank(c, prio) is not None]
+        elapsed = mono() - first
+        noisy = len(cards) < 2 or any(re.search(r"\d\s*xp", c["text"].lower()) for c in cards)
+        best = logic.choose_card(cards, prio) if len(cards) >= 2 else None
+        wanted = best is not None and logic.card_rank(best[0], prio) is not None
+        # (as the raid macro: the cards are let to finish appearing before one is chosen)
+        if not clicks and (elapsed < 0.6 or (noisy and elapsed < 3.0) or (not wanted and elapsed < 1.2)):
+            pause(0.1)
+            continue
+        clicks += 1
+        if clicks > 1 and ranked:           # (the click didn't take: the same card again first, then the next best)
+            card = ranked[min((clicks - 1) // 2, len(ranked) - 1)]
+            point, why = card["point"], f"click {clicks}: again"
+        elif len(cards) >= 2:
+            card, why = best
+            point = card["point"]
+            ranked = sorted(cards, key=lambda c: (logic.card_rank(c, prio) is None, logic.card_rank(c, prio) or 0))
+            log(f"{who}: cards: " + " | ".join(c["text"][:60] for c in cards))
+        elif len(cards) == 1:
+            point, why = cards[0]["point"], "only one card could be read: that one"
+            log(f"{who}: cards: " + cards[0]["text"][:60])
+        else:
+            point = (int(random.choice([0.24, 0.5, 0.75]) * w), int(0.54 * h))
+            why = "couldn't read the cards: picking one at random"
+        log(f"{who}: card picked: {why}")
+        click_card(rect["left"] + int(point[0]), rect["top"] + int(point[1]), CARD_CLICKS)
+        last = mono()
+
+
+def holiday_fight_boss(sct, rect, who="Holiday Raid"):
+    """After segment 2's card: the green "Fight Boss" button under the progress line (this raid's Next Stage).
+    One click on it when it is read; that it took shows in the boss stage's loading screen. Still there 3 s
+    later: clicked again. True when the loading screen came."""
+    log(f"{who}: waiting for the Fight Boss button")
+    t0, said, last, clicks = mono(), mono(), -1e9, 0
+
+    def dark():
+        # (the whole window's brightness: 13 of 255 on the boss stage's loading screen in her Watch only runs, 39 to
+        #  48 with the card screen up, 90 and more in the raid)
+        gray = cv2.cvtColor(grab(sct, rect), cv2.COLOR_BGR2GRAY)[::4, ::4]
+        return float(gray.mean()) < 25
+    while True:
+        if clicks and dark():
+            log(f"{who}: the boss stage is loading")
+            return True
+        if mono() - last >= 3.0:
+            spot = goto_find(sct, rect, ["fight boss"], HOLIDAY_FIGHT)
+            if spot:
+                if clicks >= 5:
+                    log(f"!! {who}: the Fight Boss button is still there after {clicks} clicks. This raid is left.")
+                    return False
+                clicks += 1
+                log(f"{who}: Fight Boss" + ("" if clicks == 1 else f" (click {clicks}: the last one didn't take)"))
+                click_at(*spot)
+                last = mono()
+                continue
+        if mono() - t0 > 60 and not clicks:
+            log(f"!! {who}: the Fight Boss button didn't show within a minute. This raid is left.")
+            return False
+        if clicks and mono() - last > 20:
+            log(f"!! {who}: no loading screen after the click on Fight Boss. This raid is left.")
+            return False
+        if holiday_lost_check(sct, rect, who):
+            return False
+        if mono() - said > 15:
+            said = mono()
+            why = screen_disconnect(sct, rect)
+            if why:
+                log(f"!! {who}: disconnected ({why})")
+                return False
+        pause(0.15)
+
+
+def holiday_boss_wait(sct, rect, who="Holiday Raid"):
+    """The boss stage is there: its bar shows 1/1 (HOLIDAY_SURE looks in a row). True then; False when it doesn't
+    come within two minutes."""
+    t0, seen, looked = mono(), 0, mono()
+    while seen < HOLIDAY_SURE:
+        _skull, area = holiday_bar(grab(sct, rect))
+        seen = seen + 1 if area == (1, 1) else 0
+        if mono() - t0 > 120:
+            log(f"!! {who}: the boss's bar (1/1) didn't show within 2 minutes. This raid is left.")
+            return False
+        if holiday_lost_check(sct, rect, who):
+            return False
+        if mono() - looked > 10:
+            looked = mono()
+            why = screen_disconnect(sct, rect)
+            if why:
+                log(f"!! {who}: disconnected ({why})")
+                return False
+        if seen < HOLIDAY_SURE:
+            pause(0.03)
+    return True
+
+
+# --- the Holiday Raid's chests (XinRosa, Dec 12 09:06 and 09:35, with the macro's own pictures of 09:33) -----------
+# After the boss the two chests stand in front of the character: the big one (mauve with gold bands) on the left,
+# the small one (white-pink) 79 pixels to its right, in the look-from-above view the boss part ends with (zoomed all
+# the way out, the camera at its steepest: the same on every PC at 1280x720). The character is in the middle of
+# the window. On her pictures the chests' middles are at (648, 248) and (728, 248), the character at (640, 360).
+# Her words: Both chests: "it goes EXACTLY in the middle of two chests and spams E"; Small chest only: "it adjusts
+# itself to the small chest"; "the macro should walk up to the chests too (W, plus A/D to line up)".
+# 09:43, after two runs: "you will land around this red box" (under the chests, not always at the same spot). "If you
+# see Big Chest Open, then the game made it easy for us: you can just press E ... Otherwise gotta find the big
+# chest. I think small chest isn't really needed, it auto collects rewards even if you don't pick it up. But it'd
+# be really cool if the macro can adjust itself to the middle of them every time."
+# How: the chests are found by their colours, or by the game's E prompt where it hides one (holiday_chests); A or D
+# is held until the spot stands straight above the character, then W until the chests are close; after every move
+# they are looked for again, so the walking speed is measured on the way, not assumed. When the chests can't be
+# placed (any more), E is pressed where the character stands: with the prompt up, that opens the chest.
+HOLIDAY_ME = (640, 360)               # the character in the look-from-above view (window 1280x720)
+HOLIDAY_CHEST_LOOK = (340, 120, 940, 345)    # the ice in front of the character: where the chests are looked for
+HOLIDAY_CHEST_GAP = 79.0              # from the big chest's middle to the small one's (her pictures: 76 to 83)
+HOLIDAY_STAND = {"both": 20.0, "small": 50.0}    # how far under the chests' row the character stops (pixels). Both:
+#                                       between the chests (her own keys end 0 to 40 px under the row; the E prompt
+#                                       reaches 84 px and more, so both chests are in reach). Small: under the small one.
+HOLIDAY_WALK_PX = (270.0, 190.0)      # walking speed in that view, pixels a second: sideways (A / D), up the screen (W).
+HOLIDAY_KEY_LAG = 0.047               # ... and a key press moves nothing for its first moment. Measured in her run of
+#                                       Dec 12 10:18 (D 0.05-0.07 s: 1 to 5 px, 0.12 s: 20 px, 0.14 s: 26 px; W 0.72 s:
+#                                       130 px) and her own keys (W+D 0.30 s, W 0.38 s from 131 px under the row).
+HOLIDAY_NEAR = 5.0                    # lined up: this close to the spot (the chests are placed to about 3 px)
+HOLIDAY_SEEN_FROM = 70.0              # the chests can be placed while their row is this far above the character
+HOLIDAY_CHESTS_WAIT = 25.0            # the chests show about 5 s after the boss is down: looked for this long
+
+
+def holiday_chests(img):
+    """The two chests in the look-from-above view: ((big x, big y), (small x, small y) or None), in window pixels,
+    or None when they can't be placed. Three things are looked for in the ice in front of the character:
+      - the big chest: a piece that is not ice-blue and not bright (its mauve body and dark edges) or gold, of its
+        size; lights around it make the piece taller, so its middle is told from its top edge;
+      - the small chest: a pale pink-white block of its size;
+      - the game's E prompt ("Big Chest / Open", "Chest / Open"): a dark box of its size. Within reach of a chest
+        (84 pixels and more in her second run) the prompt sits on that chest and hides it: then the prompt's
+        middle is that chest's middle. On the small chest the prompt also covers the big chest's right edge:
+        the big chest is then the piece that touches the prompt's left side, HOLIDAY_CHEST_GAP to its left.
+    The small chest stands in the big one's row, 55 to 100 pixels to its right: only a pair that fits is given."""
+    if img.shape[0] != FIXED_SIZE[1] or img.shape[1] != FIXED_SIZE[0]:
+        return None
+    x0, y0, x1, y1 = HOLIDAY_CHEST_LOOK
+    hsv = cv2.cvtColor(np.ascontiguousarray(img[y0:y1, x0:x1, :3]), cv2.COLOR_BGR2HSV)
+    h, s, v = (hsv[..., i].astype(np.int16) for i in range(3))
+
+    def pieces(mask, close, opened):
+        m = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_CLOSE, np.ones(close, np.uint8))
+        m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones(opened, np.uint8))
+        n, _lab, st, _cen = cv2.connectedComponentsWithStats(m, connectivity=8)
+        return [tuple(int(t) for t in st[k]) for k in range(1, n)]
+
+    ice = (h >= 78) & (h <= 120) & (s >= 30)
+    boxes = [(x, y, w, hh) for x, y, w, hh, a in pieces(v <= 75, (9, 9), (5, 5))
+             if 105 <= w <= 126 and 38 <= hh <= 52 and a >= 0.7 * w * hh]
+    if len(boxes) > 1:
+        return None
+    prompts = [(x0 + x + w / 2.0, y0 + y + hh / 2.0) for x, y, w, hh in boxes]
+    body = (~ice & (v <= 205)) | ((h >= 8) & (h <= 34) & (s >= 100) & (v >= 140))
+    for x, y, w, hh in boxes:           # (the prompt is dark too: taken out, or it joins the chest next to it)
+        body[max(0, y - 3):y + hh + 3, max(0, x - 3):x + w + 3] = False
+    bigs, cut = [], []
+    for x, y, w, hh, a in pieces(body, (11, 7), (5, 5)):
+        if not (36 <= w <= 80 and 38 <= hh <= 72 and a >= 0.45 * w * hh):
+            continue
+        if (boxes and -4 <= boxes[0][0] - (x + w) <= 8
+                and abs((y + 23.0) - (boxes[0][1] + boxes[0][3] / 2.0)) <= 16):
+            cut.append((prompts[0][0] - HOLIDAY_CHEST_GAP, y0 + y + 23.0))     # (its right edge is under the prompt)
+        elif w >= 56:
+            bigs.append((x0 + x + w / 2.0, y0 + y + 23.0))
+    smalls = [(x0 + x + w / 2.0, y0 + y + hh / 2.0)
+              for x, y, w, hh, a in pieces((v >= 222) & (s <= 70) & ((h >= 135) | (h <= 14) | (s <= 10)), (3, 3), (3, 3))
+              if 26 <= w <= 52 and 18 <= hh <= 40 and a >= 0.55 * w * hh]
+
+    def right_of(big, small):
+        return 55 <= small[0] - big[0] <= 100 and abs(small[1] - big[1]) <= 16
+
+    if len(bigs) > 1 or len(cut) > 1 or (bigs and cut):
+        return None
+    if cut:
+        return cut[0], prompts[0]               # (the prompt is on the small chest, over the big one's right edge)
+    if bigs:
+        big = bigs[0]
+        near = [p for p in smalls if right_of(big, p)]
+        if near:
+            return big, min(near, key=lambda p: abs(p[0] - big[0] - HOLIDAY_CHEST_GAP))
+        if prompts and right_of(big, prompts[0]):
+            return big, prompts[0]              # (the prompt is on the small chest)
+        return big, None
+    if prompts:
+        near = [p for p in smalls if right_of(prompts[0], p)]
+        if near:                                # (the prompt is on the big chest)
+            return prompts[0], min(near, key=lambda p: abs(p[0] - prompts[0][0] - HOLIDAY_CHEST_GAP))
+    return None
+
+
+def holiday_chests_now(sct, rect, looks=8, need=3, keep=None):
+    """Where the chests stand right now: (big x, big y, small x, small y), the middle values of the looks in which
+    both chests were placed (the lights on the chests change from picture to picture). None when that was in fewer
+    than `need` of `looks` looks, or their place isn't the same in them: nothing is guessed from one chest alone."""
+    seen, img = [], None
+    for _ in range(looks):
+        img = grab(sct, rect)
+        got = holiday_chests(img)
+        if got and got[1]:
+            seen.append(got)
+        pause(0.06)
+    if keep and img is not None:
+        keep(img)
+    if len(seen) < need:
+        return None
+    bx = float(np.median([g[0][0] for g in seen]))
+    by = float(np.median([g[0][1] for g in seen]))
+    if sum(1 for g in seen if abs(g[0][0] - bx) <= 5 and abs(g[0][1] - by) <= 6) < need:
+        return None
+    sx, sy = float(np.median([g[1][0] for g in seen])), float(np.median([g[1][1] for g in seen]))
+    return bx, by, sx, sy
+
+
+# --- v46: the Holiday boss's Blizzard (XinRosa, Dec 12 14:24, with her video of it) ---------------------------------
+# In a long fight Evil Santa casts BLIZZARD: his health bar turns into a bar that says BLIZZARD, he can't be hurt,
+# and 1 to 3 "Blizzard Crystals" stand around him; they have to be destroyed before the fight goes on. The skull
+# pill of the top bar shows more than 1 while they stand (her video: 1 before, 4 when the three came, 5, 4, 3, 2 as
+# they were broken: other enemies count too, so the number doesn't say how many crystals are left).
+# Her report: with auto attack on, the units stay locked on the boss "and gets stuck forever until out of time"; at
+# 14:34: "I have confirmed they havent fixed it ... on blizzard phase, it targets the icicles". What she asked for:
+# "make the macro hover over the icicles. If one of them says retreat dont do anything, it means your team is
+# already attacking one of them ... if all shows Attack means none of them are being attacked, so the macro left
+# clicks on one of them. After it dies, it checks again."
+# So: when the skull number has stood still above 1 for BLIZZARD_STUCK seconds, the mouse is moved over the arena,
+# place by place (nothing is clicked), and at each place the word the game shows under the mouse is read, as the
+# gem farm does at its camps (camp_label): ATTACK or RETREAT. A place counts as a crystal only when its name tag
+# ("Blizzard Crystal", above it while the mouse is on it) is read too: the boss shows those words as well. One
+# crystal says RETREAT: the team is on it, nothing is clicked. Crystals are found and none says RETREAT: one left
+# click on the first, and only after its ATTACK was read once more. Anything unclear: nothing is clicked.
+# The places of the crystals found are remembered for this boss fight: after that only those are looked at (a
+# second or two), every few seconds, until the skull number is back at 1.
+# NOT tried in the real game (she publishes without a test run).
+BLIZZARD_STUCK = 8.0          # the skull number above 1 and unchanged for this long: the crystals are looked for
+BLIZZARD_KNOWN = 2.0          # ... the same, once their places are known (that look only takes a second or two)
+BLIZZARD_AGAIN = 10.0         # after a look at the whole arena that clicked nothing: the next one this much later at the earliest
+BLIZZARD_BUSY = 4.0           # after a look at the known places: the next one this much later
+BLIZZARD_CLICKED = 6.0        # after a click: the next look this much later (the team needs a moment to get there)
+BLIZZARD_ROUNDS = 8           # looks at the whole arena at most in one boss fight,
+BLIZZARD_LOOKS = 90           # and looks at the known places
+BLIZZARD_STEP = (0.06, 0.078)                     # the places the mouse visits: this far apart (of the window's width / height),
+BLIZZARD_AREA = (0.15, 0.03, 0.885, 0.78)         # every other row shifted by half a step, inside this part of the window
+BLIZZARD = {"since": None, "skull": None, "next": 0.0, "rounds": 0, "looks": 0, "known": [], "told": None}
+
+
+def blizzard_points(rect):
+    """The screen points the mouse visits when it looks at the whole arena, row by row from the top. (Also behind
+    the top bar: where the game's bar takes the mouse, no word shows, and nothing comes of it.)"""
+    w, h, out = rect["width"], rect["height"], []
+    x0, y0, x1, y1 = BLIZZARD_AREA
+    row, fy = 0, y0
+    while fy <= y1 + 1e-9:
+        fx = x0 + (BLIZZARD_STEP[0] / 2 if row % 2 else 0.0)
+        while fx <= x1 + 1e-9:
+            out.append((rect["left"] + int(fx * w), rect["top"] + int(fy * h)))
+            fx += BLIZZARD_STEP[0]
+        fy += BLIZZARD_STEP[1]
+        row += 1
+    return out
+
+
+def blizzard_name(sct, rect, x, y):
+    """With the mouse at (x, y): what the name tag above it says: "crystal" (a Blizzard Crystal), "boss" (Evil
+    Santa) or None (no name tag read). The tag stands 10 to 75 px above the mouse in her video."""
+    w, h = rect["width"], rect["height"]
+    x0, y0 = max(rect["left"], int(x - 0.11 * w)), max(rect["top"], int(y - 0.17 * h))
+    x1, y1 = min(rect["left"] + w, int(x + 0.11 * w)), min(rect["top"] + h, int(y + 0.03 * h))
+    if x1 - x0 < 40 or y1 - y0 < 20:
+        return None
+    img = grab(sct, {"left": x0, "top": y0, "width": x1 - x0, "height": y1 - y0})
+    big = cv2.resize(img[..., :3], None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+    try:
+        lines = read_lines(big)
+    except Stopped:
+        raise
+    except Exception:
+        return None
+    found = None
+    for text, _ in lines:
+        for word in re.findall(r"[A-Za-z]+", str(text)):
+            word = word.upper()
+            if 5 <= len(word) <= 9 and difflib.SequenceMatcher(None, word, "CRYSTAL").ratio() >= 0.72:
+                return "crystal"
+            if 4 <= len(word) <= 7 and difflib.SequenceMatcher(None, word, "SANTA").ratio() >= 0.8:
+                found = "boss"
+    return found
+
+
+def blizzard_look(sct, rect, x, y):
+    """Puts the mouse on (x, y), no click: (the word under it: "attack" / "retreat" / None, the name tag above it:
+    "crystal" / "boss" / None). The name tag is only read where a word shows."""
+    check_stop()
+    _mouse_to(x, y)
+    pause(0.03)
+    _mouse(1, 0, MOUSEEVENTF_MOVE)        # (a small wiggle: Roblox notices the hover)
+    pause(0.03)
+    _mouse(-1, 0, MOUSEEVENTF_MOVE)
+    pause(0.14)                           # (the word and the name tag take a moment to show)
+    word = camp_label(sct, rect, x, y)
+    return (word, blizzard_name(sct, rect, x, y)) if word else (None, None)
+
+
+def blizzard_sweep(sct, rect, who, skull0, known=None):
+    """One look for the Blizzard Crystals (see above): at the whole arena, or only at the places in `known`.
+    Returns {"clicked": a crystal was clicked, "retreat": one says RETREAT, "places": [(x, y) of each crystal seen]}.
+    (The skull number may change while it looks, her video: 4, 5, 4, 3, 2. The look goes on: what counts is what
+    the crystals say, and the one picked is asked once more before the click.)"""
+    w, h = rect["width"], rect["height"]
+    rest = (rect["left"] + int(CARD_REST[0] * w), rect["top"] + int(CARD_REST[1] * h))
+    pts = list(known) if known else blizzard_points(rect)
+    out = {"clicked": False, "retreat": False, "places": []}
+    if not known:
+        log(f"{who}: Blizzard: the skull number has stood at {skull0} for {BLIZZARD_STUCK:g}s, so your team isn't breaking "
+            f"the Blizzard Crystals. Looking for them with the mouse ({len(pts)} places, nothing is clicked while looking)")
+    hits = []                                   # (x, y, word) where a crystal's name tag was read
+    others = 0                                  # places with a word but no crystal name (the boss, or a tag not read)
+    t0 = mono()
+    for x, y in pts:
+        word, name = blizzard_look(sct, rect, x, y)
+        if word and name == "crystal":
+            hits.append((x, y, word))
+        elif word:
+            others += 1
+    crystals = []                               # neighbouring places are one crystal: [[(x, y, word), ...], ...]
+    for hit in hits:
+        for group in crystals:
+            if any(abs(hit[0] - g[0]) <= 0.11 * w and abs(hit[1] - g[1]) <= 0.14 * h for g in group):
+                group.append(hit)
+                break
+        else:
+            crystals.append([hit])
+    out["places"] = [group[len(group) // 2][:2] for group in crystals]
+    out["retreat"] = any(g[2] == "retreat" for group in crystals for g in group)
+    n_c = f"{len(crystals)} Blizzard Crystal{'s' if len(crystals) != 1 else ''}"
+    took = f"{mono() - t0:.0f}s"
+    if not crystals:
+        _mouse_to(*rest)
+        if not known:
+            log(f"{who}: Blizzard: no Blizzard Crystal found under the mouse ({took}"
+                + (f"; {others} place{'s' if others != 1 else ''} showed ATTACK or RETREAT without a crystal's name tag"
+                   if others else "") + "): nothing is clicked")
+        return out
+    if out["retreat"]:
+        _mouse_to(*rest)
+        if not known or BLIZZARD["told"] != "retreat":
+            log(f"{who}: Blizzard: {n_c} found ({took}), and one says RETREAT: your team is attacking it. Nothing is "
+                "clicked")
+        BLIZZARD["told"] = "retreat"
+        return out
+    x, y = out["places"][0]
+    word, name = blizzard_look(sct, rect, x, y)         # (once more, right before the click)
+    if word != "attack" or name != "crystal":
+        _mouse_to(*rest)
+        log(f"{who}: Blizzard: {n_c} found ({took}), but the one picked doesn't say ATTACK any more (it says "
+            f"{word or 'nothing'}): nothing is clicked")
+        return out
+    quick_click(x, y)
+    pause(0.7)
+    after = camp_label(sct, rect, x, y)
+    _mouse_to(*rest)
+    BLIZZARD["told"] = "click"
+    out["clicked"] = True
+    log(f"{who}: Blizzard: {n_c} found ({took}), none being attacked (all say ATTACK): one left click on the crystal at "
+        f"({x - rect['left']}, {y - rect['top']})"
+        + (": it says RETREAT now, your team is on it" if after == "retreat" else
+           f" (under the mouse afterwards: {after or 'no word read'})"))
+    return out
+
+
+def holiday_blizzard(sct, rect, who, skull, area):
+    """Called at every look of the wait for the boss to be down. Starts a look for the crystals (blizzard_sweep) when
+    the skull number has stood still above 1 for BLIZZARD_STUCK seconds (BLIZZARD_KNOWN once their places are
+    known). Never raises but for a stop: a problem in here must not cost the raid."""
+    st, now = BLIZZARD, mono()
+    if skull is None or area != (1, 1):
+        return                                  # (not read at this look: nothing is concluded from that)
+    if skull < 2:
+        if st["known"]:
+            log(f"{who}: Blizzard: the skull number is back at {skull}: the crystals are gone")
+        st.update(since=None, skull=None, known=[], told=None)       # (the boss alone, or down: no crystals)
+        return
+    if st["skull"] != skull or st["since"] is None:
+        st.update(skull=skull, since=now)       # (the number moved: something was broken, or came)
+        return
+    known = list(st["known"])
+    if now - st["since"] < (BLIZZARD_KNOWN if known else BLIZZARD_STUCK) or now < st["next"]:
+        return
+    if tuple((rect["width"], rect["height"])) != FIXED_SIZE:
+        return
+    if (st["looks"] >= BLIZZARD_LOOKS) if known else (st["rounds"] >= BLIZZARD_ROUNDS):
+        return
+    st["looks" if known else "rounds"] += 1
+    got = None
+    try:
+        got = blizzard_sweep(sct, rect, who, skull, known=known)
+    except Stopped:
+        raise
+    except Exception as exc:
+        log(f"!! {who}: Blizzard: {type(exc).__name__}: {exc}. The wait for the boss goes on.")
+    if got is None:
+        st["next"] = mono() + BLIZZARD_AGAIN
+    else:
+        st["known"] = list(got["places"])       # (none seen at the known places: the whole arena again next time)
+        st["next"] = mono() + (BLIZZARD_CLICKED if got["clicked"] else BLIZZARD_BUSY if (known or got["places"])
+                               else BLIZZARD_AGAIN)
+    if not known and st["rounds"] >= BLIZZARD_ROUNDS:
+        log(f"{who}: Blizzard: that was look {BLIZZARD_ROUNDS} of {BLIZZARD_ROUNDS} at the whole arena for this boss: no more")
+
+
+def holiday_boss_down(sct, rect, who, then):
+    """Waits until the boss is down: the bar shows 1/1 with the skull at 0. False when the raid was lost meanwhile,
+    the game disconnected, or it took 15 minutes."""
+    log(f"{who}: waiting for the boss to be down, then {then}")
+    t0, said, looked, seen = mono(), mono(), mono(), 0
+    BLIZZARD.update(since=None, skull=None, next=0.0, rounds=0, looks=0, known=[], told=None)
+    while seen < HOLIDAY_SURE:
+        skull, area = holiday_bar(grab(sct, rect))
+        seen = seen + 1 if (area == (1, 1) and skull == 0) else 0
+        holiday_blizzard(sct, rect, who, skull, area)       # (v46: the Blizzard's crystals, when the team is stuck)
+        if mono() - t0 > 900:
+            log(f"!! {who}: the boss wasn't down within 15 minutes. Not waiting longer.")
+            return False
+        if mono() - said > 30:
+            said = mono()
+            log(f"{who}: the boss is still up (the bar now: skull {skull}, area {area})")
+        if holiday_lost_check(sct, rect, who):
+            return False
+        if mono() - looked > 10:
+            looked = mono()
+            why = screen_disconnect(sct, rect)
+            if why:
+                log(f"!! {who}: disconnected ({why})")
+                return False
+        if seen < HOLIDAY_SURE:
+            pause(0.05)
+    return True
+
+
+def holiday_chest_step(sct, rect, who="Holiday Raid"):
+    """After the boss part (the camera looks from above): waits for the boss to be down and the chests to stand,
+    lines the character up (Both chests: the middle between them; Small chest only: the small one) with A / D,
+    walks up to them with W, and presses E. True when the chests' window (Items Obtained) or the results came."""
+    mode = logic.chests_for(SHARED.get("cfg") or {}, "holiday")      # (v46: Both chests, and the Holiday Raid ticked for it)
+    shots = {"dir": None, "n": 0}
+    try:
+        if (ROOT / "shots").is_dir():       # (test builds: every look of this step is kept, for XinRosa's log)
+            shots["dir"] = ROOT / "shots" / time.strftime("holiday_chests_%H%M%S")
+            shots["dir"].mkdir(parents=True, exist_ok=True)
+    except OSError:
+        shots["dir"] = None
+
+    def keep(img, tag="look"):
+        if shots["dir"] is None:
+            return
+        try:
+            shots["n"] += 1
+            watch_save(shots["dir"] / f"{shots['n']:03d}_{tag}.jpg", ".jpg", img, cv2.IMWRITE_JPEG_QUALITY, 95)
+        except Exception:
+            shots["dir"] = None
+
+    if not holiday_boss_down(sct, rect, who, "the chests (" + ("Both chests: the middle between them" if mode == "both"
+                                                              else "Small chest only: the small one") + ")"):
+        return False
+    # (the mouse away from the chests: under it the E prompt grows corner marks, and the pointer hides part of it)
+    _mouse_to(rect["left"] + int(0.16 * rect["width"]), rect["top"] + int(0.8 * rect["height"]))
+    t0, pos = mono(), None
+    while pos is None and mono() - t0 < HOLIDAY_CHESTS_WAIT:
+        pos = holiday_chests_now(sct, rect, looks=8, need=4, keep=lambda im: keep(im, "wait"))
+        if pos is None:
+            pause(0.3)
+    mx, my = HOLIDAY_ME
+    stand = HOLIDAY_STAND[mode]
+    spot = "the middle between the chests" if mode == "both" else "the small chest"
+    k, measured, lined = 1.0, False, False      # k: how much faster / slower this character walks than hers
+    if pos is None:
+        log(f"{who}: the boss is down, but the chests couldn't be placed in front of the character within "
+            f"{HOLIDAY_CHESTS_WAIT:g}s: E where it stands (with the E prompt up that opens the chest)")
+    else:
+        log(f"{who}: chests seen: the big one at ({pos[0]:.0f}, {pos[1]:.0f}), the small one at ({pos[2]:.0f}, {pos[3]:.0f})")
+    for step in range(12 if pos is not None else 0):
+        bx, by, sx, sy = pos
+        tx = (bx + sx) / 2.0 if mode == "both" else sx
+        row = (by + sy) / 2.0
+        ex = tx - mx                            # > 0: the spot is to the right of the character: D
+        ey = (my - stand) - row                 # > 0: the chests are still too far up the screen: W
+        if abs(ex) > HOLIDAY_NEAR:
+            key, far, v = ("d" if ex > 0 else "a"), abs(ex), HOLIDAY_WALK_PX[0]
+        elif ey > HOLIDAY_NEAR:
+            key, far, v = "w", ey, HOLIDAY_WALK_PX[1]
+            first = (my - HOLIDAY_SEEN_FROM) - row
+            if not measured and first >= 25.0 and stand < HOLIDAY_SEEN_FROM:
+                far = first                     # (its speed isn't measured yet: first to where the chests still show)
+        else:
+            lined = True
+            break
+        hold = min(2.5, HOLIDAY_KEY_LAG + far / (v * k))
+        log(f"{who}: {key.upper()} for {hold:.2f}s ({spot} is {abs(ex):.0f} px to the "
+            f"{'right' if ex > 0 else 'left'}, the chests are {my - row:.0f} px up the screen)")
+        play_timed([[0.0, key, round(hold, 3)]])
+        pause(0.4)
+        new = holiday_chests_now(sct, rect, keep=lambda im: keep(im, f"after_{key}"))
+        if new is None:
+            if key == "w":                      # (walked up: this close, the chests can't be placed any more)
+                lined = True
+            else:
+                log(f"{who}: the chests can't be placed any more after that step: E where it stands")
+            break
+        moved = ((tx - ((new[0] + new[2]) / 2.0 if mode == "both" else new[2])) * (1 if key == "d" else -1)
+                 if key in "ad" else (new[1] + new[3]) / 2.0 - row)
+        expect = (hold - HOLIDAY_KEY_LAG) * v * k
+        if moved < -8.0 and expect >= 12.0:
+            log(f"!! {who}: {key.upper()} moved the view the other way ({moved:.0f} px): the camera isn't the look "
+                "from above this step needs. The chests stay shut this time: send me the log.")
+            return False
+        if expect >= 15.0 and moved >= 8.0:     # (a clear move: the chests' places are told to a few pixels)
+            k, measured = max(0.5, min(2.0, k * moved / expect)), True
+        pos = new
+    if lined:
+        log(f"{who}: " + ("between the two chests" if mode == "both" else "at the small chest") + ": E")
+    if logic.loot_team(SHARED.get("cfg") or {}):        # (v46: the Loot team goes on before the chests are opened)
+        log(f"{who}: Loot team: switching to it (Champions > Teams) before the chests")
+        loot_switch(sct, rect, "loot", who)
+    for burst in range(6):
+        play_timed([[round(0.1 * i, 2), "e", 0.06] for i in range(8)])
+        t_e = mono()
+        while mono() - t_e < 1.2:
+            img = grab(sct, rect)
+            lines = read_lines(img[: int(0.75 * img.shape[0])])
+            if holiday_robux(lines, img, rect, who):
+                keep(img, "robux_window")
+                return True                     # (the big chest stays shut: on to the results window)
+            if logic.has_phrase(lines, "items obtained", 0.8) or logic.has_phrase(lines, "raid completed", 0.8):
+                keep(img, "opened")
+                log(f"{who}: the chest window is up after {burst + 1} round{'s' if burst else ''} of E")
+                return True
+            pause(0.2)
+        keep(grab(sct, rect), f"e_round_{burst + 1}")
+        if burst in (1, 3):
+            log(f"{who}: nothing opened yet: a short step closer (W), then E again")
+            play_timed([[0.0, "w", 0.15]])
+            pause(0.2)
+    log(f"!! {who}: E opened nothing here. Stopping: open the chests yourself, and send me the log.")
+    return False
+
+
+HOLIDAY_RUN = {"lost": False, "look": 0.0, "seen": 0, "t0": None, "no_chest": False}    # the Holiday raid being played
+HOLIDAY_STUCK = 180.0      # a part waits for its moment and the top bar hasn't changed for this long: Forfeit, in again
+HOLIDAY_AGAINS = 3         # ... this many times in a row without a finished raid between: it stops trying
+HOLIDAY_LEFT = {"left": None, "day": None}       # its wins left as last seen on a results window, and on which of its days
+HOLIDAY_RESET_HOUR = 8     # its wins refill at 08:00 UTC (XinRosa: "11 AM my time", Kuwait, UTC+3): the same moment for everyone
+
+
+def holiday_day(now=None):
+    """The number of the Holiday Raid's day: it changes when its wins refill."""
+    return int(((time.time() if now is None else now) - HOLIDAY_RESET_HOUR * 3600) // 86400)
+
+
+def holiday_left_now():
+    """The Holiday Raid's wins left, when its window showed them since they last refilled (also before a restart
+    of the macro: config.json's "holiday_seen"); else None."""
+    if HOLIDAY_LEFT["day"] is None:
+        seen = (SHARED.get("cfg") or {}).get("holiday_seen")
+        if isinstance(seen, list) and len(seen) == 2 and all(isinstance(x, int) for x in seen):
+            HOLIDAY_LEFT.update(day=seen[0], left=max(0, min(HOLIDAY_WINS, seen[1])))
+    return HOLIDAY_LEFT["left"] if HOLIDAY_LEFT["day"] == holiday_day() else None
+
+
+def holiday_left_set(left):
+    """The Holiday Raid's wins left, as its window just showed them: kept for today's Holiday day, here and in
+    config.json (so a restart of the macro doesn't walk to the gate to ask again)."""
+    left, day = max(0, min(HOLIDAY_WINS, int(left))), holiday_day()
+    if (HOLIDAY_LEFT["left"], HOLIDAY_LEFT["day"]) == (left, day):
+        return
+    HOLIDAY_LEFT.update(left=left, day=day)
+    cfg = SHARED.get("cfg")
+    if isinstance(cfg, dict):
+        cfg["holiday_seen"] = [day, left]
+    try:
+        save_user_config({"holiday_seen": [day, left]})
+    except Exception:
+        pass
+
+
+HOLIDAY_SKIP = {"day": None, "fails": 0, "until": 0.0}      # "Holiday Raid first": what went wrong today
+HOLIDAY_GATE = {"none": False}                              # its window at the gate said 0 wins left
+HOLIDAY_LOSSES = 3          # this many lost in a row: back to the usual raids, not again today
+HOLIDAY_TRIES = 3           # this many failed tries at it in a day (way in, a part's moment missed): not again today
+HOLIDAY_AGAIN = 1800.0      # after a failed try: not before this many seconds
+
+
+def holiday_due(cfg=None):
+    """ "Holiday Raid first" (Raids & Paths) is ticked and the Holiday Raid may have wins left: not known yet for
+    today's Holiday day (they refill at 08:00 UTC), or known and more than 0. Not while it is put off (a failed
+    try: half an hour; three failed tries or three losses in a row: until tomorrow's refill)."""
+    cfg = cfg if cfg is not None else (SHARED.get("cfg") or {})
+    if not cfg.get("holiday_first"):
+        return False
+    if HOLIDAY_SKIP["day"] == holiday_day() and (HOLIDAY_SKIP["fails"] >= HOLIDAY_TRIES or mono() < HOLIDAY_SKIP["until"]):
+        return False
+    left = holiday_left_now()
+    return left is None or left > 0
+
+
+def holiday_put_off(why, today=False):
+    """A try at the Holiday Raid went wrong: not again for half an hour; `today` (or the third time): not today."""
+    day = holiday_day()
+    if HOLIDAY_SKIP["day"] != day:
+        HOLIDAY_SKIP.update(day=day, fails=0, until=0.0)
+    HOLIDAY_SKIP["fails"] = HOLIDAY_TRIES if today else HOLIDAY_SKIP["fails"] + 1
+    HOLIDAY_SKIP["until"] = mono() + HOLIDAY_AGAIN
+    again = ("not again until its wins refill" if HOLIDAY_SKIP["fails"] >= HOLIDAY_TRIES
+             else f"again in {HOLIDAY_AGAIN / 60:g} minutes")
+    log(f"Auto raid: Holiday Raid first: {why}: {again}. Your raids go on.")
+
+
+def holiday_gate_wins(sct, rect):
+    """The Holiday Raid's window at its gate: "Wins left x/25" (two reads that agree), or None."""
+    last = None
+    for _ in range(4):
+        read = holiday_wins_read([(t, r) for t, r in lines_in(sct, rect, (0.1, 0.2, 0.6, 0.4))])
+        if read is not None and read == last:
+            return read
+        last = read
+        pause(0.2)
+    return None
+
+
+def holiday_landing(sct, rect, who):
+    """After Return on its results window: waits until the character stands in Champion City (the loading screen
+    came and went, the Travel button is there). False after 40 s."""
+    mid = {"left": rect["left"] + rect["width"] // 4, "top": rect["top"] + rect["height"] // 4,
+           "width": rect["width"] // 2, "height": rect["height"] // 2}
+    t0, seen = mono(), False
+    while mono() - t0 < 40:
+        gray = cv2.cvtColor(grab(sct, mid), cv2.COLOR_BGR2GRAY)
+        if float(gray.mean()) < 45 and float(gray.std()) < 42:
+            seen = True
+        elif seen and travel_button_seen(sct, rect):
+            pause(1.5)
+            log(f"{who}: in Champion City (after Return), landed after {mono() - t0:.1f}s")
+            return True
+        pause(0.3)
+    log(f"!! {who}: didn't land in Champion City after Return")
+    return False
+
+
+def holiday_lost_check(sct, rect, who):
+    """In every wait of a Holiday raid: is the raid lost (its "Raid Lost" / "Out of Time" window: a red Return and
+    a yellow Retry, the two wide buttons, found by lost_window as in the other raids)? A look every 1.5 s, twice
+    in a row to count. True once: the wait ends, and the results step clicks Retry (holiday_after)."""
+    if HOLIDAY_RUN["lost"]:
+        return True
+    now = mono()
+    if now - HOLIDAY_RUN["look"] < 1.5:
+        return False
+    HOLIDAY_RUN["look"] = now
+    if lost_window(grab(sct, rect)) is None:
+        HOLIDAY_RUN["seen"] = 0
+        return False
+    HOLIDAY_RUN["seen"] += 1
+    if HOLIDAY_RUN["seen"] < 2:
+        HOLIDAY_RUN["look"] = now - 1.2         # (once more in a moment)
+        return False
+    HOLIDAY_RUN["lost"] = True
+    log(f"{who}: the raid is lost (its results window is up)")
+    return True
+
+
+def holiday_count(kind, left, hwnd, tier):
+    """A Holiday raid is over (its results window is up): counted like any raid (the session's and the all-time
+    wins and losses, its time), its wins left remembered for the webhook's candy line, and the webhook's usual
+    update (every N raids / minutes, the three-losses alert). kind: "win", "lost" (defeat) or "timeout"."""
+    if left is not None:
+        holiday_left_set(left)
+    brain, stats, cfg = SHARED.get("brain"), SHARED.get("stats"), SHARED.get("cfg") or {}
+    if brain is None:
+        return
+    secs = mono() - HOLIDAY_RUN["t0"] if HOLIDAY_RUN["t0"] is not None else None
+    brain.runs += 1
+    brain.last_result, brain.last_run_seconds, brain.last_timed = kind, secs, bool(secs)
+    ses = brain.session
+    if kind == "win":
+        ses["wins"] += 1
+    else:
+        ses["losses"] += 1
+        ses["timeouts"] += kind == "timeout"
+    if secs:
+        ses["raid_secs"] += secs
+        ses["timed"] += 1
+    if isinstance(stats, dict):
+        stats["raids"] = stats.get("raids", 0) + 1
+        if kind == "win":
+            stats["wins"] = stats.get("wins", 0) + 1
+        else:
+            stats["losses"] = stats.get("losses", 0) + 1
+            if kind == "timeout":
+                stats["timeouts"] = stats.get("timeouts", 0) + 1
+        if secs:
+            stats["raid_secs"] = round(stats.get("raid_secs", 0) + secs, 1)
+            stats["timed"] = stats.get("timed", 0) + 1
+        try:
+            STATS_FILE.write_text(json.dumps(stats), encoding="utf-8")
+        except OSError:
+            pass
+    if not webhook_ok(cfg.get("webhook_url", "")):
+        return
+    WEBHOOK["progress"] = mono()
+    WEBHOOK["stuck_told"] = False
+    title = f"Raid update - {brain.runs} raids · Holiday Raid Tier {tier}"
+    if kind == "win":
+        WEBHOOK["streak"] = 0
+    else:
+        WEBHOOK["streak"] += 1
+        if WEBHOOK["streak"] == 3 and cfg.get("webhook_alerts", True):
+            webhook_send(cfg, "⚠️ 3 losses in a row", 0xFF6B6B, hwnd, force_shot=True)
+    if cfg.get("webhook_mode", "raids") == "raids":
+        WEBHOOK["since"] += 1
+        if WEBHOOK["since"] >= max(1, int(cfg.get("webhook_raids", 5) or 5)):
+            WEBHOOK["since"] = 0
+            webhook_send(cfg, title, result_colour(brain), hwnd)
+    elif mono() - WEBHOOK["last"] >= max(1.0, float(cfg.get("webhook_minutes", 30) or 30)) * 60:
+        WEBHOOK["last"] = mono()
+        webhook_send(cfg, title, result_colour(brain), hwnd)
+
+
+def holiday_robux(lines, img, rect, who):
+    """E at the big chest without a raid key: Roblox asks to buy keys for Robux. That window is closed with its X,
+    as in the other raids (Brain.buy_popup: only ever the X, never anywhere near Buy). True when it was up."""
+    pop = logic.Brain.buy_popup(lines, (img.shape[1], img.shape[0]))
+    if not pop:
+        return False
+    if pop[0] == "x":
+        log(f"!! {who}: out of raid keys: the big chest asks for Robux. Closing that window with its X (Buy is never "
+            "clicked); the big chest stays shut.")
+        click_at(rect["left"] + pop[1][0], rect["top"] + pop[1][1])
+        pause(0.8)
+    else:
+        pause(0.3)                              # (it is up, but its title wasn't read: looked at again)
+    return True
+
+
+HOLIDAY_WINS = 25                 # the Holiday Raid's wins a day ("Wins left 17/25" on its results window)
+HOLIDAY_WINS_BOXES = (795, 1025)  # the 25 small boxes right of "Wins left x/25" (window 1280x720): orange = a win left
+
+
+def holiday_wins_read(lines):
+    """The number of "Wins left x/25" (the Holiday Raid's results window, and its window at the gate), or None."""
+    def number(m):
+        digits = (m.group(1) + (m.group(2) or "")).replace("o", "0").replace("i", "1").replace("l", "1").replace("|", "1")
+        return int(digits) if int(digits) <= HOLIDAY_WINS else None
+    read = None
+    for text, (a, b, c, d) in lines:
+        low = text.lower()
+        if "wins" not in low:
+            continue
+        # ("1 7/25" is 17: a gap the reader put in; "IO/25" is 10: letters it takes digits for)
+        m = re.search(r"left\s*([0-9oil|])\s?([0-9oil|])?\s*/\s*" + str(HOLIDAY_WINS), low)
+        if m and number(m) is not None:
+            read = number(m)
+        if read is None:        # (the Fast reader gives the words and the number as two pieces: "Wins left", "23/25")
+            for other, (a2, b2, c2, d2) in lines:
+                m = re.match(r"\W*([0-9oil|])\s?([0-9oil|])?\s*/\s*" + str(HOLIDAY_WINS) + r"\b", other.lower())
+                if m and abs((b2 + d2) - (b + d)) <= 24 and a <= a2 <= c + 120 and number(m) is not None:
+                    read = number(m)
+    return read
+
+
+def holiday_wins(img, lines):
+    """The results window's "Wins left x/25": (the number read, or None; the orange boxes counted next to it, or
+    None when the line isn't there). Two things that say the same: the macro only takes "no wins left" from both."""
+    read, boxes = holiday_wins_read(lines), None
+    for text, (a, b, c, d) in lines:
+        if "wins" not in text.lower():
+            continue
+        if img.shape[0] == FIXED_SIZE[1] and img.shape[1] == FIXED_SIZE[0] and c - a < 400:
+            cy = (b + d) // 2
+            x0, x1 = HOLIDAY_WINS_BOXES
+            hsv = cv2.cvtColor(np.ascontiguousarray(img[max(0, cy - 10):cy + 10, x0:x1, :3]), cv2.COLOR_BGR2HSV)
+            lit = ((hsv[..., 0] >= 8) & (hsv[..., 0] <= 30) & (hsv[..., 1] >= 110) & (hsv[..., 2] >= 150)).sum(axis=0) >= 3
+            boxes = int(np.count_nonzero(lit[1:] & ~lit[:-1]) + (1 if lit[0] else 0))
+    return read, boxes
+
+
+def holiday_confirm(rect, who, most=6.0):
+    """The "Retry Raid? You will restart from the first stage." question that follows the yellow Retry: its green
+    Retry, clicked the moment it shows at its place, as in the other raids (next_spam with confirm_there: only the
+    colour is watched, nothing is clicked before the button is there). True when it was clicked and is gone."""
+    x = rect["left"] + int(logic.CONFIRM_SPOT[0] * rect["width"])
+    y = rect["top"] + int(logic.CONFIRM_SPOT[1] * rect["height"])
+    took, n, how = next_spam(x, y, rect, most=most, there_fn=confirm_there, tally=False)
+    if how == "gone":
+        log(f"{who}: Retry Raid? question: its green Retry clicked {n}x ({took:.1f}s)")
+        return True
+    if n:
+        log(f"{who}: Retry Raid? question: its green Retry was clicked {n}x and is still there after {took:.1f}s")
+    return False
+
+
+def holiday_after(sct, rect, who="Holiday Raid", results_button=False, lost=False, counted=None, give_up=False):
+    """After the chests: "Click to continue" on the Items Obtained window (as often as it comes), then the results
+    window: Retry while wins are left (the yellow Retry, then the green Retry of the question that follows, as in
+    the other raids), Return when none are. "retry" (the next raid loads), "return" (Return clicked: back in
+    Champion City), None (it couldn't: the log says why).
+    XinRosa's video of Dec 12 10:53 (test build 8): the yellow Retry was clicked and the macro took the dimmed
+    results window behind "Retry Raid?" for a window that had gone: the question was never answered ("it didnt
+    click the second Retry confirmation. At all"), and the clicks before it were slow (three reads and a second's
+    pause a look). Now: one read a look, Retry at the first clear look that shows wins, the question right after.
+    results_button: the chests were left alone (Small chest): the Results button on the left opens the window.
+    lost: the raid was lost (holiday_lost_check): its window ("Raid Lost" / "Out of Time") has the same Return and
+    Retry, and the same question after Retry. counted(kind, wins left): called once, when the window is read.
+    give_up: Return whatever wins are left (too many losses in a row)."""
+    t0, said, clicks, tries, last, same, asked = mono(), mono(), 0, 0, None, 0, -1e9 if results_button else None
+    settle, loot_tries = None, 0
+    while True:
+        if mono() - t0 > 90:
+            log(f"!! {who}: " + ("Retry didn't start the next raid within 90s" if tries else
+                                 "the results window didn't come within 90s after the chests") + ". Stopping here.")
+            return None
+        img = grab(sct, rect)
+        lines = read_lines(img)
+        if holiday_robux(lines, img, rect, who):
+            continue                            # (nothing else is clicked while that window is up)
+        if logic.has_phrase(lines, "retry raid", 0.85) or logic.has_phrase(lines, "restart from the first stage", 0.8):
+            if holiday_confirm(rect, who, most=3.0):    # (the question is up: the first try at it didn't take)
+                return "retry"
+            pause(0.3)
+            continue
+        items = logic.has_phrase(lines, "items obtained", 0.8)
+        cont = logic.has_phrase(lines, "click to continue", 0.8)
+        cont = ((rect["left"] + (cont[1][0] + cont[1][2]) // 2, rect["top"] + (cont[1][1] + cont[1][3]) // 2) if cont
+                else rewards_continue(sct, rect) if items else None)     # (read on its own, as in the other raids)
+        if cont:
+            clicks += 1
+            log(f"{who}: Items Obtained: Click to continue")
+            click_at(*cont)
+            last, same = None, 0
+            pause(0.4)
+            continue
+        back = next((r for t, r in lines if logic.normalize(t) == "return" and (r[1] + r[3]) / 2 > 0.7 * img.shape[0]), None)
+        # The Retry button by its yellow, as in the other raids (the Fast reader can't read the word, white on
+        # yellow). Under the Items Obtained window, and under the Retry Raid? question, the results window is
+        # dimmed and the yellow isn't found: that is waited out, nothing is clicked through it.
+        retry = find_yellow(img)
+        if not (retry and back) or items:
+            if tries and not back and not items and loading_now(sct, rect):
+                log(f"{who}: the next raid is loading")       # (Retry took without a question)
+                return "retry"
+            up = back or any(logic.has_phrase(lines, w, 0.8) for w in ("raid completed", "your stats", "obtained rewards",
+                                                                        "current party"))
+            if (not tries and not items and not lost and not up     # (never while the window is up: a click closes it)
+                    and (mono() - asked >= 3.0 if asked is not None else mono() - t0 > 15)):
+                # (the Results button on the left opens the window, as in the other raids: at once and again every
+                #  3 s after Small chest; once, 15 s in, when the window should have come by itself)
+                res = pic_there(img, "results") or next((r for t, r in lines if logic.normalize(t) == "results"
+                                                          and r[2] < 0.2 * img.shape[1]), None)
+                if res:
+                    asked = mono() if results_button else 1e18
+                    log(f"{who}: " + ("the Results button" if results_button else "no results window yet: the Results button"))
+                    click_at(rect["left"] + (res[0] + res[2]) // 2, rect["top"] + (res[1] + res[3]) // 2)
+            if mono() - said > 15:
+                said = mono()
+                log(f"{who}: waiting for the results window")
+            pause(0.2)
+            continue
+        if LOOT["on"] and loot_tries < logic.LOOT_TRIES and not tries:
+            # (v46 Loot team: the Main team goes back on before Retry or Return; the Champions button works with
+            #  the results window open. Not put back after LOOT_TRIES tries: said, and Retry all the same.)
+            loot_tries += 1
+            log(f"{who}: Loot team: putting the Main team back on before Retry")
+            if not loot_switch(sct, rect, "main", who) and loot_tries >= logic.LOOT_TRIES:
+                log(f"!! {who}: Loot team: {logic.LOOT_TRIES} tries: the next raid is played with the team that is on. "
+                    "It is tried again after it. If your raids start losing, put your Main team on by hand.")
+            last, same = None, 0
+            continue
+        wins = holiday_wins(img, lines)
+        read, boxes = wins
+        same = same + 1 if wins == last else 1
+        last = wins
+        if settle is None:
+            settle = mono()
+        if read is not None and boxes is not None and read != boxes and mono() - settle < 2.0:
+            # (her log, Dec 12: "read 22, 23 boxes lit": after a win the number changes at once and the last box
+            #  goes dark a moment later. The two are waited for to agree, for 2 s; then the number counts.)
+            pause(0.2)
+            continue
+        if same < 2 and not (boxes or read):    # (wins are left by a lit box or the number: no second look needed;
+            pause(0.3)                          #  "none left" is only taken from two looks that say the same)
+            continue
+        none_left = read == 0 and (boxes is not None and boxes <= 1)
+        if read is not None and boxes is not None and abs(read - boxes) == 1:
+            boxes = read                        # (still one apart after 2 s: the number is the newer one)
+        raw = next((t for t, _r in lines if "wins" in t.lower()), None)
+        left = ("no wins left" if none_left else
+                f"wins left {read}/{HOLIDAY_WINS}" if read is not None and boxes in (None, read) else
+                f"wins left: read {read}, {boxes} boxes lit" if read is not None else
+                "the Wins left line wasn't read" if raw is None else
+                # (what the reader made of the line, to teach the number from)
+                f"{boxes} wins left by the lit boxes; the number wasn't read in {raw[:40]!r}")
+        if counted is not None and not tries:
+            kind = ("timeout" if logic.has_phrase(lines, "out of time", 0.8) else
+                    "lost" if lost or logic.has_phrase(lines, "raid lost", 0.85) else "win")
+            counted(kind, boxes if boxes is not None else read)
+            counted = None
+        if give_up and not none_left and not tries:
+            log(f"{who}: results window ({left}): Return (lost too often in a row)")
+            click_at(rect["left"] + (back[0] + back[2]) // 2, rect["top"] + (back[1] + back[3]) // 2)
+            return "return"
+        if none_left or (tries >= 3 and not boxes and not read):
+            # (Return only when no win is left: both readings say so, or neither shows a win and Retry didn't take
+            #  three times. With wins showing, Retry is tried again until the 90 s are over: never Return then.)
+            if not none_left:
+                log(f"!! {who}: Retry was clicked {tries} times and the results window is still up: Return")
+            log(f"{who}: results window ({left}): Return")
+            click_at(rect["left"] + (back[0] + back[2]) // 2, rect["top"] + (back[1] + back[3]) // 2)
+            return "return"
+        tries += 1
+        log(f"{who}: results window ({left}): Retry" + (f" (again: try {tries})" if tries > 1 else ""))
+        click_at(rect["left"] + retry[0], rect["top"] + retry[1])
+        if holiday_confirm(rect, who):
+            return "retry"
+        last, same = None, 0
+
+
+def holiday_wait_start(sct, hwnd, rect, who="Holiday Raid"):
+    """After Retry: the next raid loads; True when it is there (its top bar: "Raid - Segment 1", or the countdown),
+    with auto attack looked at as at every start of a raid."""
+    t0, looked = mono(), mono()
+    while mono() - t0 < RAID_LOAD_MOST:
+        lines = lines_in(sct, rect, (0.25, 0.0, 0.75, 0.35))
+        if (logic.has_phrase(lines, "starting in", 0.8) or logic.has_phrase(lines, "raid segment", 0.8)
+                or logic.has_phrase(lines, "segment 1", 0.85)):
+            log(f"{who}: the next raid is there ({mono() - t0:.1f}s after Retry)")
+            return raid_in(sct, hwnd, rect, who)
+        if mono() - looked > 10:
+            looked = mono()
+            why = screen_disconnect(sct, rect)
+            if why:
+                log(f"!! {who}: disconnected ({why})")
+                return False
+        pause(0.1)
+    log(f"!! {who}: the next raid didn't start within {RAID_LOAD_MOST / 60:g} minutes after Retry. Stopping here.")
+    return False
+
+
+def holiday_parts_play(hwnd, rect, who="Holiday Raid"):
+    """Test build: plays HOLIDAY_PARTS in the raid that has just started. True when all of it was played. False
+    when it stopped; HOLIDAY_RUN["lost"] says whether that was because the raid was lost."""
+    HOLIDAY_RUN.update(lost=False, look=0.0, seen=0, t0=mono(), no_chest=False)
+    with mss.MSS() as sct:
+        n = 0
+        for part in HOLIDAY_PARTS:
+            if part.get("cards"):
+                if not holiday_card(sct, rect, who):
+                    return False
+                continue
+            if part.get("fight"):
+                if not holiday_fight_boss(sct, rect, who):
+                    return False
+                continue
+            if part.get("boss"):
+                if not holiday_boss_wait(sct, rect, who):
+                    return False
+                log(f"{who}: the boss's bar is there: the boss part in {HOLIDAY_BOSS_AFTER:g}s")
+                pause(HOLIDAY_BOSS_AFTER)
+                t_part = mono()
+                holiday_play(part["keys"], who, "the boss part")
+                log(f"{who}: the boss part is played ({mono() - t_part:.1f}s), the camera looks from above")
+                if logic.chests_for(SHARED.get("cfg") or {}, "holiday") == "both":
+                    if not holiday_chest_step(sct, rect, who):
+                        if HOLIDAY_RUN["lost"] or screen_disconnect(sct, rect):
+                            return False
+                        # (the boss is down and the raid is won: never a Forfeit here. The chests stay shut, the
+                        #  Results button opens the results window.)
+                        HOLIDAY_RUN["no_chest"] = True
+                        log(f"{who}: the chests weren't opened: on to the results window (the Results button)")
+                # Small chest (XinRosa, Dec 12: "No need to walk towards chest if Small chest mode is on. Just
+                # result, then retry/return depends on wins left. Faster this way"): no walk, no E: the Results
+                # button once the boss is down (holiday_after).
+                elif not holiday_boss_down(sct, rect, who, "the results window (Small chest: the chests are left alone)"):
+                    return False
+                continue
+            n += 1
+            want, at = part["area"], part["skull"]
+            if want is not None:
+                when = (f"the top bar shows area {want}/{HOLIDAY_AREAS}" if at is None else
+                        f"area {want}'s skull is at 0" if at == 0 else f"the skull in area {want} is down to {at}")
+                log(f"{who}: part {n} plays when {when}: watching the top bar")
+                t0, looked, said, seen, past, skull, area = mono(), mono(), mono(), 0, 0, None, None
+                moved, bar_was = mono(), None
+                while seen < HOLIDAY_SURE:
+                    skull, area = holiday_bar(grab(sct, rect))
+                    if (skull, area) != bar_was and skull is not None and area is not None:
+                        moved, bar_was = mono(), (skull, area)
+                    if mono() - moved > HOLIDAY_STUCK:
+                        # (XinRosa, Dec 12: "after 3 minutes, nothing is happening, no area opening, skull counter
+                        #  not changing or anything. The macro will click red forfeit and double confirmation green
+                        #  forfeit ... it will spawn in champ city so it will retry from beginning")
+                        log(f"!! {who}: nothing has changed for {HOLIDAY_STUCK / 60:g} minutes while part {n} waits (the "
+                            f"bar: skull {skull}, area " + (f"{area[0]}/{area[1]}" if area else "not told")
+                            + "): Forfeit, and in again from the start")
+                        return False
+                    due = holiday_part_due(part, skull, area)
+                    seen = seen + 1 if due == "play" else 0
+                    past = past + 1 if due == "late" else 0
+                    if past >= HOLIDAY_SURE:
+                        log(f"!! {who}: the top bar is at area {area[0]}/{HOLIDAY_AREAS} already (skull {skull}): "
+                            f"part {n}'s moment has passed. This raid is left.")
+                        return False
+                    if mono() - t0 > HOLIDAY_PART_WAIT:
+                        log(f"!! {who}: part {n}'s moment didn't come within {HOLIDAY_PART_WAIT / 60:g} minutes (the "
+                            f"bar now: skull {skull}, area {area}). This raid is left.")
+                        return False
+                    if mono() - said > 15:
+                        said = mono()
+                        log(f"{who}: still waiting for part {n} (the bar now: skull {skull}, area "
+                            + (f"{area[0]}/{area[1]}" if area else "not told") + ")")
+                    if holiday_lost_check(sct, rect, who):
+                        return False
+                    if mono() - looked > 10:
+                        looked = mono()
+                        why = screen_disconnect(sct, rect)
+                        if why:
+                            log(f"!! {who}: disconnected ({why})")
+                            return False
+                    if seen < HOLIDAY_SURE:
+                        pause(0.03)
+                log(f"{who}: the bar shows skull {skull}, area {area[0]}/{area[1]} after {mono() - t0:.1f}s: part {n}")
+            else:
+                log(f"{who}: part {n} (" + ("from the start" if n == 1 else f"right after part {n - 1}") + ")")
+            t_part = mono()
+            holiday_play(part["keys"], who, f"part {n}")
+            log(f"{who}: part {n} played ({mono() - t_part:.1f}s)")
+            if n == 1 and AUTO_VERIFY["at"] is not None:
+                # (as the raid macro does after a raid's part 1: the Auto button is looked at again, T if it is off)
+                was, AUTO_VERIFY["at"] = AUTO_VERIFY.get("blue"), None
+                set_auto_attack(sct, rect, True, who, was=was)
+                AUTO_VERIFY["at"] = None
+    return True
+
+
+def holiday_raids(hwnd, rect, tier, losses_most=None):
+    """Plays the Holiday Raid that has just started, and again after every Retry, until its results window sends
+    it out. ("return", raids): no wins are left, Return was clicked. ("losses", raids): lost `losses_most` times
+    in a row, Return was clicked. ("forfeit", raids): it stopped somewhere in a raid (stuck for 3 minutes, a moment
+    missed) and left it with Forfeit: it stands in Champion City. ("failed", raids): something else (the log says)."""
+    raids = streak = 0
+    while True:
+        rect = client_rect(hwnd) or rect
+        won = holiday_parts_play(hwnd, rect)
+        if not won and not HOLIDAY_RUN["lost"]:
+            # it stopped somewhere in the raid (the !! line above says where): out with Forfeit (reset_to_champion:
+            # the red Forfeit of the left buttons, then the green Forfeit of its question; on a results screen
+            # Return), so the next try starts at the gate again. Not when the game disconnected.
+            with mss.MSS() as s9:
+                if screen_disconnect(s9, rect):
+                    return "failed", raids
+                log("Holiday Raid: leaving this raid (Forfeit), then in again from the start")
+                return ("forfeit" if reset_to_champion(s9, hwnd, rect) else "failed"), raids
+        raids += 1
+        streak = 0 if won else streak + 1
+        small = logic.chests_for(SHARED.get("cfg") or {}, "holiday") != "both" or HOLIDAY_RUN["no_chest"]
+        out = bool(losses_most) and streak >= losses_most
+        with mss.MSS() as s9:
+            then = holiday_after(s9, rect, results_button=won and small, lost=not won, give_up=out,
+                                 counted=lambda kind, left: holiday_count(kind, left, hwnd, tier))
+            if then == "return":
+                return ("losses" if out and holiday_left_now() != 0 else "return"), raids
+            if then != "retry":
+                return "failed", raids
+            log(f"Holiday Raid: raid {raids} is " + ("done" if won else "lost: Retry") + ": the next one loads")
+            if not holiday_wait_start(s9, hwnd, rect):
+                return "failed", raids
+
+
+def holiday_session(hwnd, rect):
+    """ "Holiday Raid first" inside Auto raid's loop: the way to its gate, its raids until no wins are left, Return,
+    and the wait for Champion City. True: Auto raid carries on with its own steps (also when the Holiday Raid
+    couldn't be played: it is put off, see holiday_put_off). False: something is wrong with the game itself (the
+    loop looks whether it disconnected)."""
+    tier = raid_tier("holiday")
+    left = holiday_left_now()
+    log(f"Auto raid: Holiday Raid first (Raids & Paths): Tier {tier}, "
+        + (f"{left} wins left" if left is not None else "its wins aren't known yet today")
+        + ": played until none are left, then your raids go on.")
+    try:
+        if not enter_raid(hwnd, rect, "holiday", tier):
+            if HOLIDAY_GATE["none"]:
+                return True                         # (0 wins at the gate: said there, nothing to do until the refill)
+            with mss.MSS() as s9:
+                if screen_disconnect(s9, client_rect(hwnd) or rect):
+                    return False
+            holiday_put_off("couldn't get into it (the lines above say where it stopped)")
+            raid_menu_close(hwnd, rect, "Auto raid")
+            return True
+        how, raids = holiday_raids(hwnd, rect, tier, losses_most=HOLIDAY_LOSSES)
+        agains = 0
+        while how == "forfeit":
+            agains = 1 if raids else agains + 1
+            if agains >= HOLIDAY_AGAINS:
+                holiday_put_off(f"left with Forfeit {HOLIDAY_AGAINS} times in a row without finishing a raid")
+                return True
+            log(f"Auto raid: Holiday Raid first: in again from the start (try {agains + 1} of {HOLIDAY_AGAINS})")
+            rect = client_rect(hwnd) or rect
+            if not enter_raid(hwnd, rect, "holiday", tier):
+                if HOLIDAY_GATE["none"]:
+                    return True
+                holiday_put_off("couldn't get into it again after the Forfeit")
+                raid_menu_close(hwnd, rect, "Auto raid")
+                return True
+            how, raids = holiday_raids(hwnd, rect, tier, losses_most=HOLIDAY_LOSSES)
+        with mss.MSS() as s9:
+            rect = client_rect(hwnd) or rect
+            if how == "return":
+                log(f"Auto raid: Holiday Raid first: {raids} raid{'s' if raids != 1 else ''} played, no wins left "
+                    "until they refill (08:00 UTC): back to your raids")
+                return holiday_landing(s9, rect, "Auto raid")
+            if how == "losses":
+                holiday_put_off(f"lost {HOLIDAY_LOSSES} times in a row (a stronger team, or a lower tier on Raids & Paths)",
+                                today=True)
+                return holiday_landing(s9, rect, "Auto raid")
+            if screen_disconnect(s9, rect):
+                return False
+            holiday_put_off(f"it stopped in raid {raids + 1} (the !! line above says where)")
+            return True                             # (the next step's own way in leaves the raid: Return, or a trip)
+    finally:
+        AUTO_VERIFY["at"] = None                # (the raid macro isn't on: nothing of this is left for it)
+        brain_ = SHARED.get("brain")
+        if brain_ is not None:
+            brain_.entered_at = None
+
+
+def holiday_test():
+    """Test build: F4 / Auto raid with the Holiday Raid picked on Raids & Paths: the way in on your tier, then the
+    parts of HOLIDAY_PARTS, then it stops (you finish the raid yourself). F4 stops it."""
+    parts = f"part 1 to part {sum(1 for p in HOLIDAY_PARTS if 'keys' in p and not p.get('boss'))}"
+    AUTORAID["on"] = True
+    STOP.clear()
+    try:
+        hwnd = foreground_roblox() or find_roblox_window()
+        start_window(hwnd)                  # (the one window size, as every start does)
+        if hwnd is None or not focus(hwnd):
+            log("!! Auto raid: can't find the Roblox window")
+            return
+        rect = client_rect(hwnd)
+        if rect is None:
+            return
+        tier = raid_tier("holiday")
+        stop = keep(hotkey_name("autoraid"))
+        log(f"Auto raid: Holiday Raid Tier {tier}: the way in (Blue Planet > the Champion City planet > "
+            f"Upgrades > the walk > E), then {parts} of the path with both cards, Fight Boss, the boss part, the "
+            "chests (Both chests; Small chest: straight to the results) and the results window: Retry while wins "
+            "are left (the raid is played again, also after a lost one), Return when none are left, and the macro "
+            f"stops. {stop} stops it.")
+        agains = total = 0
+        while True:
+            rect = client_rect(hwnd) or rect
+            if not enter_raid(hwnd, rect, "holiday", tier):
+                with mss.MSS() as s9:
+                    why = screen_disconnect(s9, client_rect(hwnd) or rect)
+                log("Auto raid: the Holiday Raid has no wins left today. The macro is off." if HOLIDAY_GATE["none"] else
+                    "!! Auto raid: disconnected on the way into the Holiday Raid" if why else
+                    "!! Auto raid: didn't get into the Holiday Raid (the lines above say where it stopped). The macro is off.")
+                return
+            how, raids = holiday_raids(hwnd, rect, tier)
+            total += raids
+            if how == "return":
+                log(f"Holiday Raid: {total} raid{'s' if total != 1 else ''} played, no wins left: Return is clicked "
+                    "and the macro stops here.")
+            if how != "forfeit":
+                break
+            agains = 1 if raids else agains + 1
+            if agains >= HOLIDAY_AGAINS:
+                log(f"!! Holiday Raid: left with Forfeit {HOLIDAY_AGAINS} times in a row without finishing a raid. The "
+                    "macro stops here: send me the log.")
+                break
+            log(f"Holiday Raid: in again from the start (try {agains + 1} of {HOLIDAY_AGAINS})")
+    except Stopped:
+        log("Auto raid: stopped.")
+    except Exception as exc:
+        log(f"!! Auto raid: {type(exc).__name__}: {exc}")
+    finally:
+        AUTO_VERIFY["at"] = None            # (the raid macro isn't on: nothing of this way in is left for it)
+        brain_ = SHARED.get("brain")
+        if brain_ is not None:
+            brain_.entered_at = None
+        AUTORAID["on"] = False
+        STOP.clear()
 
 
 def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, origin=None, skip=()):
@@ -5706,7 +7461,22 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
                 if hit or mono() - t_b >= wait or dark_now():
                     return hit
 
-        if not at_gate:
+        if raid == "holiday":
+            # v46: its own way: Blue Planet, the Travel map's Champion City planet, the Upgrades icon, a walk, E
+            if not holiday_gate(sct, hwnd, rect, who, at_gate, mark, dropped):
+                return False
+            mark("E, the Holiday Raid window")
+            shot("holiday_window")
+            HOLIDAY_GATE["none"] = False
+            left = holiday_gate_wins(sct, rect)
+            if left is not None:
+                holiday_left_set(left)
+            if left == 0:               # (nothing to play: the window is closed again, nothing is started)
+                HOLIDAY_GATE["none"] = True
+                log(f"{who}: Holiday Raid: wins left 0/{HOLIDAY_WINS}: none until they refill (08:00 UTC)")
+                close_menu(sct, rect)
+                return False
+        elif not at_gate:
             # on a raid's results screen: Return (it lands in Champion City with the camera reset: no Blue Planet trip)
             lines = lost_seen(sct, rect, lines_in(sct, rect, (0.0, 0.5, 1.0, 1.0)))      # (v40: see lost_seen)
             ret = next((r for t, r in lines if logic.normalize(t) == "return"), None)
@@ -5847,153 +7617,158 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
             mark("sign and warp")
             focus(hwnd)
             play_timed(RAID_GATE_WALK)
-        name = RAID_CARDS[raid]
-        # v25 (XinRosa: "E spam after the dash; pressing E again with the menu open doesn't close it"): E five
-        # times straight after the dashes, then one look for the raid's card. Only if it isn't there: the old way
-        # (is "Raids / Play" up? a small step closer if not, then E).
-        pause(0.12)
-        # v33: this raid's card was read at a place in the raid menu the last time: E, then only that piece of the
-        # window is read, up to five times (five E, as before). The card is clicked the moment its name is read
-        # there. If it never shows there (the game put the raid elsewhere, or the menu didn't open): the place is
-        # forgotten and everything goes on as before, with the look at the whole menu.
-        card, quick_card = None, False
-        card_was = spot_get(f"raid-card-{raid}", rect)
-        card_piece = quick_try(near_region, rect, card_was, 0.15, 0.08, (0.15, 0.15, 0.85, 0.90)) if card_was else None
-        if card_piece:
-            for _ in range(5):
-                play_timed([[0.0, "e", 0.07]])
-                card = goto_find(sct, rect, [name], card_piece)
-                if card:
-                    quick_card = True
-                    break
-            if not card:
-                spot_forget(rect, f"raid-card-{raid}")
-        else:
-            play_timed([[round(0.12 * i, 2), "e", 0.07] for i in range(5)])
-        if not card:
-            pause(0.15)
-            card = goto_find(sct, rect, [name], (0.15, 0.15, 0.85, 0.90))
-        menu_up = False
-        if not card:
-            card, menu_up = raid_menu_quick(sct, rect, name)    # (v40: the menu is open and the raid isn't on it?)
-        if not card and not menu_up:
-            for step in range(4):
-                if raids_prompt(sct, rect):
-                    break
-                log(f"{who}: no 'Raids / Play' yet: one small step closer")
-                play_timed(RAID_GATE_STEP)
-                pause(0.4)
-            play_timed([[round(0.14 * i, 2), "e", 0.07] for i in range(3)])
-        for attempt in range(6 if not card and not menu_up else 0):
-            # (v25: 3 quick looks, then E again: it used to look for 6 s before the second E)
-            for _ in range(3):
-                card = goto_find(sct, rect, [name], (0.15, 0.15, 0.85, 0.90))
-                if card:
-                    break
-                pause(0.2)
-            if card:
-                break
-            # the menu is open, but on ANOTHER raid's tier page (Wins left, Select Raid, no raid cards)? Its back
-            # arrow (top left of the raid's picture) leads to the raid cards. (A guess of v24, from XinRosa's
-            # screenshot of that page: placed from the "Wins left" and "Select Raid" texts.)
-            page = lines_in(sct, rect, (0.05, 0.1, 0.95, 0.95))
-            wl, sr = logic.has_phrase(page, "wins left", 0.8), logic.has_phrase(page, "select raid", 0.8)
-            if wl and sr:
-                span = (sr[1][1] + sr[1][3]) // 2 - (wl[1][1] + wl[1][3]) // 2
-                if span > 80:
-                    log(f"{who}: the raid menu shows another raid's tiers: back to the raid list")
-                    click_at(wl[1][0] + int(0.089 * span), (wl[1][1] + wl[1][3]) // 2 + int(0.165 * span))
-                    pause(1.2)
-                    continue
-            # v28 (XinRosa's log, Dec 6, every xx:00: "the raid menu didn't open, pressing E again" six times, 17 s,
-            #  with the menu open all along: it showed today's raids, and the picked one wasn't among them). The
-            #  menu is up with another raid on it at the second look: no more E, the lines below say what it is.
-            if attempt >= 1 and raid_menu_up(sct, rect):
-                pause(0.6)
-                card = goto_find(sct, rect, [name], (0.15, 0.15, 0.85, 0.90))   # (one last look for the picked raid)
-                break
-            log(f"{who}: the raid menu didn't open, pressing E again")
-            play_timed([[round(0.14 * i, 2), "e", 0.07] for i in range(3)])
-        if not card:
-            if dropped():
-                return False
-            # (v28: the game rotates its raids now (XinRosa, Dec 6: Curse City gone, Marines in its place). The menu
-            #  counts as open when it shows any other raid, "Wins left" or "Leaves in": then the picked raid is
-            #  simply not on today's list, and trying again won't help.)
-            # v30 (a user's Discord alert, Dec 6 23:09: "Marines isn't in the raid menu today" with a picture in
-            # which the raid menu isn't even open, and Marines WAS on that day's list. The check took a quest line
-            # at the right edge ("Defeat ... Curses") for a raid card). The menu only counts as open by its own
-            # words now ("Wins left" / "Refills in", see raid_menu_up), and the picked raid is looked for twice more,
-            # a second apart, before it is called missing.
-            # (v40: not when raid_menu_quick has done exactly that already: menu open, two more looks, still open)
-            if not menu_up and not raid_menu_up(sct, rect):
-                log(f"!! {who}: the raid menu never opened (not at the gate?)")
-                return False
-            for _ in range(0 if menu_up else 2):
-                pause(1.0)
-                card = goto_find(sct, rect, [name], (0.15, 0.15, 0.85, 0.90))
-                if card or not raid_menu_up(sct, rect):
-                    break
-            if not menu_up and not card and not raid_menu_up(sct, rect):
-                log(f"!! {who}: the raid menu closed again before the raids could be read")
-                return False
-        if not card:
-            # v28 (XinRosa, Dec 6): the picked raid has rotated out: the first raid of the priority list that IS in
-            # the menu is played instead (each with its own tier from Raids & Paths)
-            picked, picked_name, swap = raid, raid_name, None
-            for r2, t2 in others or []:
-                c2 = goto_find(sct, rect, [RAID_CARDS[r2]], (0.15, 0.15, 0.85, 0.90)) if r2 in RAID_CARDS else None
-                if c2:
-                    swap = (r2, int(t2), c2)
-                    break
-            if swap:
-                raid, tier, card = swap
-                raid_name, name = logic.RAID_NAMES[raid], RAID_CARDS[raid]
-                log(f"{who}: {picked_name} isn't in the raid menu right now (the game rotates its raids): going "
-                    f"into {raid_name} Tier {tier} instead, the next one on your raid priority list (Raids & Paths)")
+        # v46: the Holiday Raid's gate opens that raid's own window (tiers, Select Raid): no raid menu, no card
+        if raid != "holiday":
+            name = RAID_CARDS[raid]
+            # v25 (XinRosa: "E spam after the dash; pressing E again with the menu open doesn't close it"): E five
+            # times straight after the dashes, then one look for the raid's card. Only if it isn't there: the old way
+            # (is "Raids / Play" up? a small step closer if not, then E).
+            pause(0.12)
+            # v33: this raid's card was read at a place in the raid menu the last time: E, then only that piece of the
+            # window is read, up to five times (five E, as before). The card is clicked the moment its name is read
+            # there. If it never shows there (the game put the raid elsewhere, or the menu didn't open): the place is
+            # forgotten and everything goes on as before, with the look at the whole menu.
+            card, quick_card = None, False
+            card_was = spot_get(f"raid-card-{raid}", rect)
+            card_piece = quick_try(near_region, rect, card_was, 0.15, 0.08, (0.15, 0.15, 0.85, 0.90)) if card_was else None
+            if card_piece:
+                for _ in range(5):
+                    play_timed([[0.0, "e", 0.07]])
+                    card = goto_find(sct, rect, [name], card_piece)
+                    if card:
+                        quick_card = True
+                        break
+                if not card:
+                    spot_forget(rect, f"raid-card-{raid}")
             else:
-                RAID_GONE.update(raid=asked, t=mono())   # (v42: the raid asked for first, see queue_raid)
-                rule_say(skip, None)
-                log(f"!! {who}: {raid_name} isn't in the raid menu right now: the game rotates its raids, and it "
-                    f"isn't one of today's" + (", and neither is any other raid of your priority list" if others
-                                               else "") + ". No raids until one is back.")
-            if (swap or not skip) and RAID_GONE.get("told") != (picked, raid if swap else None):
-                # (v28, XinRosa: today she found out by chance, hours later. Once, with the menu in the picture,
-                #  until the raid is back or the raid it plays instead changes)
-                RAID_GONE["told"] = (picked, raid if swap else None)
-                nxt = time.strftime("%H:%M", time.localtime(logic.next_hour()))
+                play_timed([[round(0.12 * i, 2), "e", 0.07] for i in range(5)])
+            if not card:
+                pause(0.15)
+                card = goto_find(sct, rect, [name], (0.15, 0.15, 0.85, 0.90))
+            menu_up = False
+            if not card:
+                card, menu_up = raid_menu_quick(sct, rect, name)    # (v40: the menu is open and the raid isn't on it?)
+            if not card and not menu_up:
+                for step in range(4):
+                    if raids_prompt(sct, rect):
+                        break
+                    log(f"{who}: no 'Raids / Play' yet: one small step closer")
+                    play_timed(RAID_GATE_STEP)
+                    pause(0.4)
+                play_timed([[round(0.14 * i, 2), "e", 0.07] for i in range(3)])
+            for attempt in range(6 if not card and not menu_up else 0):
+                # (v25: 3 quick looks, then E again: it used to look for 6 s before the second E)
+                for _ in range(3):
+                    card = goto_find(sct, rect, [name], (0.15, 0.15, 0.85, 0.90))
+                    if card:
+                        break
+                    pause(0.2)
+                if card:
+                    break
+                # the menu is open, but on ANOTHER raid's tier page (Wins left, Select Raid, no raid cards)? Its back
+                # arrow (top left of the raid's picture) leads to the raid cards. (A guess of v24, from XinRosa's
+                # screenshot of that page: placed from the "Wins left" and "Select Raid" texts.)
+                page = lines_in(sct, rect, (0.05, 0.1, 0.95, 0.95))
+                wl, sr = logic.has_phrase(page, "wins left", 0.8), logic.has_phrase(page, "select raid", 0.8)
+                if wl and sr:
+                    span = (sr[1][1] + sr[1][3]) // 2 - (wl[1][1] + wl[1][3]) // 2
+                    if span > 80:
+                        log(f"{who}: the raid menu shows another raid's tiers: back to the raid list")
+                        click_at(wl[1][0] + int(0.089 * span), (wl[1][1] + wl[1][3]) // 2 + int(0.165 * span))
+                        pause(1.2)
+                        continue
+                # v28 (XinRosa's log, Dec 6, every xx:00: "the raid menu didn't open, pressing E again" six times, 17 s,
+                #  with the menu open all along: it showed today's raids, and the picked one wasn't among them). The
+                #  menu is up with another raid on it at the second look: no more E, the lines below say what it is.
+                if attempt >= 1 and raid_menu_up(sct, rect):
+                    pause(0.6)
+                    card = goto_find(sct, rect, [name], (0.15, 0.15, 0.85, 0.90))   # (one last look for the picked raid)
+                    break
+                log(f"{who}: the raid menu didn't open, pressing E again")
+                play_timed([[round(0.14 * i, 2), "e", 0.07] for i in range(3)])
+            if not card:
+                if dropped():
+                    return False
+                # (v28: the game rotates its raids now (XinRosa, Dec 6: Curse City gone, Marines in its place). The menu
+                #  counts as open when it shows any other raid, "Wins left" or "Leaves in": then the picked raid is
+                #  simply not on today's list, and trying again won't help.)
+                # v30 (a user's Discord alert, Dec 6 23:09: "Marines isn't in the raid menu today" with a picture in
+                # which the raid menu isn't even open, and Marines WAS on that day's list. The check took a quest line
+                # at the right edge ("Defeat ... Curses") for a raid card). The menu only counts as open by its own
+                # words now ("Wins left" / "Refills in", see raid_menu_up), and the picked raid is looked for twice more,
+                # a second apart, before it is called missing.
+                # (v40: not when raid_menu_quick has done exactly that already: menu open, two more looks, still open)
+                if not menu_up and not raid_menu_up(sct, rect):
+                    log(f"!! {who}: the raid menu never opened (not at the gate?)")
+                    return False
+                for _ in range(0 if menu_up else 2):
+                    pause(1.0)
+                    card = goto_find(sct, rect, [name], (0.15, 0.15, 0.85, 0.90))
+                    if card or not raid_menu_up(sct, rect):
+                        break
+                if not menu_up and not card and not raid_menu_up(sct, rect):
+                    log(f"!! {who}: the raid menu closed again before the raids could be read")
+                    return False
+            if not card:
+                # v28 (XinRosa, Dec 6): the picked raid has rotated out: the first raid of the priority list that IS in
+                # the menu is played instead (each with its own tier from Raids & Paths)
+                picked, picked_name, swap = raid, raid_name, None
+                for r2, t2 in others or []:
+                    c2 = goto_find(sct, rect, [RAID_CARDS[r2]], (0.15, 0.15, 0.85, 0.90)) if r2 in RAID_CARDS else None
+                    if c2:
+                        swap = (r2, int(t2), c2)
+                        break
+                if swap:
+                    raid, tier, card = swap
+                    raid_name, name = logic.RAID_NAMES[raid], RAID_CARDS[raid]
+                    log(f"{who}: {picked_name} isn't in the raid menu right now (the game rotates its raids): going "
+                        f"into {raid_name} Tier {tier} instead, the next one on your raid priority list (Raids & Paths)")
+                else:
+                    RAID_GONE.update(raid=asked, t=mono())   # (v42: the raid asked for first, see queue_raid)
+                    rule_say(skip, None)
+                    log(f"!! {who}: {raid_name} isn't in the raid menu right now: the game rotates its raids, and it "
+                        f"isn't one of today's" + (", and neither is any other raid of your priority list" if others
+                                                   else "") + ". No raids until one is back.")
+                if (swap or not skip) and RAID_GONE.get("told") != (picked, raid if swap else None):
+                    # (v28, XinRosa: today she found out by chance, hours later. Once, with the menu in the picture,
+                    #  until the raid is back or the raid it plays instead changes)
+                    RAID_GONE["told"] = (picked, raid if swap else None)
+                    nxt = time.strftime("%H:%M", time.localtime(logic.next_hour()))
+                    threading.Thread(target=rejoin_webhook, daemon=True, args=(
+                        SHARED.get("cfg") or {}, f"⚠️ {picked_name} isn't in the raid menu today",
+                        f"The game rotates its raids, and **{picked_name}** isn't one of today's (see the raid menu "
+                        "below).\n" + (f"Playing **{raid_name} Tier {tier}** instead: the next one on your raid "
+                                        "priority list." if swap else
+                                        "The macro farms gems instead and looks again at every xx:00 (next: "
+                                        f"**{nxt}**)."), 0xFFB020, hwnd)).start()
+                if not swap:
+                    return False
+            elif RAID_GONE.get("told") and RAID_GONE["told"][0] == raid:
+                RAID_GONE["told"] = None
                 threading.Thread(target=rejoin_webhook, daemon=True, args=(
-                    SHARED.get("cfg") or {}, f"⚠️ {picked_name} isn't in the raid menu today",
-                    f"The game rotates its raids, and **{picked_name}** isn't one of today's (see the raid menu "
-                    "below).\n" + (f"Playing **{raid_name} Tier {tier}** instead: the next one on your raid "
-                                    "priority list." if swap else
-                                    "The macro farms gems instead and looks again at every xx:00 (next: "
-                                    f"**{nxt}**)."), 0xFFB020, hwnd)).start()
-            if not swap:
-                return False
-        elif RAID_GONE.get("told") and RAID_GONE["told"][0] == raid:
-            RAID_GONE["told"] = None
-            threading.Thread(target=rejoin_webhook, daemon=True, args=(
-                SHARED.get("cfg") or {}, f"✅ {raid_name} is back in the raid menu",
-                "Raiding again.", 0x7EE081)).start()
-        mark("dash, E, raid menu read")
-        shot("raid_menu")
-        # v42: this raid kept the team out before, and there is no team swap left to try: when its card still
-        # carries that rule, it isn't clicked through again (tier list, Select Raid, Start, banner)
-        was = RAID_BLOCKED.get(raid)
-        if was and was.get("sure") and team_swap_no() in (0, was.get("team")):
-            if raid_rule_label(sct, rect, raid) == was["why"]:
-                log(f"{who}: {raid_name} still says \"{RAID_RULES[was['why']]}\" in the raid menu, and that "
-                    "kept your team out before: not tried again")
-                was["t"] = mono()
-                return next_raid(was["why"])
-        if not quick_card:
-            spot_set(f"raid-card-{raid}", rect, card)     # (v33: read only there the next time)
-        click_quick(*card)
+                    SHARED.get("cfg") or {}, f"✅ {raid_name} is back in the raid menu",
+                    "Raiding again.", 0x7EE081)).start()
+            mark("dash, E, raid menu read")
+            shot("raid_menu")
+            # v42: this raid kept the team out before, and there is no team swap left to try: when its card still
+            # carries that rule, it isn't clicked through again (tier list, Select Raid, Start, banner)
+            was = RAID_BLOCKED.get(raid)
+            if was and was.get("sure") and team_swap_no() in (0, was.get("team")):
+                if raid_rule_label(sct, rect, raid) == was["why"]:
+                    log(f"{who}: {raid_name} still says \"{RAID_RULES[was['why']]}\" in the raid menu, and that "
+                        "kept your team out before: not tried again")
+                    was["t"] = mono()
+                    return next_raid(was["why"])
+            if not quick_card:
+                spot_set(f"raid-card-{raid}", rect, card)     # (v33: read only there the next time)
+            click_quick(*card)
         # v33 ("it takes like a second before it starts scrolling"): the tier page is up when its green Select Raid
         # button can be read at its remembered place: the list is scrolled from that moment. The wait was a fixed
         # 0.3 s; it still ends after 0.3 s when the button isn't read (nothing is clicked here either way).
-        sel_was = spot_get("select-raid", rect) if quick_ok("tier-page", rect) else None
+        # v46: the Holiday Raid's window keeps its own remembered places for Select Raid and Start: nothing learned in
+        # the raid menu is clicked there without having been read there first (and the other way round)
+        k_sel, k_start = ("select-raid-holiday", "raid-start-holiday") if raid == "holiday" else ("select-raid", "raid-start")
+        sel_was = spot_get(k_sel, rect) if quick_ok("tier-page", rect) else None
         sel_piece = quick_try(near_region, rect, sel_was, 0.12, 0.06) if sel_was else None
         quick_page = False
         if sel_piece:
@@ -6125,8 +7900,8 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
                     return False
             return True
 
-        start, sel, started, rule = None, spot_get("select-raid", rect), False, None
-        st = spot_get("raid-start", rect) if sel else None
+        start, sel, started, rule = None, spot_get(k_sel, rect), False, None
+        st = spot_get(k_start, rect) if sel else None
         if sel:
             click_snap(*sel)
             if st:
@@ -6140,13 +7915,13 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
                 if not started:
                     rule = rule_banner(1.0)     # (v42: nothing loads because the team may not go in?)
                     if not rule:
-                        spot_forget(rect, "raid-start")
+                        spot_forget(rect, k_start)
             if not started and not rule:
                 if not st:
                     pause(0.3)
                 start = find_start(5)
                 if not start:
-                    spot_forget(rect, "select-raid")
+                    spot_forget(rect, k_sel)
         if not start and not started and not rule:
             if not goto_click(sct, rect, "select raid", ["select raid"], quick=True):
                 log(f"!! {who}: no Select Raid button")
@@ -6155,14 +7930,14 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
             pause(0.6)
             start = find_start(10)
             if start:
-                spot_set("select-raid", rect, sel)
+                spot_set(k_sel, rect, sel)
         if not start and not started and not rule:
             log(f"!! {who}: no Start button in the party panel")
             return False
         if not started and not rule:
             shot("party_panel")
             click_quick(*start)
-            spot_set("raid-start", rect, start)       # (v32: clicked straight there the next time)
+            spot_set(k_start, rect, start)            # (v32: clicked straight there the next time)
             rule = rule_banner(1.5)                   # (v42: ends the moment the loading screen comes)
         mark("tier, Select Raid, Start")
         log(f"{who}: timing: " + ", ".join(f"{label} {t - marks[i][1]:.1f}s" for i, (label, t) in enumerate(marks[1:]))
@@ -6171,9 +7946,10 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
             return kept_out(rule)
         if skip:
             rule_say(skip, f"{raid_name} Tier {tier}")
-        ENTERED.update(raid=raid_name, tier=tier, key=raid)   # (for the window: the tier, before a results screen says it)
+        if raid != "holiday":
+            ENTERED.update(raid=raid_name, tier=tier, key=raid)   # (for the window: the tier, before a results screen says it)
         log(f"{who}: {raid_name} Tier {tier}: started, loading")
-        brain_ = SHARED.get("brain")
+        brain_ = SHARED.get("brain") if raid != "holiday" else None    # (v46: the raid macro doesn't play the Holiday Raid yet)
         if brain_ is not None:
             brain_.raid_seen, brain_.raid_seen_at = raid, mono()   # (the raid macro plays this raid's path: it may not be the picked one)
             brain_.raid_entered = raid          # (v30: and nothing read off the screen changes that, see Brain.section)
@@ -6213,7 +7989,9 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
                     return False
             lines = lines_in(sct, rect, (0.25, 0.0, 0.75, 0.35))
             if (logic.has_phrase(lines, "starting in", 0.8) or logic.has_phrase(lines, "raid stage", 0.8)
-                    or logic.has_phrase(lines, "stage 1", 0.85)):
+                    or logic.has_phrase(lines, "stage 1", 0.85)
+                    or (raid == "holiday" and (logic.has_phrase(lines, "raid segment", 0.8)          # (v46: its top
+                                               or logic.has_phrase(lines, "segment 1", 0.85)))):   # bar's title)
                 entered = True
                 break
             rule = raid_rule_in([ln for ln in lines if (ln[1][1] + ln[1][3]) / 2
@@ -6306,6 +8084,7 @@ def auto_raid_test():
     """F4: enter a Curse City raid on your tier (set in Tune), then turn the raid bot on (like F7). F4 stops it."""
     AUTORAID["on"] = True
     STOP.clear()
+    raid_blocks_forget()        # (v46: a new start tries every raid again)
     try:
         hwnd = foreground_roblox() or find_roblox_window()
         if hwnd is None or not focus(hwnd):
@@ -6868,6 +8647,11 @@ def geto_run(hwnd, rect, who="Geto", in_champion=False, give_up_at=None):
             timer_read = False
         else:
             timer_read = just_died > 0
+        if logic.loot_team(SHARED.get("cfg") or {}) and rewards_continue(sct, rect) is None:
+            # (v46 Loot team: on before his chest is opened. Not when the rewards are on the screen already.)
+            log(f"{who}: Loot team: switching to it (Champions > Teams) before the rewards")
+            loot_switch(sct, rect, "loot", who, hwnd=hwnd)
+            focus(hwnd)
         # the rewards come by themselves up to ~2 min after he dies: wait that long (from his death)
         claim_for = 180 - (just_died or 0)
         # E a few times anyway, E whenever the chest's "E Open" shows; the rewards come by themselves too
@@ -6896,6 +8680,11 @@ def geto_run(hwnd, rect, who="Geto", in_champion=False, give_up_at=None):
                     if not spot:
                         break
                 log(f"{who}: rewards claimed")
+                if LOOT["on"]:                          # (v46 Loot team: the Main team back on)
+                    for _ in range(logic.LOOT_TRIES):
+                        if loot_switch(sct, rect, "main", who, hwnd=hwnd):
+                            break
+                        pause(1.0)
                 return True
             if pressed < 3 and mono() - last_e > 1.5 or chest_prompt(sct, rect):
                 focus(hwnd)
@@ -6912,6 +8701,8 @@ def geto_run(hwnd, rect, who="Geto", in_champion=False, give_up_at=None):
                 last_e = mono()
             pause(0.6)
         log(f"!! {who}: no rewards window ({mono() - t2:.0f}s after he died)")
+        if LOOT["on"]:                                  # (v46 Loot team: the Main team back on all the same)
+            loot_switch(sct, rect, "main", who, hwnd=hwnd)
         return False
 
 
@@ -7079,6 +8870,12 @@ def raid_late(hwnd, rect):
 def queue_raid(hwnd, rect, step):
     brain = SHARED.get("brain")
     raid, tier, _name = raid_choice()
+    if raid == "holiday":
+        # v46 (test build): the raid macro can't play the Holiday Raid yet, so a queue doesn't go into it
+        log("!! Queue: the Holiday Raid is the raid picked on Raids & Paths. A queue's raid step can't play it: pick "
+            "another raid there, and tick \"Holiday Raid first\" to have it played before your queue's steps "
+            f"({keep(hotkey_name('autoraid'))} with the Holiday Raid picked plays only the Holiday Raid).")
+        return None
     # v28 (XinRosa's log, Dec 6 12:04): the way in failed once (at the Raids sign the menu never opened), the step
     # was dropped, and its gem farm then ran "until xx:00": no raids for that whole hour. Now the way in is tried
     # up to 3 times (each a fresh landing in Champion City), and if it still fails the gem farm only fills
@@ -7105,6 +8902,8 @@ def queue_raid(hwnd, rect, step):
     runs0, t0 = brain.runs, mono()
 
     def leave():
+        if holiday_due():
+            return True                 # (v46, "Holiday Raid first": this raid is the last one before it: Return)
         if until == "wins":
             return False                # (it ends by itself when the results window says no wins are left)
         if until == "raids":
@@ -7237,6 +9036,12 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
         if until_fn is not None and until_fn():
             log("Queue: gem farm: the queue has something to do again")
             break
+        if holiday_due() and not REJOINING["on"] and not REJOIN.get("pending"):
+            # (v46, "Holiday Raid first": "it will always prioritize it, regardless of what its doing". A raid step
+            #  leaves after the raid it is in (queue_raid's leave); a gem step leaves here. The queue's loop plays
+            #  the Holiday Raid before its next step.)
+            log("Queue: gem farm: the Holiday Raid has wins (Holiday Raid first is on): leaving the farm for it")
+            break
         if roof and (mono() - t_farm >= roof_min * 60 or (ROOF["until"] and mono() >= ROOF["until"])):
             log(f"Queue: {roof_min:g} minutes on the rooftop done")
             break
@@ -7324,6 +9129,8 @@ def stay_choice():
     its own. Never the Queue (F5) or a preset: those do what their steps say."""
     if wins_out() != "stay":
         return False
+    if holiday_due():
+        return False            # (v46, "Holiday Raid first": no staying on the results screen while it is due)
     if QUEUE["on"]:
         return bool(QUEUE.get("auto")) and not QUEUE.get("label")
     return True
@@ -7376,6 +9183,7 @@ def queue_run(auto=False, preset=None, played=None):
     QUEUE.update(on=True, stop=False, auto=bool(auto), steps=steps if auto else None, label=label,
                  force_geto=bool(force_geto))
     STOP.clear()
+    raid_blocks_forget()        # (v46: a new start tries every raid again: your team may have been changed)
     start_window(foreground_roblox() or find_roblox_window())      # (v32: the one window size; v43: side by side)
     if preset:
         log(f"{label} is ON (F5 or Stop ends it): " + " > ".join(step_name(x) for x in steps) + " > (again). It runs "
@@ -7385,12 +9193,43 @@ def queue_run(auto=False, preset=None, played=None):
             "\"Auto raid:\". (Gem farm only, Geto + Gem farm or Stay and Retry: Raids & Paths.)")
     else:
         log("Queue is ON (F5 stops it): " + " > ".join(step_name(x) for x in steps) + " > (again)")
+    if cfg.get("holiday_first"):
+        log(("Auto raid" if auto else "Queue") + ": Holiday Raid first is on (Raids & Paths): whenever its wins are "
+            "available it is played first, until none are left.")
     fails, i, prev = 0, 0, None
     rescued = -1e9                   # (when the queue last rejoined for a fresh start)
     skipped = 0                      # (steps skipped in a row because they can't do anything right now)
     try:
         while True:
             step = steps[i % len(steps)]
+            if holiday_due(cfg):
+                # v46, "Holiday Raid first" (XinRosa, Dec 12: "If checked, it will always prioritize it, regardless
+                # of what its doing ... after holidays finishes, macro returns to what it was doing"; "Including
+                # Queue if checked"): before any step of Auto raid's loop, of your queue and of a preset, and after
+                # the raid that was running when its wins refilled (queue_raid's leave): the Holiday Raid until no
+                # wins are left, then this same step. (F7 on its own hands over to Auto raid's loop when the hour's
+                # wins are used up: the first thing that loop does is this.)
+                QUEUE["step"] = "Holiday Raid"
+                hwnd = find_roblox_window()
+                rect = client_rect(hwnd) if hwnd else None
+                if hwnd is None or rect is None or not focus(hwnd):
+                    log("!! Queue: can't find the Roblox window")
+                    qwait(10)
+                    continue
+                with mss.MSS() as sct:
+                    leave_results(sct, rect, "Auto raid")       # (a raid's results screen, won or lost: Return first)
+                if not holiday_session(hwnd, rect):
+                    with mss.MSS() as sct:
+                        why = screen_disconnect(sct, client_rect(find_roblox_window() or hwnd) or rect)
+                    if why:
+                        log(f"Queue: disconnected ({why}): rejoining, then the Holiday Raid again")
+                        if not queue_rejoin(why, False):
+                            log("!! Queue: disconnected and couldn't rejoin (Auto rejoin on in Tune?): stopping")
+                            return
+                    else:
+                        holiday_put_off("the game didn't come back to Champion City after it")
+                prev = "raid"
+                continue
             QUEUE["i"], QUEUE["step"] = i % len(steps), step_name(step)     # (for the window: which step it's on)
             idle = step_idle(step)
             if idle:
@@ -7460,6 +9299,9 @@ def queue_run(auto=False, preset=None, played=None):
                         ok = queue_gem(hwnd, rect, step, in_champion=ok == "landed")
                     else:
                         ok = queue_raid(hwnd, rect, step)
+                        if ok and holiday_due(cfg) and not SHARED["brain"].raids_out():
+                            i -= 1          # (v46: it left for the Holiday Raid with wins of the hour left: this
+                            #                  raid step again after it, not the gem farm)
                 if ok is None:
                     return
                 if ok:
@@ -7533,6 +9375,10 @@ def start_auto_raid_test(played=None):
     queue_run (only when the raid macro hands over to this loop; F4 itself always uses the Raids & Paths page)."""
     if AUTORAID["on"] or GOTO["on"] or ENABLED or FARMING or GETO["on"] or QUEUE["on"]:
         log("!! Auto raid: stop the raid macro / gem farm / gem trip / queue first")
+        return
+    if played is None and raid_choice()[0] == "holiday":
+        # v46 (test build): the Holiday Raid isn't played by the raid macro yet: its way in and its first parts
+        threading.Thread(target=holiday_test, daemon=True, name="autoraid").start()
         return
     threading.Thread(target=queue_run, kwargs={"auto": True, "played": played}, daemon=True, name="autoraid").start()
 
@@ -9495,6 +11341,22 @@ def fast_prepare(install=True):
 # and says why it failed.
 READER_V40_KEY = "reader_v40"
 READER_ASKED_KEY = "reader_lang_asked"
+# v46 (XinRosa, Dec 12, after a member's log: no reading pack, 3.5 s a look, the question left open and the raid
+# started anyway: "why it didnt force him to install English window?"; "refuse to start until he answers that
+# question (Install or Not now)": "Yes"). Windows itself wants a Yes on its own permission window, so the macro
+# can't install the pack on its own; but the raid macro (F7) and Auto raid (F4) don't start while the question is
+# still open in the macro's window. Answered either way, they start. Stopping always works. A start from Discord
+# isn't held back (the question can't be answered from a phone), and nothing is with the macro's window closed.
+READER_QUESTION_FIRST = ("!! {key}: not started. Answer the question in the macro's window first: Install (Windows' "
+                         "English reading pack, for the Fast reader) or Not now. Then press {key} again.")
+
+
+def reader_question_open():
+    """The page's question about Windows' English reading pack is waiting for its answer, and the macro's window
+    is open to answer it in."""
+    if not READER.get("lang_ask") or READER["lang_job"]["state"] in LANG_RUNNING:
+        return False
+    return mono() - PAGE_SEEN["t"] < 10.0
 
 
 def lang_failed_keep():
@@ -10109,6 +11971,10 @@ KNOWN_CARDS = [  # (name, words the card screen shows, what it does): numbers in
     ("Finisher", ["finisher"], "Your Slayers deal double damage to enemies below half health."),
     ("Triage", ["triage"], "Your Supports' abilities come back 50% faster."),
     ("Hold the Line", ["hold the line"], "Your Vanguards take half damage."),
+    # v46: the Holiday Raid's cards that weren't on the list yet (XinRosa's pictures of Dec 12: "add them and ppl
+    # choose them in card prio"). Added at the end: the numbers of the cards above stay as they are.
+    ("Overtime", ["overtime"], "Adds 5 minutes to the clock."),
+    ("Brace", ["brace"], "Your champions take 30% less damage."),
 ]
 
 CARDS_SEEN_FILE = ROOT / "cards_seen.txt"   # every card the bot has seen, with its text (send it to XinRosa)
@@ -11868,7 +13734,11 @@ def panel_action(what, values):
         save_user_config(changes)               #  running takes it from its next boss on)
         if SHARED.get("cfg") is not None:
             SHARED["cfg"].update(changes)
-        return f"Chests: {name}" + (" (Fire Clan stays Small chest)" if value == "both" else ""), None
+        picked = logic.big_chest_raids(SHARED.get("cfg") or {})
+        only = ("" if len(picked) == len(logic.BIG_CHEST_RAIDS) else
+                "; the big chest only in " + ", ".join(logic.RAID_NAMES[r] for r in picked) if picked else
+                "; but no raid is ticked for the big chest on Raids & Paths, so none is opened")
+        return f"Chests: {name}" + (f" (Fire Clan stays Small chest{only})" if value == "both" else ""), None
     if what == "shot":
         def job():
             shot = webhook_shot(find_roblox_window())
@@ -12253,6 +14123,8 @@ def webhook_send(cfg, title, colour, hwnd=None, text=None, force_shot=False):
     left = brain.wins_now() if brain is not None else None      # ("Wins left 14/15" on the results window)
     if left is not None:
         rows.append(f"🎟 {'' if left[1] else 'about '}**{left[0]}/{logic.RAID_WINS}** wins left this hour")
+    if holiday_left_now() is not None:         # (v46, XinRosa: "Candy emoji: 0/25 or how many ever is left")
+        rows.append(f"🍬 **{holiday_left_now()}/{HOLIDAY_WINS}** Holiday Raid wins left today")
     defeats, late = loss_kinds(session)
     rows.append(f"☠ {defeats} defeated · ⌛ {late} out of time/broke")   # (always shown, 0 included)
     rows.append(f"🗝 **{session.get('keys', 0)}** keys obtained · **{session.get('keys_used', 0)}** used")
@@ -12835,6 +14707,10 @@ class Runner:
                 action[1]["found"] = castle_click(action[1], rect)
             elif kind == "cannon":
                 action[1]["found"], action[1]["arrived"] = cannon_click(action[1], rect)
+            elif kind == "team":            # (v46 Loot team: the brain reads job["got"] at its next look)
+                job = action[1]
+                with mss.MSS() as s9:
+                    job["got"] = loot_switch(s9, rect, job["what"], "Raid macro", hwnd=self.hwnd)
 
 
 def describe(obs):
@@ -13841,6 +15717,108 @@ AUTO_VERIFY = {"at": None, "who": "", "blue": None, "tries": 1, "gate": False}  
 SHOTS_DIR = ROOT / "shots"      # v32 (test builds): if this folder exists, a few screenshots are kept in it (keep_shot)
 
 
+NAME_WATCH = {"next": 0.0, "raid": None, "at": -1e9}
+NAME_KEEP = 120.0       # a name seen this long ago still counts when the macro is turned on
+NAME_EVERY = {"fast": 1.0, "standard": 4.0}     # how often it looks (the Standard reader is heavy: seldom, not enlarged)
+
+
+def name_banner(img, fine=True):
+    """v46: the raid named on the banner a raid starts with ("Fire Clan / Raid - Tier 12 / Starting in 3": the
+    middle of the window's upper part) or on the loading card before it (the same two lines, in the middle), or
+    None. Only a name with its "Raid - Tier N" or "Starting in" counts: the raid menu, the tier list, the party
+    panel and the Travel map name raids too, but lower down or at the side, and never with those words."""
+    h, w = img.shape[:2]
+    if fine:
+        x0, y0, x1, y1 = int(0.30 * w), int(0.12 * h), int(0.70 * w), int(0.66 * h)
+    else:                   # (the Standard reader is heavy: the banner's own place only, and not enlarged)
+        x0, y0, x1, y1 = int(0.34 * w), int(0.14 * h), int(0.66 * w), int(0.40 * h)
+    strip = img[y0:y1, x0:x1]
+    if fine and h < 900:
+        strip = cv2.resize(strip, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    lines = read_lines(strip)
+    named = logic.raid_named(lines)
+    if named and (logic.has_phrase(lines, "starting in", 0.8)
+                  or any(re.search(r"raid[^a-z0-9]*tier[^a-z0-9]*\d", t.lower()) for t, _r in lines)):
+        return named
+    # The Holiday Raid (which the raid macro can't take over, see switch): its banner and loading card read
+    # "Holiday Raid / Raid - Tier 12 / Starting in 3". Its results window and its victory line say "Holiday Raid
+    # (Tier 12)" on ONE line: that is not a raid starting, so the "Raid - Tier N" line has to stand by itself.
+    if not named and logic.has_phrase(lines, "holiday raid", 0.85) and (
+            logic.has_phrase(lines, "starting in", 0.8)
+            or any(re.match(r"[^a-z0-9]*raid[^a-z0-9]*tier[^a-z0-9]*\d", t.lower()) for t, _r in lines)):
+        return "holiday"
+    return None
+
+
+def name_watch(sct):
+    """v46 (a member's log and video, Dec 12: he started a Fire Clan raid by hand, pressed F7, and the macro walked
+    Curse City's path, the raid picked on his Raids & Paths; XinRosa: "If someone has curse but presses f7 in fire
+    it shud play fire", "macro gotta adjust"). A raid shows its name only on the banner it starts with, and the
+    macro read that only while it was ON. Now, while the macro is open and OFF and nothing else runs, it looks at
+    that part of the Roblox window in front every second or so (nothing is pressed, nothing is brought to the
+    front) and remembers the name for two minutes: F7 then plays that raid (see switch)."""
+    now = mono()
+    if now < NAME_WATCH["next"]:
+        return
+    fast = READER.get("use") == "fast"
+    NAME_WATCH["next"] = now + NAME_EVERY["fast" if fast else "standard"]
+    if (running_now() or REC["armed"] or FREE_REC["on"] or CAMERA_TEST["on"] or WATCH["on"] or PTEST["on"]
+            or READER.get("comparing")):
+        return
+    try:
+        hwnd = foreground_roblox()
+        rect = client_rect(hwnd) if hwnd else None
+        if not rect or rect["width"] < 400 or rect["height"] < 300:
+            return
+        named = name_banner(grab(sct, rect), fine=fast)
+    except Stopped:
+        raise
+    except Exception:
+        return
+    if named:
+        if NAME_WATCH["raid"] != named or now - NAME_WATCH["at"] > NAME_KEEP:
+            log(f"(seen while the macro is off: {logic.RAID_NAMES[named]} is starting. " + (
+                f"{keep(hotkey_name('raid'))} can't take the Holiday Raid over: {keep(hotkey_name('autoraid'))} with it "
+                "picked on Raids & Paths walks in and plays it.)" if named == "holiday" else
+                f"F7 within {NAME_KEEP / 60:g} minutes plays its path, whatever raid is picked on Raids & Paths.)"))
+        NAME_WATCH.update(raid=named, at=now)
+
+
+def name_recent():
+    """(raid, when) of the raid name remembered from the last two minutes (name_watch, or the raid the macro was
+    playing when it was turned off), or None."""
+    if NAME_WATCH["raid"] and mono() - NAME_WATCH["at"] <= NAME_KEEP:
+        return NAME_WATCH["raid"], NAME_WATCH["at"]
+    return None
+
+
+def name_apply(brain):
+    """The macro is being turned on: a raid started by hand (Auto raid and the queue say themselves which raid they
+    went into) takes the name remembered from the last two minutes. True when it did."""
+    seen = name_recent() if brain.raid_entered is None else None
+    if not seen or seen[0] not in logic.RAID_ORDER:
+        return False                    # (the Holiday Raid's name: see name_holiday)
+    brain.raid_seen, brain.raid_seen_at = seen
+    log(f"This raid is {logic.RAID_NAMES[seen[0]]} (its name was seen {mono() - seen[1]:.0f}s ago): its path is "
+        "played, whatever raid is picked on Raids & Paths.")
+    return True
+
+
+def name_holiday():
+    """The raid whose start was seen in the last two minutes, with the macro off, is the Holiday Raid: the raid
+    macro (F7) has no path of the other raids to walk there, so it isn't turned on in it."""
+    seen = name_recent()
+    return bool(seen and seen[0] == "holiday")
+
+
+def name_carry(brain):
+    """The macro is being turned off in the middle of a raid whose name it knows: remembered, so on again within
+    two minutes plays the same raid."""
+    was = brain.raid_seen or brain.raid_entered
+    if was in logic.RAID_ORDER and brain.stage is not None:
+        NAME_WATCH.update(raid=was, at=mono())
+
+
 def banner_lines(img):
     """v32: only the middle of the window's upper part, where "<raid> / Raid - Tier N / Starting in 3" shows before
     a raid's first stage: read on its own it takes a fraction of the time of the whole window. (Not as wide as the
@@ -14464,6 +16442,18 @@ def main():
 
     def switch(on):
         global ENABLED
+        if (on and brain.raid_entered is None and not QUEUE["on"] and not AUTORAID["on"] and not REJOINING["on"]
+                and name_holiday()):
+            # v46: F7 pressed by hand in a Holiday Raid that was started by hand: the raid macro would walk another
+            # raid's path in it. It stays off this once, and the log says what plays the Holiday Raid. (Once: the
+            # name is forgotten here, so a second press turns the macro on as always.)
+            NAME_WATCH.update(raid=None, at=-1e9)
+            log(f"!! {keep(hotkey_name('raid'))}: this looks like the Holiday Raid (its start was seen a moment ago). "
+                "The raid macro can't take it over in the middle: leave the raid, pick Holiday Raid on Raids & Paths "
+                f"and press {keep(hotkey_name('autoraid'))}: it walks in and plays it. The macro stays off. (Not in the "
+                f"Holiday Raid? Press {keep(hotkey_name('raid'))} again.)")
+            STOP.clear()
+            return
         ENABLED = on
         STOP.clear()
         if on:
@@ -14473,6 +16463,7 @@ def main():
             brain.run_started = None
             brain.last_results_at = None  # (time spent OFF isn't part of raids per hour)
             brain.known_at = None
+            name_apply(brain)   # (v46: a raid started by hand: its name, as seen while the macro was off)
             mine = foreground_roblox()
             start_window(mine or find_roblox_window())      # (v32: the one window size; v43: side by side)
             if mine:
@@ -14489,6 +16480,7 @@ def main():
         else:
             webhook_off()
             ENTERED.update(raid=None, tier=None)
+            name_carry(brain)                   # (v46: off in the middle of a raid: on again plays the same raid)
             brain.raid_entered = None           # (the macro is off: the next raid may be one you start yourself)
             brain.entered_at = None
             AUTO_VERIFY["at"], FAST_START["until"] = None, 0.0
@@ -15607,6 +17599,7 @@ def main():
                 if not ENABLED:
                     if not SGEMS["idle"] and not running_now():
                         session_gems_idle()          # (everything is stopped: the gem count is over)
+                    name_watch(sct)                  # (v46: a raid started by hand shows its name: remembered for F7)
                     time.sleep(0.05)
                     continue
                 if mono() < next_tick:
@@ -15642,7 +17635,9 @@ def main():
                         # the raid macro on its own (F7): from here on it is Auto raid's loop: the gem farm until
                         # xx:00, then into a raid by itself, the hour's raids, the gem farm again...
                         back = time.strftime("%H:%M", time.localtime(brain.raids_back or logic.next_hour()))
-                        log(f"The hour's {logic.RAID_WINS} raid wins are used up: Return, then the gem farm until "
+                        first = ("the Holiday Raid until its wins are used (Holiday Raid first is on), then "
+                                 if holiday_due(cfg) else "")       # (v46: Auto raid's loop starts with it)
+                        log(f"The hour's {logic.RAID_WINS} raid wins are used up: Return, then {first}the gem farm until "
                             f"{back}, then raids again by itself (like Auto raid). F7 or F4 stops it.")
                         p, page = played_raid(brain), raid_choice()
                         if p and p[:2] != page[:2]:

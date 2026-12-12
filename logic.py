@@ -462,6 +462,53 @@ DEFAULT_CONFIG["team_swap"] = 0      # v42: the team (1 to 5) to switch to when 
 DEFAULT_CONFIG["ability_off"] = []   # v44: unit slots (1 to 5) whose auto ability the macro turns off after its own team switch
 DEFAULT_CONFIG["keys_small"] = True     # v36: Both chests and out of raid keys: switch to Small chest by itself (see Brain.on_boss)
 DEFAULT_CONFIG["fast_cards"] = False     # "Fast Cards Pick" (Raids page): see Brain.fast_cards
+DEFAULT_CONFIG["holiday_first"] = False  # v46 "Holiday Raid first" (Raids & Paths): see champions.holiday_due
+# v46 "Loot team" (XinRosa, Dec 12: units can carry traits that give extra loot from the chests, and the game lets
+# you switch teams once the boss is dead: "before picking chests, people switch to their Loot team then open chests
+# for extra Rewards", then back to the team they fight with before Retry). Two teams of the Teams window, 1 to 5:
+# the Loot team (0 = off, which is how everybody starts) and the Main team (team 1 unless picked, as in her
+# reference picture: "Raid team 1 2 3 4 5 / Chest team Off 1 2 3 4 5"); they must be different.
+DEFAULT_CONFIG["loot_team"] = 0
+DEFAULT_CONFIG["main_team"] = 1
+# v46 (XinRosa, Dec 12 14:03: "if you put both chests for Holiday raid, then after 25 wins you'll go back to ... the
+# regular raids 15 wins loop, it will still pick both chests, and thats scary, people wanna save their keys for holiday
+# raid only. Make it so people can choose and be in control of their Key"). With Both chests picked: the raids whose
+# big chest (it takes a raid key) is opened. All of them unless unticked, as it always was. In a raid that isn't
+# ticked the macro does what Small chest does. Fire Clan never opens one (RAID_SMALL_ONLY).
+BIG_CHEST_RAIDS = ("curse", "marines", "ant", "holiday")
+DEFAULT_CONFIG["big_chest_raids"] = list(BIG_CHEST_RAIDS)
+
+
+def big_chest_raids(cfg):
+    """The raids ticked for the big chest (in BIG_CHEST_RAIDS' order). Never saved, or not a list: all of them."""
+    picked = (cfg or {}).get("big_chest_raids")
+    if not isinstance(picked, (list, tuple)):
+        return list(BIG_CHEST_RAIDS)
+    return [r for r in BIG_CHEST_RAIDS if r in picked]
+
+
+def chests_for(cfg, raid):
+    """ "both" / "small" for this raid: Both chests is picked on Raids & Paths AND this raid is ticked for the big
+    chest. A raid the macro has no name for counts as ticked only while every raid is ticked (keys are never spent
+    where you didn't say so)."""
+    cfg = cfg or {}
+    if raid in RAID_SMALL_ONLY or cfg.get("chests", "small") != "both":
+        return "small"
+    picked = big_chest_raids(cfg)
+    if raid in BIG_CHEST_RAIDS:
+        return "both" if raid in picked else "small"
+    return "both" if len(picked) == len(BIG_CHEST_RAIDS) else "small"
+LOOT_AFTER = 3.5        # seconds after VICTORY before the team is switched: its banner covers the Teams window's title
+LOOT_TRIES = 3          # tries at putting the Main team back on, per results screen
+
+
+def loot_team(cfg):
+    """(Loot team, Main team) as picked on Raids & Paths, or None when the Loot team is off or not fully set."""
+    try:
+        loot, main = int((cfg or {}).get("loot_team", 0) or 0), int((cfg or {}).get("main_team", 1) or 1)
+    except (TypeError, ValueError):
+        return None
+    return (loot, main) if 1 <= loot <= 5 and 1 <= main <= 5 and loot != main else None
 # where it clicks, as shares of the window (XinRosa's two marks, Dec 5; measured in his videos): the top left corner
 # of the right card (his second mark, 10:16: the first one, the card's middle, lay on an enemy while the champions
 # still fought, and every click sent them at that enemy and back), and the Next Stage button
@@ -484,14 +531,20 @@ DEFAULT_CONFIG["auto_raid"] = "curse"      # the raid Auto raid goes into (and w
 DEFAULT_CONFIG["fire_tier"] = 1            # "curse" (tier: auto_tier), "fire" (fire_tier), "ant" (ant_tier),
 DEFAULT_CONFIG["ant_tier"] = 1             # "marines" (marines_tier)
 DEFAULT_CONFIG["marines_tier"] = 1
+DEFAULT_CONFIG["holiday_tier"] = 1         # v46: "holiday" (the Holiday Raid, an event raid with its own gate)
 # v28: the game rotates its raids. When the picked raid isn't in the raid menu, Auto raid goes into the first raid
 # of this list that is (XinRosa's default order; people put it in their own order on Raids & Paths)
 RAID_ORDER = ["curse", "fire", "marines", "ant"]
 DEFAULT_CONFIG["raid_priority"] = list(RAID_ORDER)
-RAID_NAMES = {"curse": "Curse City", "fire": "Fire Clan", "marines": "Marines", "ant": "Ant Hive"}
-RAID_AREAS = {"curse": 3, "fire": 3, "ant": 3, "marines": 4}       # areas a stage (the top bar's x/3, x/4)
+# v46: the Holiday Raid (XinRosa, Dec 12) is a raid of its own kind: it has its own gate in Champion City and is not
+# in the raid menu, so it is never one of the rotation's raids (RAID_ORDER, the priority list). Its top bar counts
+# 1/9 to 9/9 over two segments.
+RAID_NAMES = {"curse": "Curse City", "fire": "Fire Clan", "marines": "Marines", "ant": "Ant Hive",
+              "holiday": "Holiday Raid"}
+RAID_AREAS = {"curse": 3, "fire": 3, "ant": 3, "marines": 4, "holiday": 9}   # areas a stage (the top bar's x/3, x/4)
 RAID_SECTIONS = {"fire": "fire", "ant": "ant", "marines": "marines_tl"}   # the raids with one path of their own
-RAID_TIER_KEYS = {"curse": "auto_tier", "fire": "fire_tier", "ant": "ant_tier", "marines": "marines_tier"}
+RAID_TIER_KEYS = {"curse": "auto_tier", "fire": "fire_tier", "ant": "ant_tier", "marines": "marines_tier",
+                  "holiday": "holiday_tier"}
 
 
 RAID_PATH_KEYS = {"curse": "path", "fire": "fire_path", "marines": "marines_path", "ant": "ant_path"}
@@ -521,7 +574,7 @@ def raid_priority(cfg):
     """The priority list as saved, made whole: every raid once, unknown names dropped, missing ones at the end in
     the default order."""
     saved = (cfg or {}).get("raid_priority")
-    out = [r for r in (saved if isinstance(saved, list) else []) if r in RAID_NAMES]
+    out = [r for r in (saved if isinstance(saved, list) else []) if r in RAID_ORDER]   # (v46: the menu's raids only)
     out = list(dict.fromkeys(out))
     return out + [r for r in RAID_ORDER if r not in out]
 
@@ -932,6 +985,7 @@ class Brain:
         self.last_timed = False    # the last counted raid was followed from its first stage
         self.log = []  # notes for the window: what it decided and why
         self.known_at = None  # when a raid screen was last recognized
+        self.loot_on = False  # v46 Loot team: it was put on (or tried) and the Main team hasn't been put back yet
         self.knocked_at = None  # (v39) when a KNOCKED champion was last read in this stage (see card_list)
         self.cont_spot = None
         self.reset_run()
@@ -945,8 +999,10 @@ class Brain:
             self.path_mode = str(self.cfg.get("path", "1"))
             # which raid: what the screen said last (a results window, a "Starting in" banner), else the raid
             # picked for Auto raid. Curse City and Fire Clan both have 3 areas a stage: the counter can't tell.
-            picked = str(self.cfg.get("auto_raid", "curse"))
-            kind = self.raid_seen or (picked if picked in RAID_NAMES else "curse")
+            picked = page = str(self.cfg.get("auto_raid", "curse"))
+            if picked not in RAID_ORDER:          # (v46: the Holiday Raid isn't one the raid macro plays: as before it)
+                picked = "curse"
+            kind = self.raid_seen or picked
             fresh = (self.raid_seen and self.raid_seen_at is not None and self.now_last is not None
                      and self.now_last - self.raid_seen_at < 90)
             entered = getattr(self, "raid_entered", None)
@@ -964,6 +1020,16 @@ class Brain:
                 kind = "marines" if self.raid_total == 4 else (
                     picked if RAID_AREAS.get(picked) == 3 else "curse")
             self.raid_kind = kind
+            if not self.raid_seen and entered not in RAID_NAMES and self.raid_total != 4:
+                # v46 (a member's log and video, Dec 12: a Fire Clan raid started by hand, F7, and Curse City's path
+                # was walked, three times: the raid's name was never read, Raids & Paths said Curse City, and both
+                # count x/3). Nothing on the screen told the raid: the log says what is played, and why.
+                self.note(f"The raid's name wasn't seen (it shows on the banner when a raid starts): playing "
+                          f"{RAID_NAMES[kind]}'s path, "
+                          + ("the raid picked on Raids & Paths" if page == kind else
+                             f"as Raids & Paths has {RAID_NAMES.get(page, 'no raid')} picked" if page not in RAID_ORDER
+                             else "which fits its area counter")
+                          + ". In another raid? Turn the macro off, pick that raid on Raids & Paths, and turn it on again.")
         if name == "marines":
             return {}                             # (v28: the old castle-click Marines route is retired)
         if self.route_mode == "speedrun":
@@ -1018,7 +1084,15 @@ class Brain:
     def chests(self):
         """ "both" / "small". Fire Clan is always "small": no E after the boss (its one chest there is the Big
         Chest, which takes a raid key): Results, then Retry, as in XinRosa's recording."""
-        return "small" if self.raid_kind in RAID_SMALL_ONLY else self.cfg.get("chests", "small")   # (v37: Small chest when unset, always)
+        return chests_for(self.cfg, self.raid_kind)     # (v37: Small chest when unset, always; v46: per raid)
+
+    def small_why(self):
+        """Why no chest is opened in this raid, for the log."""
+        if self.raid_kind in RAID_SMALL_ONLY:
+            return self.raid_label()
+        if self.cfg.get("chests", "small") == "both":
+            return f"the big chest isn't ticked for {self.raid_label()} (Raids & Paths), so Small chest here"
+        return "Small chest chosen"
 
     def unrecorded(self, kind):
         """Speedrun only: this stage has no recording yet (then the bot doesn't move: never half a route)."""
@@ -1081,6 +1155,9 @@ class Brain:
         self.retry_at = None
         self.confirm_job = None    # the quick click on the question's green Retry handed out last (the macro writes how it ended)
         self.confirmed_at = None   # when that green Retry was clicked for this results screen (see CONFIRM_TOOK)
+        # v46 Loot team: this raid's switch to it was handed out; the tries at the Main team on this results screen
+        # (loot_on, whether the Loot team may still be on, is kept from raid to raid: see __init__)
+        self.loot_asked, self.loot_tries, self.loot_skip, self.team_job = False, 0, False, None
         self.left_at = None        # the queue's raid step is over: it left this results screen to Return (no Retry)
         self.out_at = None         # this raid used the hour's last win: Return, no Retry (see on_results)
         # v28 "Stay on the results screen, then Retry": the time.time() the wins are back (None: not staying), when
@@ -1462,6 +1539,9 @@ class Brain:
             return [("click", self.cont_spot, "Click to continue")]
         if self.cont_seen is not None and now - self.cont_seen < 1.0:
             return []
+        back = self.loot_back(obs)          # (v46 Loot team: the Main team first, then Retry / Return as always)
+        if back is not None:
+            return back
         # raid cooldown: the Retry button is grey with a timer ("Retry 0:42", a lock): wait until it's plain Retry
         for text, rect in obs.lines:
             m = re.search(r"retry\W*([0-9]{1,2})\s*[:.;]\s*([0-9]{2})", text, re.I)
@@ -2595,6 +2675,10 @@ class Brain:
             start = now - self.cfg.get("chest_wait", 6)
         chest_wait = marines.get("chest_wait", 5) if marines else self.cfg.get("chest_wait", 6)
         chest_tl = (self.section("curse").get("chest_timeline") if self.raid_total in (3, 4) else None)
+        if start is not None:
+            first = self.loot_first(obs, start)     # (v46: the Loot team goes on before any E at the chests)
+            if first is not None:
+                return first
         if (start is not None and chest_tl and not self.chest_walked and self.chests() != "small"
                 and self.no_keys is None and self.claims == 0):
             # v28 (XinRosa, Ant Hive): the "chest part": the moment VICTORY shows, her recorded walk to the chest
@@ -2622,8 +2706,7 @@ class Brain:
                        None)
             if res and self._cool("results", now, 8.0):
                 self.no_keys = now - 4
-                self.note("Chests: " + (self.raid_label() if self.raid_kind in RAID_SMALL_ONLY else "Small chest chosen")
-                          + ", no E: Results is there, opening it to Retry")
+                self.note("Chests: " + self.small_why() + ", no E: Results is there, opening it to Retry")
                 return [("click", center(res[1]), "Results")]
         if start is None or now - start < chest_wait:
             return []
@@ -2643,7 +2726,7 @@ class Brain:
             # "Small chest" chosen in Tune (Fire Clan: always): no E at all, on to Retry (same way as when there's
             # no raid key)
             self.no_keys = now - 4
-            self.note("Chests: " + (self.raid_label() if self.raid_kind in RAID_SMALL_ONLY else "Small chest chosen") + ", no E: going to Retry")
+            self.note("Chests: " + self.small_why() + ", no E: going to Retry")
         if self.no_keys is not None:
             # no key: no more E (it only brings the Robux popup back). If the Raid Completed window doesn't show
             # by itself, the "Results" button (bottom-left) opens it, then Retry.
@@ -2686,6 +2769,55 @@ class Brain:
                 self.note("Chests: tapping E from the boss spot")
             actions += self.e_taps(2)
         return actions
+
+    def loot_first(self, obs, start):
+        """v46 Loot team, the boss is dead: before any E at the chests, the Loot team is put on (Champions > Teams >
+        its row > X: champions.team_switch, as the action ("team", job, ...)). None: go on with the chests (the
+        Loot team is off, no chest is opened in this raid, or the switch is done). [] or the action: not yet."""
+        teams = loot_team(self.cfg)
+        if not teams or self.chests() == "small" or self.no_keys is not None or self.claims:
+            return None
+        if self.loot_asked:
+            job = self.team_job
+            if job is not None and job.get("what") == "loot":
+                self.team_job = None        # (how it went is in the log already: champions.loot_switch)
+            return None
+        if obs.now - start < LOOT_AFTER:
+            return []                   # (the VICTORY banner lies over the Teams window's title for a moment)
+        self.loot_asked = True
+        self.loot_on = True             # (from here on the Main team is put back before Retry, whatever happens)
+        self.team_job = {"team": teams[0], "what": "loot"}
+        self.note(f"Loot team: the boss is dead: switching to team {teams[0]} (Champions > Teams) before the chests")
+        return [("team", self.team_job, "Loot team")]
+
+    def loot_back(self, obs):
+        """v46 Loot team, on the results screen (the Items window is clicked away): the Main team goes back on
+        before anything else is clicked there (the Champions button works with the results window open). None: go
+        on (nothing to do, or done, or it didn't work LOOT_TRIES times: said, and tried again at the next raid's
+        results). [] or the action: not yet."""
+        if not self.loot_on or self.loot_skip:
+            return None
+        teams = loot_team(self.cfg)
+        if not teams:
+            self.loot_on = False        # (switched off on the page meanwhile: nothing to put back)
+            return None
+        job = self.team_job
+        if job is not None and job.get("what") == "main":
+            self.team_job = None
+            if job.get("got"):
+                self.loot_on = False
+                return None
+            self.loot_tries += 1
+            if self.loot_tries >= LOOT_TRIES:
+                self.loot_skip = True
+                self.note(f"!! Loot team: {LOOT_TRIES} tries: the next raid is played with the team that is on. It is "
+                          "tried again after it. If your raids start losing, put your Main team on by hand.")
+                return None
+        if not self._cool("team-main", obs.now, 1.5):
+            return []
+        self.team_job = {"team": teams[1], "what": "main"}
+        self.note("Loot team: putting the Main team back on before Retry")
+        return [("team", self.team_job, "Main team")]
 
     def marines_boss(self, obs, mv):
         """Marines boss start: right-click the cannon's middle ball (wherever it is: random spawn), wait to walk

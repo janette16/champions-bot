@@ -170,6 +170,10 @@ h3.sub{font-size:13px;font-weight:600;margin:16px 0 6px;color:var(--text)}
 .in.wide{flex:1 1 280px;min-width:0}
 .pair{display:inline-flex;align-items:center;gap:10px;white-space:nowrap}   /* v43: Copy + Remove stay side by side */
 .slots{display:inline-flex;gap:6px}   /* v44: the five slot boxes (auto ability off after a team switch) */
+.slots.words{flex-wrap:wrap;justify-content:flex-end;flex:0 0 218px}   /* v46: the raids ticked for the big chest, two in a row */
+.slots.words .slotbox{flex:1 1 104px}
+.slots.words .slotbox span{width:100%;padding:0 8px;font-size:12.5px;white-space:nowrap}
+.page:not(:has(input[name="chests"][value="both"]:checked)) .both-only{display:none}
 .slotbox{position:relative;display:inline-flex;cursor:pointer}
 .slotbox input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
 .slotbox span{min-width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;border-radius:10px;border:1px solid var(--edge);background:var(--input);color:var(--soft);font-weight:600;font-size:13.5px}
@@ -643,8 +647,9 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
 .card:has(input[name="rejoin_via"]:checked:not([value="ram"])) .ram-only{display:none}
 /* Auto raid: texts for the picked raid only (.raid-curse / .raid-fire / .raid-ant / .raid-marines; .raid-own = any raid
    with one path of its own); with those raids "Both chests" is greyed out (it never applies there) */
-.page:has(input[name="auto_raid"]:is([value="fire"],[value="ant"],[value="marines"]):checked) .raid-curse,.page:not(:has(input[name="auto_raid"]:is([value="fire"],[value="ant"],[value="marines"]):checked)) .raid-own{display:none}
+.page:has(input[name="auto_raid"]:is([value="fire"],[value="ant"],[value="marines"],[value="holiday"]):checked) .raid-curse,.page:not(:has(input[name="auto_raid"]:is([value="fire"],[value="ant"],[value="marines"]):checked)) .raid-own{display:none}
 .page:not(:has(input[name="auto_raid"][value="fire"]:checked)) .raid-small{display:none}
+.page:not(:has(input[name="auto_raid"][value="holiday"]:checked)) .raid-holiday{display:none}   /* (v46: the Holiday Raid's own texts) */
 .page:not(:has(input[name="chests"][value="both"]:checked)) .keys-only,.page:has(input[name="auto_raid"][value="fire"]:checked) .keys-only{display:none}   /* (v36: the raid-keys switch only under Both chests) */
 .page:not(:has(input[name="auto_raid"][value="fire"]:checked)) .raid-fire,.page:not(:has(input[name="auto_raid"][value="ant"]:checked)) .raid-ant,.page:not(:has(input[name="auto_raid"][value="marines"]:checked)) .raid-marines{display:none}
 .page:has(input[name="auto_raid"][value="fire"]:checked) label.opt:has(input[name="chests"][value="both"]){opacity:.38;pointer-events:none;border-color:var(--line);background:rgba(255,255,255,.022);box-shadow:none;color:var(--soft)}
@@ -839,10 +844,13 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
         <label class="opt" data-search="auto raid fire clan"><input type="radio" name="auto_raid" value="fire" data-g="tier" data-k="auto_raid"><span>Fire Clan<small>Has its own paths. No chest is opened after the boss (Small chest only).</small></span></label>
         <label class="opt" data-search="auto raid marines"><input type="radio" name="auto_raid" value="marines" data-g="tier" data-k="auto_raid"><span>Marines<small>Has its own paths. Both chests works here too.</small></span></label>
         <label class="opt" data-search="auto raid ant hive"><input type="radio" name="auto_raid" value="ant" data-g="tier" data-k="auto_raid"><span>Ant Hive<small>Has its own paths (Default, Default - Untested, or yours). Both chests works here too.</small></span></label>
+        <label class="opt" data-search="auto raid holiday raid event christmas"><input type="radio" name="auto_raid" value="holiday" data-g="tier" data-k="auto_raid"><span>Holiday Raid<small>Event raid with its own gate, 25 wins a day. <span data-key="autoraid">F4</span> walks in and plays it until its wins are used, then stops. Both chests: it walks between the chests and opens them. Small chest: straight to the results. To play it together with your other raids, pick one of those here and tick Holiday Raid first below.</small></span></label>
         <div class="row" data-search="auto raid tier curse city f4"><label for="auto_tier">Curse City tier</label><input class="in num" id="auto_tier" data-g="tier" data-k="auto_tier" inputmode="numeric"></div>
         <div class="row" data-search="auto raid tier fire clan f4"><label for="fire_tier">Fire Clan tier</label><input class="in num" id="fire_tier" data-g="tier" data-k="fire_tier" inputmode="numeric"></div>
         <div class="row" data-search="auto raid tier marines f4"><label for="marines_tier">Marines tier</label><input class="in num" id="marines_tier" data-g="tier" data-k="marines_tier" inputmode="numeric"></div>
         <div class="row" data-search="auto raid tier ant hive f4"><label for="ant_tier">Ant Hive tier</label><input class="in num" id="ant_tier" data-g="tier" data-k="ant_tier" inputmode="numeric"></div>
+        <div class="row" data-search="auto raid tier holiday raid event f4"><label for="holiday_tier">Holiday Raid tier</label><input class="in num" id="holiday_tier" data-g="tier" data-k="holiday_tier" inputmode="numeric"></div>
+        <div class="row" data-search="holiday raid first priority event candy wins reset daily auto raid f4"><label for="holiday_first">Holiday Raid first<br><small class="unit">With Auto raid (<span data-key="autoraid">F4</span>), the Queue and the presets: whenever the Holiday Raid has wins left (25 a day; they refill at <span id="hol-reset">08:00 UTC</span>), the macro finishes the raid it is in, clicks Return and plays the Holiday Raid on its tier above until none are left. Then it goes on with what it was doing. Started with <span data-key="raid">F7</span> inside a raid: it looks when the hour's wins are used up, before the gem farm.</small></label><span class="sw"><input type="checkbox" id="holiday_first" data-g="tier" data-k="holiday_first"><span></span></span></div>
         <div class="row" data-search="fast cards pick random card fast runs next stage spam click"><label for="fast_cards">Fast Cards Pick - Random card, for fast runs<br><small class="unit">Once a stage's path is played, it clicks very fast on the right card's place and on Next Stage's place, until the next stage loads. Your card list and the heal wait aren't used with it. Not for Marines: there the cards are always picked from your list.</small></label><span class="sw"><input type="checkbox" id="fast_cards" data-g="tier" data-k="fast_cards"><span></span></span></div>
         <div class="note" data-note="tier"></div>
         <h3 class="sub" data-search="raid priority rotate rotation raid menu not in list order curse city fire clan marines ant hive">Raid priority <small>when your raid isn't in the raid menu</small></h3>
@@ -865,11 +873,12 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
       </div>
       <div class="stack">
       <div class="card">
-        <h2><span class="raid-curse">Curse City path</span><span class="raid-fire">Fire Clan path</span><span class="raid-marines">Marines path</span><span class="raid-ant">Ant Hive path</span> <small>the one the macro plays</small></h2>
+        <h2><span class="raid-curse">Curse City path</span><span class="raid-fire">Fire Clan path</span><span class="raid-marines">Marines path</span><span class="raid-ant">Ant Hive path</span><span class="raid-holiday">Holiday Raid path</span> <small>the one the macro plays</small></h2>
         <div class="row" data-search="path curse city fire clan marines ant hive default fast stable improved stage 3 fixed my own paths"><label for="pathsel">Path</label><select class="in" id="pathsel" style="flex:1 1 180px;min-width:0"></select></div>
         <div class="pbar"><button class="btn small" id="p-new" title="Makes your own copy of the path shown, to record or edit">New (copy)</button><button class="btn small" id="p-rename">Rename</button><button class="btn small" id="p-delete">Delete</button><button class="btn small" id="p-import" title="A path code from a friend, or a recording (.txt / .rec) that becomes a new part">Import path or recording</button><button class="btn small" id="p-share">Share path</button></div>
         <div class="note" data-note="path"></div>
         <p class="help raid-curse">It applies from the next raid. The Default paths can't be changed: make a copy and it is yours to record, edit and share.</p>
+        <p class="help raid-holiday">Holiday Raid: its path is built in (parts 1 to 10 and the boss part) and can't be changed on this page yet. Both cards are picked from your Cards list. The list above still shows Curse City's paths; they aren't used in the Holiday Raid.</p>
         <p class="help raid-own"><span class="raid-fire">Fire Clan</span><span class="raid-marines">Marines</span><span class="raid-ant">Ant Hive</span> has its own paths: the built-in ones can't be changed, but New (copy) makes one of your own for this raid to record, edit and share. Each raid keeps its own pick; the path you picked for Curse City stays with Curse City.</p>
       </div>
       <div class="card">
@@ -882,7 +891,11 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
         <h2>Chests <small>after the boss</small></h2>
         <label class="opt" data-search="chests both big small keys"><input type="radio" name="chests" value="both" data-g="chests" data-k="chests"><span>Both chests</span></label>
         <label class="opt" data-search="chests small only"><input type="radio" name="chests" value="small" data-g="chests" data-k="chests"><span>Small chest only</span></label>
+        <div class="row both-only" data-search="big chest raids which raids raid keys save keys holiday raid only both chests curse city marines ant hive"><span class="lab">Open the big chest in<br><small class="unit">The big chest takes a raid key. Untick a raid to keep your keys there: the macro then does what Small chest does in it. Fire Clan never opens one.</small></span><span class="slots words" role="group" aria-label="Raids whose big chest is opened"><label class="slotbox"><input type="checkbox" id="big_curse" data-g="chests" data-k="big_curse"><span>Curse City</span></label><label class="slotbox"><input type="checkbox" id="big_marines" data-g="chests" data-k="big_marines"><span>Marines</span></label><label class="slotbox"><input type="checkbox" id="big_ant" data-g="chests" data-k="big_ant"><span>Ant Hive</span></label><label class="slotbox"><input type="checkbox" id="big_holiday" data-g="chests" data-k="big_holiday"><span>Holiday Raid</span></label></span></div>
         <div class="row keys-only" data-search="raid keys out of keys switch small chest by itself both"><label for="keys_small">When I'm out of raid keys, switch to Small chest by itself<br><small class="unit">Ticked: the first time the big chest asks for Robux, the macro closes it and goes Small chest until you change it back (you get a Discord note). Unticked: Both chests stays on, that raid's big chest is skipped, and a key you get later is used at the next boss.</small></label><span class="sw"><input type="checkbox" id="keys_small" data-g="chests" data-k="keys_small"><span></span></span></div>
+        <div class="row" data-search="loot team extra loot trait chests switch team teams main team before opening geto holiday"><label for="loot_team">Loot team, for opening chests<br><small class="unit">With Both chests: once the boss is dead, the macro puts this team on (Champions &gt; Teams), opens the chests, then puts your Main team back on before Retry. For teams with extra-loot traits. All raids, the Holiday Raid and Geto.</small></label><select class="in" id="loot_team" data-g="loot" data-k="loot_team" style="flex:0 0 112px" aria-label="Loot team"><option value="0">Off</option><option value="1">Team 1</option><option value="2">Team 2</option><option value="3">Team 3</option><option value="4">Team 4</option><option value="5">Team 5</option></select></div>
+        <div class="row" data-search="main team loot team fight team back retry"><label for="main_team">Main team<br><small class="unit">The team you fight with. It goes back on after the chests.</small></label><select class="in" id="main_team" data-g="loot" data-k="main_team" style="flex:0 0 112px" aria-label="Main team"><option value="1">Team 1</option><option value="2">Team 2</option><option value="3">Team 3</option><option value="4">Team 4</option><option value="5">Team 5</option></select></div>
+        <div class="note" data-note="loot"></div>
         <p class="help raid-small">Fire Clan is picked: it is always Small chest only there. "Both chests" is for the other raids.</p>
         <p class="help raid-ant">Ant Hive with Both chests: when VICTORY shows, the macro walks to the chest pressing E all the way (the chest part), then opens the chests as usual.</p>
         <div class="note" data-note="chests"></div>
@@ -1825,6 +1838,10 @@ function paintPaths(s) {
   // Fire Clan / Marines / Ant Hive picked (Auto raid card): only its one path is listed ("Default"). The Curse City
   // pick (s.cfg.path) isn't touched: it is back the moment Curse City is picked again.
   const own = !!OWN_RAIDS[s.cfg.auto_raid], raid = own ? s.cfg.auto_raid : "curse";
+  try {   // v46: when the Holiday Raid's wins refill, on this PC's clock (08:00 UTC is the same moment for everyone)
+    const hr = document.getElementById("hol-reset"), at = new Date(Date.UTC(2026, 0, 1, 8, 0));
+    if (hr) hr.textContent = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " on this PC";
+  } catch (e) {}
   const fastBox = document.getElementById("fast_cards");                    // (v33: no Fast Cards Pick in Marines)
   if (fastBox) fastBox.disabled = s.cfg.auto_raid === "marines";
   const list = own ? ((s.raid_paths || {})[raid] || []) : s.paths;          // (v30: every raid has its own list)

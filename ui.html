@@ -811,6 +811,7 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
         <h2>Add a step</h2>
         <div class="adds">
           <button class="btn small" data-qadd="geto">+ Geto</button><span class="lab">Kill Geto, claim his rewards</span>
+          <button class="btn small" data-qadd="tower">+ Tower</button><span class="lab">Elemental Tower: your teams' runs while claims are left (its tab)</span>
           <button class="btn small" data-qadd="raid:raids">+ Raid</button><span class="lab"><input class="in num" id="q-raids" value="2" inputmode="numeric" aria-label="Number of raids"> raids</span>
           <button class="btn small" data-qadd="raid:wins">+ Raid</button><span class="lab">at xx:00: until the hour's 15 wins are used</span>
           <button class="btn small" data-qadd="gem_hour">+ Gem</button><span class="lab">until xx:00 (the raid wins are back then)</span>
@@ -986,6 +987,32 @@ button.chip:active,button.pchip:active{transform:translateY(1px)}
       <h2>How it works</h2>
       <p class="help" style="margin-top:0">Geto runs from the Queue: add a Geto step there. The macro travels to Curse City, walks to him, kills him, waits for the rewards and claims them. If he is dead, it goes on with the next step and comes back just before he is back: it remembers his timer. On the first trip, when it doesn't know his timer yet, it waits for him if he is back within a minute.</p>
       <div class="row"><span class="lab">Geto kills this session</span><b id="geto-kills">0</b></div>
+    </div>
+  </section>
+
+  <!-- ELEMENTAL TOWER (v64) -->
+  <section class="page" id="p-tower" hidden>
+    <h1>Elemental Tower</h1>
+    <p class="lead">Three runs a day, one for each of your teams: the macro walks in, plays, leaves with Forfeit at your floor and claims the rewards. The claims refill at <span id="tw-reset">08:00 UTC</span>, with the Holiday Raid's wins.</p>
+    <div class="grid2">
+      <div class="card">
+        <h2>Settings</h2>
+        <div class="row" data-search="elemental tower on off claims left whenever reset auto raid queue"><label for="tower_on">Play it whenever its claims are left<br><small class="unit">With Auto raid (<span data-key="autoraid">F4</span>) and the Queue (<span data-key="queue">F5</span>): when you start, and right after the refill. It finishes the raid or the Geto walk it is on, then goes; from the gem farm right away. Afterwards it goes back to what it was doing.</small></label><span class="sw"><input type="checkbox" id="tower_on" data-g="tower" data-k="tower_on"><span></span></span></div>
+        <div class="row" data-search="elemental tower teams order priority first second third"><span class="lab">Your teams, in this order<br><small class="unit">Up to 3 of your 5 teams. Each run uses the next one. Only these are ever used. A team that can't start today (its champions are tired) is skipped. Pick teams with different champions: a claim tires every champion of that team.</small></span>
+          <span class="pair tw-teams"><select class="in" id="tower_team1" data-g="tower" data-k="tower_team1" aria-label="First team"><option value="0">Off</option><option value="1">Team 1</option><option value="2">Team 2</option><option value="3">Team 3</option><option value="4">Team 4</option><option value="5">Team 5</option></select><select class="in" id="tower_team2" data-g="tower" data-k="tower_team2" aria-label="Second team"><option value="0">Off</option><option value="1">Team 1</option><option value="2">Team 2</option><option value="3">Team 3</option><option value="4">Team 4</option><option value="5">Team 5</option></select><select class="in" id="tower_team3" data-g="tower" data-k="tower_team3" aria-label="Third team"><option value="0">Off</option><option value="1">Team 1</option><option value="2">Team 2</option><option value="3">Team 3</option><option value="4">Team 4</option><option value="5">Team 5</option></select></span></div>
+        <div class="row" data-search="elemental tower forfeit floor 41 leave claim"><label for="tower_floor">Forfeit at floor<br><small class="unit">When the top bar shows this floor, the macro leaves with Forfeit and claims. The rewards go up every 10 floors: 41 is right after floor 40. 50 = play until the team loses.</small></label><input class="in num" id="tower_floor" data-g="tower" data-k="tower_floor" inputmode="numeric"></div>
+        <div class="row" data-search="elemental tower holiday raid first order reset"><label for="tower_order">When the Holiday Raid has wins too</label><select class="in" id="tower_order" data-g="tower" data-k="tower_order" style="flex:1 1 180px;min-width:0" aria-label="Which goes first"><option value="holiday">Holiday Raid first, then Elemental Tower</option><option value="tower">Elemental Tower first, then Holiday Raid</option></select></div>
+        <div class="row" data-search="elemental tower after team main team raiding"><label for="tower_after">After the last run, put on<br><small class="unit">The team it goes back to raiding with.</small></label><select class="in" id="tower_after" data-g="tower" data-k="tower_after" style="flex:0 0 210px" aria-label="Team after the tower"><option value="0" id="tw-main">Same as Main team</option><option value="1">Team 1</option><option value="2">Team 2</option><option value="3">Team 3</option><option value="4">Team 4</option><option value="5">Team 5</option></select></div>
+        <div class="note" data-note="tower"></div>
+      </div>
+      <div class="card">
+        <h2>Today</h2>
+        <div class="row"><span class="lab">Claims left</span><b id="tw-left">not known yet</b></div>
+        <div class="row"><span class="lab">Tired teams</span><b id="tw-tired">none</b></div>
+        <div class="row" data-search="run elemental tower now button start"><button class="btn" id="tw-now">Run Elemental Tower now</button></div>
+        <div class="note" data-note="tw-now"></div>
+        <p class="help">Runs your teams' runs right away, then the macro is off. The Stop button or <span data-key="queue">F5</span> stops it. In the Queue there is also a step "Elemental Tower".</p>
+      </div>
     </div>
   </section>
 
@@ -1229,6 +1256,7 @@ const ICON = {
   raid: '<path d="M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2M14.5 6.5L18 3h3v3l-3.5 3.5M5 14l4 4M7 17l-3 3M3 19l2 2"/>',
   gem: '<path d="M6 3h12l4 6-10 12L2 9z"/><path d="M2 9h20M12 21L8 9l4-6 4 6z"/>',
   geto: '<circle cx="12" cy="12" r="9"/><path d="M8 10h.01M16 10h.01M8 15c1.2 1.3 2.5 2 4 2s2.8-.7 4-2"/>',
+  tower: '<path d="M8 21V9l4-5 4 5v12M6 21h12M10 13h4M10 17h4"/>',
   cards: '<rect x="3" y="5" width="12" height="16" rx="2"/><path d="M9 5V4a1 1 0 011.2-1l9 1.8a1 1 0 01.8 1.2L18 17"/>',
   rejoin: '<path d="M3 12a9 9 0 0115.5-6.3L21 8M21 3v5h-5M21 12a9 9 0 01-15.5 6.3L3 16M3 21v-5h5"/>',
   webhook: '<path d="M4 5h16v11H9l-5 4z"/>',
@@ -1236,7 +1264,7 @@ const ICON = {
   looks: '<path d="M12 3a9 9 0 100 18c1.5 0 2-1 2-2 0-1.5 1-2 2.5-2H18a3 3 0 003-3c0-6-4-11-9-11z"/><circle cx="7.5" cy="11" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16.5" cy="11" r="1"/>',
   guide: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 115 0c0 1.5-2.5 2-2.5 4M12 17h.01"/>',
 };
-const PAGES = [["dash", "Dashboard"], ["queue", "Queue"], ["raid", "Raids & Paths"], ["gem", "Gem Farm"], ["geto", "Geto"], ["cards", "Cards"],
+const PAGES = [["dash", "Dashboard"], ["queue", "Queue"], ["raid", "Raids & Paths"], ["gem", "Gem Farm"], ["geto", "Geto"], ["cards", "Cards"], ["tower", "Elemental Tower"],
   ["rejoin", "Rejoin"], ["webhook", "Discord & Webhook"], ["keys", "Hotkeys"], ["looks", "Customize"], ["guide", "Guide"]];
 let page = "dash";
 function show(key, focusId) {
@@ -1364,7 +1392,16 @@ function fillSettings(cfg, all) {
     else i.value = v;
   }
   filled = true;
+  towerMainName();
 }
+
+/* v64 (XinRosa, Dec 17: "what is this supposed to mean? My Main team? ... theres only 5 teams"): the tower's
+   "after" choice that follows the Main team shows its number, and follows a change of the Main team at once */
+function towerMainName() {
+  const o = document.getElementById("tw-main"), m = document.getElementById("main_team");
+  if (o && m) o.textContent = "Same as Main team (Team " + (m.value || "1") + ")";
+}
+document.addEventListener("change", e => { if (e.target && e.target.id === "main_team") towerMainName(); });
 
 /* ---- looks: theme, accent, effects ---- */
 const THEMES = [["space", "Space", "Sparkles", ["#07081a", "#171a3a", "#f472b6"]], ["sakura", "Sakura", "Falling petals", ["#170a14", "#3a162e", "#f9a8d4"]],
@@ -1433,6 +1470,7 @@ let qsteps = [], qdirty = false, qInit = false, qGeto = null;   // (qGeto, v34: 
 const hasGeto = steps => steps.some(x => x.type === "geto");
 function stepName(s) {
   if (s.type === "geto") return "Geto";
+  if (s.type === "tower") return "Elemental Tower";
   if (s.type === "gem") return s.until === "hour" ? "Gem farm until xx:00" : s.minutes === 0 ? "Gem farm · non-stop" : "Gem farm · " + (s.minutes || 15) + " min";
   if (s.until === "wins") return "Raid at xx:00 · until the 15 wins are used";
   if (s.until === "raids") return "Raid · " + (s.n || 1) + (s.n === 1 ? " raid" : " raids");
@@ -1484,6 +1522,7 @@ document.addEventListener("click", e => {
   if (qsteps.length >= 20) return note("queue", "20 steps at most", "bad");
   let s;
   if (kind === "geto") s = { type: "geto" };
+  else if (kind === "tower") s = { type: "tower" };
   else if (kind === "gem_hour") s = { type: "gem", until: "hour" };
   else if (kind === "raid:wins") s = { type: "raid", until: "wins" };
   else if (kind === "gem_min") s = { type: "gem", minutes: n("q-gmin") };
@@ -2163,6 +2202,7 @@ function drawWelcome() {
     list(T.s4_items);
   }
 }
+$("#tw-now").onclick = async () => { await flushSaves(); const r = await post({ a: "tower_now" }); note("tw-now", r.ok ? "Starting…" : r.error, r.ok ? "ok" : "bad"); };
 $("#wl-back").onclick = () => { wlStep = Math.max(0, wlStep - 1); drawWelcome(); };
 $("#wl-skip").onclick = () => post({ a: "welcome_done" });
 $("#wl-next").onclick = async () => {
@@ -2470,6 +2510,7 @@ function render(s) {
   setText("t-gems", s.gems.gained || "-"); setText("t-gems-sub", s.gems.rate && s.gems.rate !== "-" ? s.gems.rate + " per hour" : s.gems.total != null ? "Total " + num(s.gems.total) : "Counts while the macro runs");
   setText("t-geto", num(s.geto.kills)); setText("t-geto-sub", s.geto.back_in == null ? "Timer not read yet" : s.geto.back_in <= 0 ? "He is back" : "Back in " + Math.floor(s.geto.back_in / 60) + ":" + String(s.geto.back_in % 60).padStart(2, "0"));
   setText("geto-kills", num(s.geto.kills));
+  if (s.tower) { setText("tw-left", s.tower.off ? "put off for now (see the log)" : s.tower.left == null ? "not known yet" : String(s.tower.left)); setText("tw-tired", s.tower.tired.length ? "Team " + s.tower.tired.join(", Team ") : "none"); }
   setText("t-run", s.runtime == null ? "-" : dur(s.runtime)); setText("t-run-sub", s.last ? "Last raid " + dur(s.last) : s.farm ? (s.farm.afk ? "Ant Invasion farm" : s.farm.camps + " camps · " + s.farm.resets + " resets") : "Raid macro time");
   // strip
   const a = s.all, x = s.session;

@@ -635,6 +635,14 @@ DEFAULT_CONFIG["fire_tier"] = 1            # "curse" (tier: auto_tier), "fire" (
 DEFAULT_CONFIG["ant_tier"] = 1             # "marines" (marines_tier)
 DEFAULT_CONFIG["marines_tier"] = 1
 DEFAULT_CONFIG["holiday_tier"] = 1         # v46: "holiday" (the Holiday Raid, an event raid with its own gate)
+# v64: the Elemental Tower (its own tab; champions.tower_session): off until switched on; up to 3 teams in your order;
+# Forfeit at this floor (50: each run until it is lost); which goes first when the Holiday Raid has wins too; the team
+# that goes on after the last run (0: the Main team of Raids & Paths)
+DEFAULT_CONFIG["tower_on"] = False
+DEFAULT_CONFIG["tower_teams"] = []
+DEFAULT_CONFIG["tower_floor"] = 41
+DEFAULT_CONFIG["tower_order"] = "holiday"
+DEFAULT_CONFIG["tower_after"] = 0
 DEFAULT_CONFIG["holiday_coin"] = False     # v50 "Coin Farm": the Holiday Raid is left with Forfeit when its boss stage
 #                                            is there, and entered again: the raid is farmed and no win is ever used
 # v28: the game rotates its raids. When the picked raid isn't in the raid menu, Auto raid goes into the first raid

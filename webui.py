@@ -30,7 +30,13 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what End and the queue's gem step do (more 
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {63: [
+NOTES = {64: [
+    "New tab: Elemental Tower (under Cards). The macro plays your 3 daily runs by itself: Champion City, the Tower sign, the portal, your team, Start, W and auto attack, then Forfeit at the floor you set (41 by default: the rewards go up every 10 floors), Claim, Return, and the next team. Pick up to 3 of your 5 teams in the order you want; only those are used, and a team whose champions are tired today is skipped. After the last run the team you pick goes on (your Main team by default), and it goes back to what it was doing.",
+    "Elemental Tower: switch on \"Play it whenever its claims are left\" and Auto raid (F4) and the Queue (F5) go there when you start and right after the refill (08:00 UTC, with the Holiday Raid's wins). A raid or a Geto walk is finished first; from the gem farm it goes right away. You pick which goes first when the Holiday Raid has wins too. There is also a Queue step \"Elemental Tower\" and a button \"Run Elemental Tower now\" on its tab.",
+    "Holiday Raid, Small chest with the Loot team: when the game's E bubble (\"Chest / Open\") covered the small chest one step from it, the macro lost sight of the chests and skipped the Loot team. Now it reads the bubble: on the small chest it puts your Loot team on and opens it; it never presses E when the bubble is the Big Chest's.",
+    "Team switching (Loot team and Main team): it now waits until the Teams window has stopped moving, finds the team's row by its number, and tries again with a fresh look when a click doesn't take. Before, switching back to the Main team could fail on some PCs.",
+    "The macro now notices when Windows won't let it see the screen (PC locked, screen off or asleep): the log says so once instead of every second, Discord gets one message after a minute, and it carries on by itself when the screen is back.",
+], 63: [
     "Fire Clan: Both chests and Small chest now work there with the Loot team. Once the boss is dead the macro looks from above, finds the chests and walks to them: between the two with Both chests, to the small one with Small chest. Then it switches to your Loot team, opens, and puts your Main team back on before Retry. To open the big chest there, pick Both chests and tick Fire Clan under \"Open the big chest in\" (Raids & Paths > Chests): it starts unticked, so no raid key is used there before you say so. Small chest without a Loot team goes straight to the results, as before.",
     "Holiday Raid boss: most of the boss part's last W now comes once the boss is down. Walking that far while he was up put the character under him, and his body pulled the camera in on the character, so the Blizzard's crystals couldn't be seen (once for 3 minutes).",
     "Holiday Raid, the boss's Blizzard is faster: the macro now finds the crystals by how they look, wherever they stand, and tells ATTACK and RETREAT by their shape instead of reading them. Before, it could miss a word that was right under the mouse. The next crystal is clicked right after one breaks, and it stops looking as soon as none is left (it could go on for half a minute after the win). It still never clicks a crystal your team is already on. When the top crystal is cut off by the edge of the window, the macro presses W for a moment so it can be clicked, and walks that much less after the boss.",
@@ -463,6 +469,11 @@ def clean_cfg(cfg):
         "holiday_coin": bool(cfg.get("holiday_coin")),          # (v50: Coin Farm)
         "holiday_path": C.holiday_path(cfg),                    # (v51: Default / Default (2))
         "holiday_after": C.holiday_after_wins(cfg),                  # (v62: after its 25 wins: raids / gems)
+        "tower_on": bool(cfg.get("tower_on")),                  # (v64: the Elemental Tower tab)
+        **{f"tower_team{n}": (lambda ts: ts[n - 1] if len(ts) >= n else 0)(C.tower_cfg(cfg)[0]) for n in (1, 2, 3)},
+        "tower_floor": C.tower_cfg(cfg)[1],
+        "tower_order": C.tower_first(cfg),
+        "tower_after": int(cfg.get("tower_after", 0) or 0) if 1 <= int(cfg.get("tower_after", 0) or 0) <= C.TEAM_ROWS else 0,
         "revive_first": bool(cfg.get("revive_first")),      # (v39) Cards page: Second Wind first when a champion is knocked
         "queue_private": bool(cfg.get("queue_private")),
         "heal_wait": float(cfg.get("heal_wait", 0) or 0),
@@ -527,7 +538,7 @@ def path_key(cfg):
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = ("queue", "queue_private", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "holiday_tier", "holiday_first", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "heal_wait", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
+PROFILE_KEYS = ("queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "holiday_tier", "holiday_first", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "heal_wait", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -650,7 +661,7 @@ THANKS = {38: ("THANK YOU Bresiak and Alwin \U0001F49C", "for supporting me")}
 # version -> (the very big lines, English then Portuguese; the link under them; its name in OPEN_LINKS). Shown at
 # the very top of "What's new", once, like the thank-you.
 NEW_SERVER = (["JOIN THE NEW SERVER", "ENTRE NO NOVO SERVIDOR"], "https://discord.gg/kCBY9p6Y9z", "server")
-JOIN = {43: NEW_SERVER, 44: NEW_SERVER, 45: NEW_SERVER, 46: NEW_SERVER, 47: NEW_SERVER, 48: NEW_SERVER, 49: NEW_SERVER, 50: NEW_SERVER, 51: NEW_SERVER, 52: NEW_SERVER, 53: NEW_SERVER, 54: NEW_SERVER, 55: NEW_SERVER, 56: NEW_SERVER, 57: NEW_SERVER, 58: NEW_SERVER, 59: NEW_SERVER, 60: NEW_SERVER, 61: NEW_SERVER, 62: NEW_SERVER, 63: NEW_SERVER}
+JOIN = {43: NEW_SERVER, 44: NEW_SERVER, 45: NEW_SERVER, 46: NEW_SERVER, 47: NEW_SERVER, 48: NEW_SERVER, 49: NEW_SERVER, 50: NEW_SERVER, 51: NEW_SERVER, 52: NEW_SERVER, 53: NEW_SERVER, 54: NEW_SERVER, 55: NEW_SERVER, 56: NEW_SERVER, 57: NEW_SERVER, 58: NEW_SERVER, 59: NEW_SERVER, 60: NEW_SERVER, 61: NEW_SERVER, 62: NEW_SERVER, 63: NEW_SERVER, 64: NEW_SERVER}
 # v44 (XinRosa, Dec 11: "I want the JOIN NEW SERVER ... for the next few updates. I'll tell you when to remove it. Not
 # everyone joined"): the big box is on EVERY "What's new" from now on, whatever the version, until she says to take it
 # off. To take it off: set this to None (the versions listed in JOIN above then decide again).
@@ -809,6 +820,8 @@ def snapshot(since):
     out["gems"] = {"rate": rate, "gained": gained, "total": C.SGEMS.get("last")}
     due = C.GETO_INFO.get("due")
     out["geto"] = {"kills": C.GETO_INFO.get("kills", 0), "back_in": max(0, int(due - C.mono())) if due else None}
+    st = C.tower_today()        # (v64: the Elemental Tower tab's line: today's claims and tired teams)
+    out["tower"] = {"left": st["left"], "tired": list(st["tired"]), "off": C.tower_off_now()}
     farm = C.SHARED.get("farm") or {}
     out["farm"] = {"camps": farm.get("done", 0), "resets": farm.get("resets", 0),
                    "afk": C.afk_mode()} if C.FARMING else None      # (afk: the Ant Invasion farm, no camps to count)
@@ -1032,6 +1045,38 @@ def save_group(name, v):
             say("After the macro's own team switch, auto ability is " + (
                 f"turned off for slot{'s' if len(want) > 1 else ''} {', '.join(str(n) for n in want)}" if want
                 else "left as the game sets it"))
+    elif name == "tower":         # (v64: the Elemental Tower tab)
+        teams = []
+        for n in (1, 2, 3):
+            try:
+                tm = int(v.get(f"tower_team{n}", 0) or 0)
+            except (TypeError, ValueError):
+                tm = -1
+            if not 0 <= tm <= C.TEAM_ROWS:
+                raise ValueError(f"pick Off or a team from 1 to {C.TEAM_ROWS}")
+            if tm:
+                if tm in teams:
+                    raise ValueError(f"team {tm} is picked twice")
+                teams.append(tm)
+        floor = num(v.get("tower_floor", 41), 2, 50, "the floor to Forfeit at")
+        order = v.get("tower_order", "holiday")
+        if order not in ("holiday", "tower"):
+            raise ValueError("Holiday Raid first or Elemental Tower first")
+        try:
+            after = int(v.get("tower_after", 0) or 0)
+        except (TypeError, ValueError):
+            after = -1
+        if not 0 <= after <= C.TEAM_ROWS:
+            raise ValueError(f"pick your Main team or a team from 1 to {C.TEAM_ROWS}")
+        on = bool(v.get("tower_on"))
+        if on and not teams:
+            raise ValueError("pick at least one team first")
+        cfg_set({"tower_on": on, "tower_teams": teams, "tower_floor": floor, "tower_order": order, "tower_after": after})
+        say("Elemental Tower: " + ("on" if on else "off") + (f", teams {', '.join(str(x) for x in teams)}" if teams else
+                                                               ", no team picked")
+            + (f", Forfeit at floor {floor}" if floor < 50 else ", each run until it is lost")
+            + (", before the Holiday Raid" if order == "tower" else ", after the Holiday Raid")
+            + f", then team {after if after else C.tower_cfg()[2]} goes on")
     elif name == "loot":          # (v46: the Loot team for the chests, and the Main team that goes back on)
         was = (loot_num(cfg, "loot_team"), loot_num(cfg, "main_team") or 1)
         try:
@@ -1306,6 +1351,8 @@ def queue_save(steps):
         t = (s or {}).get("type")
         if t == "geto":
             clean.append({"type": "geto"})
+        elif t == "tower":                      # (v64: the Elemental Tower)
+            clean.append({"type": "tower"})
         elif t == "gem":
             if s.get("until") == "hour":        # (until the next xx:00: the hour's raid wins are back then)
                 clean.append({"type": "gem", "until": "hour"})
@@ -1523,6 +1570,15 @@ def do(req):
         roblox_front()
     elif a == "free_rec_stop":
         C.free_rec_stop(save=bool(req.get("save", True)))
+    elif a == "tower_now":              # v64: the Elemental Tower tab's "Run Elemental Tower now"
+        if not C.SHARED.get("ready"):
+            raise ValueError("still loading the screen reader")
+        if C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"] or C.AUTORAID["on"] or C.GOTO["on"] or C.ENABLED or C.FARMING:
+            raise ValueError("something is running: press Stop first")
+        if not C.tower_cfg()[0]:
+            raise ValueError("pick at least one team first")
+        later(C.start_tower_now)
+        roblox_front()
     elif a == "watch_start":            # v45: Watch only (Customize page)
         C.watch_start()
     elif a == "watch_stop":

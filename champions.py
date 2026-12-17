@@ -5870,7 +5870,7 @@ def team_switch(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None, 
     title = still(title)
     rows = rows_of(title)
     row = rows[team - 1]
-    got = None
+    got, took_at = None, 0
     if was is not None:
         on_now = on_rows(rows)
         was["team"] = on_now[0] if len(on_now) == 1 else None
@@ -5878,7 +5878,11 @@ def team_switch(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None, 
         got = "same"
     else:
         for attempt in range(3):
-            click_at(*row)
+            # (alessa, Dec 17: "it clicks right on the edge of the team 4 button so the game doesn't register it ...
+            #  1 pixel above it would be perfect": a click that didn't take is tried a little higher in the row, 9
+            #  then 18 px; a row is 66 px tall and the place is its middle on her screen, so that stays inside it)
+            click_at(row[0], row[1] - int(9 * s * attempt))
+            took_at = attempt
             if note is not None:
                 note["clicked"] = True
             t0 = mono()
@@ -5901,6 +5905,8 @@ def team_switch(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None, 
                 if ticked(row):
                     got = "on"
                     break
+        if got == "on" and took_at:
+            log(f"{who}: team swap: team {team}'s row took the click {int(9 * s * took_at)} px higher (try {took_at + 1})")
         if got is None:
             ticks = on_rows(rows)
             log(f"{who}: team swap: team {team}'s row clicked 3 times at ({row[0] - rect['left']}, {row[1] - rect['top']}) "

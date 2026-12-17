@@ -9437,7 +9437,8 @@ def holiday_after(sct, rect, who="Holiday Raid", results_button=False, lost=Fals
             counted(kind, 0 if locked and kind == "win" and not (boxes or read) else boxes if boxes is not None else read)
             counted = None
         if give_up and not none_left and not tries:
-            log(f"{who}: results window ({left}): Return (lost too often in a row)")
+            log(f"{who}: results window ({left}): Return (" + ("the tier was changed on the Discord panel"
+                if give_up == "tier" else "lost too often in a row") + ")")
             click_at(rect["left"] + (back[0] + back[2]) // 2, rect["top"] + (back[1] + back[3]) // 2)
             return "return"
         if none_left or (tries >= 3 and not boxes and not read):
@@ -9616,6 +9617,28 @@ def holiday_raids(hwnd, rect, tier, losses_most=None):
     in a row, Return was clicked. ("forfeit", raids): it stopped somewhere in a raid (stuck for 3 minutes, a moment
     missed) and left it with Forfeit: it stands in Champion City. ("failed", raids): something else (the log says)."""
     raids = streak = 0
+    # v66 (Denn_8's log of Dec 16, V63, F4 with the Holiday Raid: a tier picked on the Discord panel answered "from
+    # the next time the macro goes into Holiday Raid" and Retry went on with the old tier, raid after raid): the
+    # Holiday Raid takes the panel's tier like the other raids do. The panel sees this raid as the one running
+    # (QUEUE raid_key), and after the raid that is running the results window's Return is clicked
+    # ("tier", raids): the caller goes in again with the new tier.
+    keep_key = QUEUE.get("raid_key")
+    QUEUE["raid_key"] = "holiday"
+    HOLIDAY_PLAYING["tier"] = tier
+    TIER_SWAP["on"] = False
+    try:
+        return holiday_raids_loop(hwnd, rect, tier, losses_most, raids, streak)
+    finally:
+        QUEUE["raid_key"] = keep_key
+        HOLIDAY_PLAYING["tier"] = None
+        TIER_SWAP["on"] = False         # (a swap asked for in it is never left for the raid that comes after it)
+
+
+HOLIDAY_PLAYING = {"tier": None}    # v66: the Holiday Raid's tier while holiday_raids plays it (for the panel)
+
+
+def holiday_raids_loop(hwnd, rect, tier, losses_most, raids, streak):
+    """holiday_raids' own loop (v66: split off so the panel's raid is set and reset around it)."""
     while True:
         rect = client_rect(hwnd) or rect
         won = holiday_parts_play(hwnd, rect)
@@ -9637,10 +9660,15 @@ def holiday_raids(hwnd, rect, tier, losses_most=None):
         streak = 0 if won else streak + 1
         small = not holiday_chest_walk() or HOLIDAY_RUN["no_chest"]    # (no chest opened by hand: the Results button)
         out = bool(losses_most) and streak >= losses_most
+        swap = bool(TIER_SWAP["on"]) and not out
         with mss.MSS() as s9:
-            then = holiday_after(s9, rect, results_button=won and small, lost=not won, give_up=out,
+            then = holiday_after(s9, rect, results_button=won and small, lost=not won,
+                                 give_up="tier" if swap else out,
                                  counted=lambda kind, left: holiday_count(kind, left, hwnd, tier))
             if then == "return":
+                TIER_SWAP["on"] = False
+                if swap and holiday_left_now() != 0:
+                    return "tier", raids
                 return ("losses" if out and holiday_left_now() != 0 else "return"), raids
             if then != "retry":
                 return "failed", raids
@@ -9673,7 +9701,25 @@ def holiday_session(hwnd, rect, step=False):
             return True
         how, raids = holiday_raids(hwnd, rect, tier, losses_most=HOLIDAY_LOSSES)
         agains = 0
-        while how == "forfeit":
+        while how in ("forfeit", "tier"):
+            if how == "tier":
+                # v66: the tier was changed on the Discord panel: Return was clicked; in again with the new tier
+                tier = raid_tier("holiday")
+                log(f"Auto raid: the Holiday Raid's tier was changed on the Discord panel: in again on Tier {tier}")
+                with mss.MSS() as s9:
+                    if not holiday_landing(s9, client_rect(hwnd) or rect, "Auto raid"):
+                        if screen_disconnect(s9, client_rect(hwnd) or rect):
+                            return False
+                rect = client_rect(hwnd) or rect
+                if not enter_raid(hwnd, rect, "holiday", tier):
+                    if HOLIDAY_GATE["none"]:
+                        return True
+                    holiday_put_off("couldn't get into it again on the new tier")
+                    raid_menu_close(hwnd, rect, "Auto raid")
+                    return True
+                agains = 0
+                how, raids = holiday_raids(hwnd, rect, tier, losses_most=HOLIDAY_LOSSES)
+                continue
             agains = 1 if raids else agains + 1
             if agains >= HOLIDAY_AGAINS:
                 holiday_put_off(f"left with Forfeit {HOLIDAY_AGAINS} times in a row without finishing a raid")
@@ -9799,7 +9845,16 @@ def holiday_test(inside=False):
                 return
             how, raids = holiday_raids(hwnd, rect, tier)
             total += raids
+            if how == "tier":
+                # v66: the tier was changed on the Discord panel: Return was clicked; in again with the new tier
+                # (also after F7 inside a Holiday Raid: from here the way in is walked, as after a Forfeit)
+                tier, agains = raid_tier("holiday"), 0
+                log(f"Holiday Raid: the tier was changed on the Discord panel: in again on Tier {tier}")
+                with mss.MSS() as s9:
+                    holiday_landing(s9, client_rect(hwnd) or rect, "Auto raid")
+                continue
             if how == "coin":
+                tier, TIER_SWAP["on"] = raid_tier("holiday"), False   # (v66: a tier picked on the panel: the next run)
                 coins, agains = coins + 1, 0
                 log(f"Holiday Raid: Coin Farm: run {coins} is done (left at the boss, no win used): in again on Tier {tier}")
                 continue
@@ -17351,6 +17406,8 @@ def panel_tiers(tier):
 def tier_playing(raid):
     """The tier of the raid that is running, when it is known: the one Auto raid went in with, else the one the last
     Results window named; None when neither is about this raid."""
+    if raid == "holiday" and HOLIDAY_PLAYING.get("tier"):
+        return int(HOLIDAY_PLAYING["tier"])     # (v66: the Holiday Raid that is being played)
     if ENTERED.get("raid") and ENTERED.get("key") == raid and ENTERED.get("tier"):
         return int(ENTERED["tier"])
     played = played_raid()

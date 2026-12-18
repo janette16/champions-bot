@@ -7252,7 +7252,7 @@ def holiday_chests(img):
     or None when they can't be placed. Three things are looked for in the ice in front of the character:
       - the big chest: a piece that is not ice-blue and not bright (its mauve body and dark edges) or gold, of its
         size; lights around it make the piece taller, so its middle is told from its top edge;
-      - the small chest: a pale pink-white block of its size;
+      - the small chest: a pale pink-white or lilac block of its size;
       - the game's E prompt ("Big Chest / Open", "Chest / Open"): a dark box of its size. Within reach of a chest
         (84 pixels and more in her second run) the prompt sits on that chest and hides it: then the prompt's
         middle is that chest's middle. On the small chest the prompt also covers the big chest's right edge:
@@ -7288,9 +7288,27 @@ def holiday_chests(img):
             cut.append((prompts[0][0] - HOLIDAY_CHEST_GAP, y0 + y + 23.0))     # (its right edge is under the prompt)
         elif w >= 56:
             bigs.append((x0 + x + w / 2.0, y0 + y + 23.0))
-    smalls = [(x0 + x + w / 2.0, y0 + y + hh / 2.0)
-              for x, y, w, hh, a in pieces((v >= 222) & (s <= 70) & ((h >= 135) | (h <= 14) | (s <= 10)), (3, 3), (3, 3))
-              if 26 <= w <= 52 and 18 <= hh <= 40 and a >= 0.55 * w * hh]
+    pale = (v >= 222) & (s <= 70) & ((h >= 135) | (h <= 14) | (s <= 10))
+    lilac = (h >= 121) & (h <= 134) & (s >= 30) & (s <= 115) & (v >= 185)  # above the ice's hue range
+
+    def small_centres(mask, check_lilac=False):
+        found = []
+        for x, y, w, hh, a in pieces(mask, (3, 3), (3, 3)):
+            if not (26 <= w <= 52 and 18 <= hh <= 40 and a >= 0.55 * w * hh):
+                continue
+            if check_lilac:
+                # A few lilac highlights in the victory flash are not a bright chest.
+                # Check the smallest chest-sized area at the centre, away from the ice.
+                cx, cy = x + w // 2, y + hh // 2
+                core = np.s_[cy - 9:cy + 9, cx - 13:cx + 13]
+                if np.mean(lilac[core]) < 0.25 or np.mean(v[core] > 205) < 0.90:
+                    continue
+            found.append((x0 + x + w / 2.0, y0 + y + hh / 2.0))
+        return found
+
+    smalls = small_centres(pale)
+    if not smalls:
+        smalls = small_centres(pale | lilac, check_lilac=True)
 
     def right_of(big, small):
         return 55 <= small[0] - big[0] <= 100 and abs(small[1] - big[1]) <= 16
@@ -8700,6 +8718,11 @@ def holiday_chest_step(sct, rect, who="Holiday Raid"):
         pos = holiday_chests_now(sct, rect, looks=8, need=4)
         if pos is None:
             pause(0.3)
+    if pos is None and want_shot("holiday_chests_unplaced"):
+        try:
+            keep_shot("holiday_chests_unplaced", grab(sct, rect))
+        except Exception:
+            pass
     mx, my = HOLIDAY_ME
     stand = HOLIDAY_STAND[mode]
     spot = "the middle between the chests" if mode == "both" else "the small chest"
@@ -15208,7 +15231,7 @@ def reader_default():
     if READER["state"] != "ready":
         return
     change = {READER_V40_KEY: True}
-    switch = str(cfg.get("reader", "standard")) != "fast"
+    switch = str(cfg.get("reader", "standard")) not in ("fast", "fastest")
     if switch:
         change.update({"reader": "fast", "reader_switched": {"at": time.strftime("%Y-%m-%d %H:%M"), "v40": True}})
     cfg.update(change)
@@ -15223,7 +15246,7 @@ def reader_default():
 
 def reader_apply(cfg, quiet=False):
     """The reader the settings ask for is put to use: "fast" only when it is ready. Returns the one in use."""
-    want = "fast" if str(cfg.get("reader", "standard")) == "fast" else "standard"
+    want = "fast" if str(cfg.get("reader", "standard")) in ("fast", "fastest") else "standard"   # (v68: Fastest is Fast + pictures)
     use = "fast" if want == "fast" and READER["state"] == "ready" else "standard"
     if use != READER["use"]:
         READER["use"], READER["fails"] = use, 0
@@ -20585,9 +20608,61 @@ def speed_note():
     text = (f"Speed: {n} looks at the screen this raid, {SPEED['look'] / n:.2f}s each (reading the text "
             f"{SPEED['read'] / n:.2f}s, slowest look {SPEED['max']:.2f}s), one look every {every:.2f}s; "
             f"{SPEED['texts'] / n:.0f} pieces of text a look, {SPEED['cpu'] / n:.2f}s of processor time a look"
-            + (f"; Roblox had to be brought to the front {SPEED['front']}x" if SPEED["front"] else ""))
+            + (f"; Roblox had to be brought to the front {SPEED['front']}x" if SPEED["front"] else "")
+            + (f"; Fastest reader: {PF['skipped']} looks known by pictures, no text read needed (read for: "
+               + ", ".join(f"{k} {v}" for k, v in sorted(PF["why"].items(), key=lambda kv: -kv[1])) + ")"
+               if PF["skipped"] or PF["why"] else ""))
     SPEED.update(n=0, look=0.0, read=0.0, max=0.0, front=0, t0=None, texts=0, cpu=0.0)
+    PF.update(skipped=0, why={})
     return text
+
+
+PF = {"skipped": 0, "why": {}}         # v68: looks the Fastest reader didn't read as text, and why the others were read
+PF_NET = 6.0                           # v68: seconds: with the Fastest reader the whole window is still read this often
+PF_CARD_SECS = 20.0                    # v68: after a card pick (Next Stage, loading) every look is read as before
+
+
+def picture_first():
+    """v68: the Fastest reader: "Fastest (picture first)" picked in Customize > Screen reader, with Windows' reader
+    (Fast) ready, and the game window at the macro's own size (the shapes are made for it)."""
+    cfg = SHARED.get("cfg") or {}
+    return (str(cfg.get("reader", "")) == "fastest" and READER["use"] == "fast"
+            and not cfg.get("revive_first") and not BAR_WEAK["off"] and not PICS["off"])
+
+
+def pf_reason(img, brain):
+    """v68: why this look must still be read as text (a short word for the log), or None when it needn't be: a
+    stage or the boss is being fought, the top bar is told by its shapes, its enemy count is a number above 0, no
+    picture of a window that ends a raid is there, the last card pick is long past, and the last whole read was
+    less than PF_NET seconds ago. Anything else is read exactly as before."""
+    now = mono()
+    if now - LAST_FULL_READ[0] >= PF_NET:
+        return "net"
+    if (img.shape[1], img.shape[0]) != FIXED_SIZE:
+        return "size"
+    if getattr(brain, "stage", None) is None:
+        return "stage"
+    picked = getattr(brain, "picked_at", None)
+    if picked is not None and now - picked < PF_CARD_SECS:
+        return "card"
+    if getattr(brain, "victory_at", None) is not None:
+        return "victory"
+    hud = bar_shapes(img)
+    if not hud or not hud.get("title"):
+        return "bar"
+    enemies, area = hud.get("enemies"), hud.get("area")
+    if hud.get("enemies_weak") or not isinstance(enemies, int):
+        return "enemies"
+    if enemies <= 0:
+        # 0 between two areas (the next one not open yet) changes nothing on the screen but the bar; 0 in a stage's
+        # last area (the cards come) or at the boss (VICTORY, the chests) is read as before
+        last = not (isinstance(area, (tuple, list)) and len(area) == 2 and all(isinstance(a, int) for a in area)
+                    and 0 < area[0] < area[1])
+        if last or hud.get("title") == ("boss",) or (hud.get("title") or ("",))[0] == "boss":
+            return "enemies 0"
+    if pic_there(img, "results") is not None or pic_there(img, "completed") is not None:
+        return "results"
+    return None
 
 
 def look(sct, runner, brain, cfg, shot=False):
@@ -20728,6 +20803,15 @@ def look_inner(sct, runner, brain, cfg, shot=False):
         #  numbers are filled in, and every second in its first 20 s; after that as often as those looks do.)
         up = mono() - LOST_WIN["since"]
         full = LOST_FILL <= up <= 20.0 and mono() - LAST_FULL_READ[0] >= 1.0
+    if full and not soon and not after and not cards and lost is None and window_up is None and picture_first():
+        # v68, the Fastest reader (picture first): in the middle of a fight, the top bar known by its shapes and
+        # enemies left, nothing needs the text: the whole window isn't read (PF_NET: a read now and then as a net)
+        why = pf_reason(img, brain)
+        if why is None:
+            full = False
+            PF["skipped"] += 1
+        else:
+            PF["why"][why] = PF["why"].get(why, 0) + 1
     if not full:
         lines = []   # (Speedrun, waiting for the area counter: only the top bar, read quickly; the whole screen
                      #  is still read every 1.5s so a results / defeat screen is never missed)

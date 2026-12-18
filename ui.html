@@ -1705,7 +1705,7 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
     </div>
     <div class="card" data-search="screen reader ocr standard fast windows slow pc laptop speed compare readers">
       <h2>Screen reader</h2>
-      <div class="row"><label for="reader">Reader<br><small class="unit">How the macro reads the game's text. Fast is Windows' own text reader: much lighter, and the default since V40. Standard is the one the macro had before.</small></label><select class="in" id="reader" data-g="reader" data-k="reader" style="flex:1 1 220px;min-width:0"><option value="standard">Standard</option><option value="fast">Fast (default)</option></select></div>
+      <div class="row"><label for="reader">Reader<br><small class="unit">How the macro reads the game's text. Fast is Windows' own text reader: much lighter, and the default since V40. Standard is the one the macro had before. Fastest is Fast, but in the middle of a fight the macro knows the screen by pictures and skips most text reads: for slow PCs.</small></label><select class="in" id="reader" data-g="reader" data-k="reader" style="flex:1 1 220px;min-width:0"><option value="standard">Standard</option><option value="fast">Fast (default)</option><option value="fastest">Fastest: pictures first, for slow PCs (test)</option></select></div>
       <div class="row" data-search="let the macro pick the reader slow pc automatic switch"><label for="reader_auto">Let the macro pick the reader for this PC<br><small class="unit">Only matters while Standard is in use: if reading the screen takes over 2 seconds, five looks in a row, it switches to Fast by itself and tells you here, in the log and on Discord. Picking a reader yourself turns this off.</small></label><span class="sw"><input type="checkbox" id="reader_auto" data-g="reader" data-k="reader_auto"><span></span></span></div>
       <div class="row" data-search="use standard as a backup"><label for="reader_backup">Use Standard as a backup<br><small class="unit">With Fast in use: when no raid screen has been recognised for 12 seconds, the Standard reader has a look too (every 20 seconds at most), so a screen Fast can't read doesn't leave the macro stuck.</small></label><span class="sw"><input type="checkbox" id="reader_backup" data-g="reader" data-k="reader_backup"><span></span></span></div>
       <div class="row" id="reader-switched" hidden><label id="reader-switched-text"></label><button class="btn small" id="reader-undo" type="button">Undo</button></div>
@@ -3023,7 +3023,7 @@ function render(s) {
   if (!dcInit) { dcInit = true; $("#dc-walk").open = !(s.cfg && s.cfg.discord_token_set); }   // (the set-up steps: open until a token is saved)
   const st = $("#status"); st.className = "pill " + s.status; setText("statustext", s.status_text);
   if (s.reader) {   // v38
-    setText("reader-state", "In use now: " + (s.reader.use === "fast" ? "Fast" : "Standard") + ". Fast on this PC: " + s.reader.note + ".");
+    setText("reader-state", "In use now: " + (s.reader.use === "fast" ? (s.reader.pictures ? "Fastest (Fast + pictures)" : "Fast") : "Standard") + ". Fast on this PC: " + s.reader.note + ".");
     const rb = $("#reader-compare"); if (rb) rb.disabled = !!s.reader.comparing;
     const sw = s.reader.switched; $("#reader-switched").hidden = !sw;
     if (sw) setText("reader-switched-text", sw.v40 ? "Fast is the default since V40: the macro switched this PC to it (" + sw.at + "). Undo goes back to Standard."

@@ -30,7 +30,10 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what End and the queue's gem step do (more 
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {67: ["Choose Anime or Anime Clean in Customize. Classic stays on by default.",
+NOTES = {68: ["Slow PC? Try the new Fastest reader in Customize > Screen reader. In the middle of a fight the macro knows the screen by pictures and reads far less text, so the game gets more of your PC.",
+              "Holiday Raid now recognizes more small chest colours so it can switch to your Loot team.",
+              "For best results, turn off Automatic in Roblox graphics settings and set graphics quality to 1."],
+         67: ["Choose Anime or Anime Clean in Customize. Classic stays on by default.",
              "Recorded paths hold up better on slow or busy PCs: a key that goes out late is still held for its full time.",
              "Heal wait is gone. The macro always goes into the boss right away."],
          66: [
@@ -527,7 +530,7 @@ def clean_cfg(cfg):
         "ui_reduce": bool(cfg.get("ui_reduce", False)),
         "ref_pics": bool(cfg.get("ref_pics", False)),        # v37: "Save reference pictures"
         "side": side_of(cfg),                                # v43: the macro's window next to the game (off / right / left)
-        "reader": "fast" if cfg.get("reader") == "fast" else "standard",     # v38: the screen reader
+        "reader": cfg.get("reader") if cfg.get("reader") in ("fast", "fastest") else "standard",     # v38 (v68: Fastest)
         "reader_auto": bool(cfg.get("reader_auto", True)),                   # "Let the macro pick the reader for this PC"
         "reader_backup": bool(cfg.get("reader_backup", True)),               # "Use Standard as a backup"
     }
@@ -672,7 +675,7 @@ THANKS = {}
 # version -> (the very big lines, English then Portuguese; the link under them; its name in OPEN_LINKS). Shown at
 # the very top of "What's new", once, like the thank-you.
 NEW_SERVER = (["JOIN THE NEW SERVER", "ENTRE NO NOVO SERVIDOR"], "https://discord.gg/kCBY9p6Y9z", "server")
-JOIN = {43: NEW_SERVER, 44: NEW_SERVER, 45: NEW_SERVER, 46: NEW_SERVER, 47: NEW_SERVER, 48: NEW_SERVER, 49: NEW_SERVER, 50: NEW_SERVER, 51: NEW_SERVER, 52: NEW_SERVER, 53: NEW_SERVER, 54: NEW_SERVER, 55: NEW_SERVER, 56: NEW_SERVER, 57: NEW_SERVER, 58: NEW_SERVER, 59: NEW_SERVER, 60: NEW_SERVER, 61: NEW_SERVER, 62: NEW_SERVER, 63: NEW_SERVER, 64: NEW_SERVER, 65: NEW_SERVER, 66: NEW_SERVER, 67: NEW_SERVER}
+JOIN = {43: NEW_SERVER, 44: NEW_SERVER, 45: NEW_SERVER, 46: NEW_SERVER, 47: NEW_SERVER, 48: NEW_SERVER, 49: NEW_SERVER, 50: NEW_SERVER, 51: NEW_SERVER, 52: NEW_SERVER, 53: NEW_SERVER, 54: NEW_SERVER, 55: NEW_SERVER, 56: NEW_SERVER, 57: NEW_SERVER, 58: NEW_SERVER, 59: NEW_SERVER, 60: NEW_SERVER, 61: NEW_SERVER, 62: NEW_SERVER, 63: NEW_SERVER, 64: NEW_SERVER, 65: NEW_SERVER, 66: NEW_SERVER, 67: NEW_SERVER, 68: NEW_SERVER}
 # v44 (XinRosa, Dec 11: "I want the JOIN NEW SERVER ... for the next few updates. I'll tell you when to remove it. Not
 # everyone joined"): the big box is on EVERY "What's new" from now on, whatever the version, until she says to take it
 # off. To take it off: set this to None (the versions listed in JOIN above then decide again).
@@ -796,11 +799,12 @@ def snapshot(since):
                  "text": C.FREE_REC["text"], "file": C.FREE_REC["file"]},
         "health": health_rows(cfg), "profile": profiles()[0], "profiles": list(profiles()[1]),
         "reader": {"use": C.READER["use"], "state": C.READER["state"], "note": reader_note(),
+                   "pictures": bool(C.picture_first()),       # (v68: Fastest: Fast + pictures)
                    "comparing": bool(C.READER["comparing"]),
                    "lang_ask": reader_lang_ask(),
                    "lang_job": dict(C.READER["lang_job"]), "check": dict(C.READER["check"]),
                    "switched": (cfg.get("reader_switched") if isinstance(cfg.get("reader_switched"), dict)
-                                and cfg.get("reader") == "fast" else None)},
+                                and cfg.get("reader") in ("fast", "fastest") else None)},
         "camps": {"sets": {n: len(p) for n, p in C.camp_sets().items()}, "use": cfg.get("camp_set"),
                   "old": bool(user_cfg().get("camps")) if not C.camp_sets() else False,
                   "setup": None if C.CAMP_SETUP.get("i") is None else
@@ -1263,10 +1267,10 @@ def save_group(name, v):
                 "cards offer it" if on else "off: your card list decides, always"))
     elif name == "reader":          # v38: Standard (the one it always had) or Fast (Windows' own reader)
         want = v.get("reader", "standard")
-        if want not in ("standard", "fast"):
+        if want not in ("standard", "fast", "fastest"):
             raise ValueError("unknown reader")
         both = {"reader_auto": bool(v.get("reader_auto", True)), "reader_backup": bool(v.get("reader_backup", True))}
-        if want == "fast" and C.READER["state"] != "ready":
+        if want in ("fast", "fastest") and C.READER["state"] != "ready":
             cfg_set(dict(both, reader="standard"))
             C.reader_apply({"reader": "standard"}, quiet=True)
             if C.READER["state"] == "no_language":
@@ -1343,7 +1347,7 @@ def reader_lang_ready():
     if not C.READER["lang_job"].get("fast"):
         return
     cfg = C.SHARED.get("cfg") or {}
-    if cfg.get("reader", "standard") != "fast":
+    if cfg.get("reader", "standard") not in ("fast", "fastest"):
         cfg_set({"reader": "fast", "reader_auto": False, "reader_switched": None})
     C.reader_apply({"reader": "fast"})
 

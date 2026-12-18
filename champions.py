@@ -11958,6 +11958,9 @@ TOWER_FLOOR_STUCK = 360.0   # the same floor this long: it is left (Forfeit), th
 TOWER_RUN_MOST = 40 * 60.0  # a run longer than this (from Start): left with Forfeit
 TOWER_START_AT = (0.840, 0.906)   # v64b: the window's Start button (her run: 1043-1108, 645-664 of 1280x720)
 TOWER_TAPS_EACH = 3         # v64b: right-arrow taps between two looks for the Tower sign
+TOWER_CLAIM_WAIT = 20.0     # v69: the Run Over window's Claim is looked for this long (4 s until v68)
+TOWER_RESULTS_ASK = 4.0     # v69: no Run Over window this long after the run: the Results button on the left
+TOWER_RESULTS_AGAIN = 5.0   # v69: ... and again this long after a click that didn't bring the window
 TOWER_LOAD = 60.0           # Start: the run's top bar within this long, or it didn't start
 TOWER_FLOOR_BOX = (0.42, 0.07, 0.60, 0.18)        # where the top bar's "41/50" stands
 TOWER_SIGN_BOX = (0.15, 0.05, 0.95, 0.75)         # where the floating "Tower" sign is looked for
@@ -12263,10 +12266,65 @@ def tower_click(sct, rect, word, region, exact=True, tries=10, gap=0.4):
     return None
 
 
+def tower_claim_find(sct, rect, who):
+    """v69 (XinRosa's second PC, Dec 18 17:56, with her pictures and log: "Forfeit: yes", 8 s later "the Run Over
+    window's Claim wasn't found", the run left unclaimed; the same there at 09:52): after a run only the banner
+    "RUN OVER / Retry, or regroup in Champion City" stood at the top, without the Run Over window; the window with
+    Claim came when she clicked the Results button on the left. The banner's words were taken for the window, and
+    Claim was looked for during 4 s only.
+    Find and click Claim. Check the panel again just before Results can toggle it closed.
+    Start looking for Results after 4 s, retry during the normal 20 s search, and allow
+    at least 6 s after the last Results click for the window to appear."""
+    panel_words = ("floor reached", "your stats", "claimable rewards", "current party")
+    claim_box = (0.35, 0.60, 0.65, 0.78)
+    t0, asked = mono(), None
+    while True:
+        sampled = mono()
+        pt = tower_word(lines_in(sct, rect, claim_box), "claim")
+        if pt:
+            click_at(*pt)
+            return pt
+        waited = mono() - t0
+        if waited >= TOWER_CLAIM_WAIT:
+            # During the extra time only look for Claim. Never extend the wait with another Results click.
+            if asked is None or sampled - asked >= 6.0:
+                return None
+        elif waited >= TOWER_RESULTS_ASK and (asked is None or mono() - asked >= TOWER_RESULTS_AGAIN):
+            whole = lines_in(sct, rect, (0.0, 0.0, 1.0, 1.0))
+            pt = tower_word(whole, "claim", claim_box, rect)
+            if pt:
+                click_at(*pt)
+                return pt
+            if not any(logic.has_phrase(whole, w, 0.8) for w in panel_words):
+                res = tower_word(whole, "results", (0.0, 0.40, 0.16, 0.75), rect)
+                if res is None and logic.has_phrase(whole, "run over", 0.8):
+                    # (the run is over, so the button is there: its word not read, it is clicked where it always is)
+                    res = (rect["left"] + int(0.036 * rect["width"]), rect["top"] + int(0.53 * rect["height"]))
+                if res is not None:
+                    # The panel can open while the full screen is being read. Recheck just its labels and Claim.
+                    fresh = lines_in(sct, rect, (0.14, 0.18, 0.70, 0.78))
+                    pt = tower_word(fresh, "claim", claim_box, rect)
+                    if pt:
+                        click_at(*pt)
+                        return pt
+                    if any(logic.has_phrase(fresh, w, 0.8) for w in panel_words):
+                        pause(0.4)
+                        continue
+                    log(f"{who}: the Run Over window isn't up {waited:.0f}s after the run "
+                        + ("(only its banner)" if asked is None else "(still)") + ": the Results button")
+                    click_at(*res)
+                    asked = mono()
+                    pause(1.0)
+                    continue
+        pause(0.4)
+
+
 def tower_claim(sct, rect, who):
-    """The "Run Over" window is up: Claim, the question's Claim, then Return. True once Return was clicked."""
-    if not tower_click(sct, rect, "claim", (0.35, 0.60, 0.65, 0.78)):
-        log(f"!! {who}: the Run Over window's Claim wasn't found")
+    """The "Run Over" window is up: Claim, the question's Claim, then Return. True once Return was clicked.
+    v69: or only the run's banner is up: the Results button opens the window first (tower_claim_find)."""
+    if not tower_claim_find(sct, rect, who):
+        log(f"!! {who}: the Run Over window's Claim wasn't found within {TOWER_CLAIM_WAIT:g}s (the Results button "
+            "on the left opens that window: Claim, then Return, by hand)")
         return False
     t0, done = mono(), False
     while mono() - t0 < 8.0 and not done:
@@ -12460,7 +12518,10 @@ def tower_session(hwnd, rect, who="Elemental Tower", step=False):
                 rect = client_rect(hwnd) or rect
                 full = lines_in(sct, rect, (0.0, 0.0, 1.0, 1.0)) if not at_portal and not runs else []
                 if full and (tower_runover_seen(full, rect) or (logic.has_phrase(full, "retry", 0.8) and tower_word(
-                        full, "claim", (0.35, 0.60, 0.65, 0.78), rect) is not None)):
+                        full, "claim", (0.35, 0.60, 0.65, 0.78), rect) is not None)
+                             # (v69: or only that run's banner, under the tower's own top bar: tower_claim_find)
+                             or (logic.has_phrase(full, "run over", 0.85) and logic.has_phrase(full, "elemental tower", 0.8)
+                                 and logic.has_phrase(full, "retry", 0.8))):
                     # (v64b, her test of 07:58: the macro started on a tower run's Run Over window (its Claim not
                     #  pressed yet): its rewards are claimed first, never Return without them)
                     log(f"{who}: a tower run's Run Over window is up: its rewards are claimed first")

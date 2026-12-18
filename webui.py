@@ -30,7 +30,10 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what End and the queue's gem step do (more 
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {66: [
+NOTES = {67: ["Choose Anime or Anime Clean in Customize. Classic stays on by default.",
+             "Recorded paths hold up better on slow or busy PCs: a key that goes out late is still held for its full time.",
+             "Heal wait is gone. The macro always goes into the boss right away."],
+         66: [
     "Holiday Raid: picking a tier on the Discord panel now works while the Holiday Raid is running. The macro finishes the raid it is in, clicks Return, and goes back in on the new tier, like it does for the other raids.",
 ], 65: [
     "Team switching: when a click on a team's row doesn't take, the next try clicks a little higher in the row. On some PCs the click landed on the row's lower edge and the game ignored it, so the Main team didn't go back on.",
@@ -215,7 +218,7 @@ NOTES = {66: [
     "After every raid the log has a \"Speed:\" line: how long a look at the screen takes on your PC.",
     "New raid: Fire Clan. Pick it on Raids & Paths > Auto raid (Curse City or Fire Clan, each with its own tier). It plays Default (Fast), the one path it has, and no chests are opened there: after the boss it goes to Results and Retry. The raid picked there is also the one F7 plays.",
     "Curse City: a new boss path in all three Default paths.",
-    "New option: Fast Cards Pick (Raids & Paths > Auto raid). Once a stage's path is played, the macro clicks very fast on the right card's corner and on Next Stage's place, about 15 clicks a second, until the next stage loads. It takes whichever card is there, so the card list and the heal wait aren't used with it. Off unless you tick it.",
+    "New option: Fast Cards Pick (Raids & Paths > Auto raid). Once a stage's path is played, the macro clicks very fast on the right card's corner and on Next Stage's place, about 15 clicks a second, until the next stage loads. It takes whichever card is there, so the card list isn't used with it. Off unless you tick it.",
     "After the boss with no chest to open (Small chest, Fire Clan): Results is clicked the moment its button shows, Retry and its question are clicked faster. About 7 seconds less between two raids.",
     "Paths renamed: Default (New) is now Default (Fast), Default (Stable) is now Default (Stable) Improved.",
     "Default (Stable) Improved is a new path: part 1 as in Default (Fast), then a new recording: up to a jump, and when area 2 opens the rest in one go. Boss as in Default (Fast).",
@@ -480,7 +483,6 @@ def clean_cfg(cfg):
         "tower_after": int(cfg.get("tower_after", 0) or 0) if 1 <= int(cfg.get("tower_after", 0) or 0) <= C.TEAM_ROWS else 0,
         "revive_first": bool(cfg.get("revive_first")),      # (v39) Cards page: Second Wind first when a champion is knocked
         "queue_private": bool(cfg.get("queue_private")),
-        "heal_wait": float(cfg.get("heal_wait", 0) or 0),
         "chests": cfg.get("chests", "small"),
         **{f"big_{r}": (r in C.logic.big_chest_raids(cfg)) for r in C.logic.BIG_CHEST_RAIDS},      # v46: the big chest, raid by raid
         "keys_small": bool(cfg.get("keys_small", True)),
@@ -518,6 +520,7 @@ def clean_cfg(cfg):
         "discord_token_set": bool(str(cfg.get("discord_token", "")).strip()),
         "discord_channel": str(cfg.get("discord_channel", "") or ""),
         "discord_owner": str(cfg.get("discord_owner", "") or ""),
+        "ui_style": cfg.get("ui_style") if cfg.get("ui_style") in ("anime", "anime_clean") else "classic",
         "ui_theme": cfg.get("ui_theme", "space"),
         "ui_accent": cfg.get("ui_accent", ""),
         "ui_effect": bool(cfg.get("ui_effect", False)),
@@ -542,7 +545,7 @@ def path_key(cfg):
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = ("queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "holiday_tier", "holiday_first", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "heal_wait", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
+PROFILE_KEYS = ("queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "holiday_tier", "holiday_first", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -560,6 +563,7 @@ def profile_values(saved):
     """A profile's settings, ready to be put in use. (v44: a profile saved before v44 has no word on "auto ability off
     after a team switch": it gets "no slot", not the slots ticked in the profile that was in use before.)"""
     vals = json.loads(json.dumps(saved))
+    vals.pop("heal_wait", None)  # A retired preference must never become active on a profile change.
     vals.setdefault("ability_off", [])
     return vals
 
@@ -593,7 +597,10 @@ def profile_do(what, name=None, new=None):
     if C.running_now():
         raise ValueError("stop the macro before changing the profile")
     cur, all_ = profiles()
-    all_[cur] = profile_now()                      # (the one in use always holds what is set right now)
+    current = profile_now()
+    if "heal_wait" in all_[cur]:
+        current["heal_wait"] = all_[cur]["heal_wait"]  # Keep the old value only in the saved profile.
+    all_[cur] = current
     if what == "new":
         name = profile_name_ok(name, all_)
         if len(all_) >= 12:
@@ -659,13 +666,13 @@ def checks():
 
 
 # A thank-you at the top of "What's new" (XinRosa, Dec 9): version -> (the big line, the line under it)
-THANKS = {38: ("THANK YOU Bresiak and Alwin \U0001F49C", "for supporting me")}
+THANKS = {}
 # v43 (XinRosa, Dec 11: "on the next update on whats new ... have a big, I mean very big, JOIN THE NEW SERVER
 # https://discord.gg/kCBY9p6Y9z. Link is clickable", and right after: "one in english and one in portgues"):
 # version -> (the very big lines, English then Portuguese; the link under them; its name in OPEN_LINKS). Shown at
 # the very top of "What's new", once, like the thank-you.
 NEW_SERVER = (["JOIN THE NEW SERVER", "ENTRE NO NOVO SERVIDOR"], "https://discord.gg/kCBY9p6Y9z", "server")
-JOIN = {43: NEW_SERVER, 44: NEW_SERVER, 45: NEW_SERVER, 46: NEW_SERVER, 47: NEW_SERVER, 48: NEW_SERVER, 49: NEW_SERVER, 50: NEW_SERVER, 51: NEW_SERVER, 52: NEW_SERVER, 53: NEW_SERVER, 54: NEW_SERVER, 55: NEW_SERVER, 56: NEW_SERVER, 57: NEW_SERVER, 58: NEW_SERVER, 59: NEW_SERVER, 60: NEW_SERVER, 61: NEW_SERVER, 62: NEW_SERVER, 63: NEW_SERVER, 64: NEW_SERVER, 65: NEW_SERVER, 66: NEW_SERVER}
+JOIN = {43: NEW_SERVER, 44: NEW_SERVER, 45: NEW_SERVER, 46: NEW_SERVER, 47: NEW_SERVER, 48: NEW_SERVER, 49: NEW_SERVER, 50: NEW_SERVER, 51: NEW_SERVER, 52: NEW_SERVER, 53: NEW_SERVER, 54: NEW_SERVER, 55: NEW_SERVER, 56: NEW_SERVER, 57: NEW_SERVER, 58: NEW_SERVER, 59: NEW_SERVER, 60: NEW_SERVER, 61: NEW_SERVER, 62: NEW_SERVER, 63: NEW_SERVER, 64: NEW_SERVER, 65: NEW_SERVER, 66: NEW_SERVER, 67: NEW_SERVER}
 # v44 (XinRosa, Dec 11: "I want the JOIN NEW SERVER ... for the next few updates. I'll tell you when to remove it. Not
 # everyone joined"): the big box is on EVERY "What's new" from now on, whatever the version, until she says to take it
 # off. To take it off: set this to None (the versions listed in JOIN above then decide again).
@@ -1007,10 +1014,6 @@ def save_group(name, v):
             raise ValueError("Not switched on: there is no server link yet. Paste your private server's link on the "
                              "Rejoin page first, then turn this on again.")
         cfg_set({"queue_private": bool(v.get("queue_private"))})
-    elif name == "heal":
-        value = num(v.get("heal_wait"), 0, 60, "heal wait", float)
-        cfg_set({"heal_wait": value})
-        say("Heal wait: " + ("off" if value <= 0 else f"{value:g}s before the boss"))
     elif name == "chests":
         if v.get("chests") not in ("both", "small"):
             raise ValueError("chests: both or small")
@@ -1213,6 +1216,15 @@ def save_group(name, v):
         cfg_set({"path": key})
         say("Curse City: " + (C.BUILTIN_PATHS[key][0] if key in C.BUILTIN_PATHS else key[3:])
             + (": from the next raid" if C.ENABLED else ""))
+    elif name == "style":
+        style = v.get("ui_style") if isinstance(v, dict) else None
+        if style not in ("classic", "anime", "anime_clean"):
+            raise ValueError("unknown style")
+        # Save just this preference. Leave the live style alone if the write fails.
+        C.save_user_config({"ui_style": style})
+        if C.SHARED.get("cfg") is not None:
+            C.SHARED["cfg"]["ui_style"] = style
+        USER["at"] = 0.0
     elif name == "looks":
         theme = v.get("ui_theme", "space")
         if theme not in ("space", "sakura", "ocean", "gold", "blood", "mint", "holiday"):     # (v43: "holiday" = the Holiday Theme, there for a limited time)
@@ -1921,7 +1933,7 @@ def side_place(hwnd, why="", side=None):
 # gonna remove window option next update ... not attached to it. So it doesnt interfere with rblx at all"): nothing
 # switches it on any more (see dock_boot). What is still used of it: dock_heal (a Roblox window an old macro left
 # without its title bar gets it back) and the window helpers above it. --------------------------------------------
-# (zinglebob, Dec 8: a paid macro he saw had "his screen inside the macro and the macro settings on the side and
+# (a member, Dec 8: a paid macro he saw had "his screen inside the macro and the macro settings on the side and
 #  bottom"; XinRosa: yes, as a setting, off by default, with a choice of layouts.) When it is on, the Roblox window
 #  and this settings window sit in one window of the macro's (a plain window with a strip of status, log lines and
 #  buttons), each at its place for the chosen layout. The game keeps the macro's one size (FIXED_SIZE), so nothing
@@ -1994,6 +2006,43 @@ def dock_fits(layout):
         return (f"this layout needs {w + extra_w}x{h + extra_h} of free screen and this screen has {free_w}x{free_h} "
                 "(a 1920x1080 monitor at 100% scaling fits; hiding the taskbar helps a little)")
     return None
+
+
+def anime_fit_rect(outer, work):
+    """Clamp an off-screen app frame in monitor pixels, including the caption and close button."""
+    x, y, width, height = outer
+    left, top, right, bottom = work
+    if width <= 0 or height <= 0 or right <= left or bottom <= top:
+        return None
+    width, height = min(width, right - left), min(height, bottom - top)
+    rect = (max(left, min(x, right - width)), max(top, min(y, bottom - height)), width, height)
+    return None if rect == outer else rect
+
+
+def fit_anime_window(previous=None):
+    """Wait for a stable frame. Never resize the game, a snapped maximized window or Classic."""
+    if (C.SHARED.get("cfg") or {}).get("ui_style") not in ("anime", "anime_clean"):
+        return None
+    try:
+        hwnd = find_panel_window()
+        if not hwnd or C.user32.IsIconic(hwnd) or C.user32.IsZoomed(hwnd):
+            return None
+        frame = C._window_frame(hwnd)
+        if not frame:
+            return None
+        outer, _, work, _ = frame
+        target = anime_fit_rect(outer, work)
+        if not target:
+            return None
+        stable = (hwnd, outer, work)
+        if previous == stable and not (C.user32.GetAsyncKeyState(1) & 0x8000):
+            C.user32.SetWindowPos(hwnd, 0, *target, SWP_NOZORDER | SWP_NOACTIVATE)
+            return (hwnd, outer, work, "tried")
+        if previous and previous[:3] == stable:
+            return previous
+        return stable
+    except (AttributeError, OSError, ValueError, TypeError, C.ctypes.ArgumentError):
+        return None
 
 
 def find_panel_window(skip=None):
@@ -2590,8 +2639,12 @@ def run():
     C.SIDE["fn"] = side_place                                # (v43: the macro's window next to the game, at each start)
     dock_heal()                                              # (a Roblox window left without its title bar: back)
     dock_boot()                                              # (v43: "game inside the macro window" is gone: saved as off)
+    fit_state, next_fit = None, 0.0
     ended = None
     while not (STATE.get("close") or window_closed(proc.poll() is not None, ended)):
+        if time.monotonic() >= next_fit:
+            fit_state = fit_anime_window(fit_state)
+            next_fit = time.monotonic() + 0.7
         if proc.poll() is not None and ended is None:
             ended = time.time()
         time.sleep(0.25)

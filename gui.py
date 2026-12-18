@@ -32,7 +32,7 @@ if __name__ == "__main__" and not os.environ.get("CHAMPIONS_NO_UPDATE"):
         print(f"Update check skipped ({type(exc).__name__}).")
 
 def one_copy_only():
-    """v37 (MINH's log, Dec 8: XinRosaMacro.exe opened twice ten seconds apart; for 40 minutes two macros ran side
+    """v37 (a member's log, Dec 8: XinRosaMacro.exe opened twice ten seconds apart; for 40 minutes two macros ran side
     by side, one in an Auto raid and one in the Queue, both pressing keys in the same game). A second start finds
     the first one (a name Windows keeps while it runs), brings its window to the front and ends itself."""
     if os.name != "nt":
@@ -864,38 +864,8 @@ def main(start_bot=True):
                  "(Auto rejoin on).",
                  bg=BG, fg=MUTED, font=f_base, wraplength=330, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
 
-        # heal wait before Next Stage
-        body = pages["raid"]
-        win = section(body, "HEAL WAIT (before the boss)")
-        cfgh = C.SHARED.get("cfg") or {}
-        heal_var = tk.StringVar(value=f"{float(cfgh.get('heal_wait', 0) or 0):g}")
-        hrow = tk.Frame(win, bg=BG)
-        hrow.pack(fill="x", padx=16)
-        tk.Entry(hrow, textvariable=heal_var, width=5, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
-                 highlightbackground=EDGE, highlightthickness=1, font=f_base).pack(side="left")
-        tk.Label(hrow, text="seconds", bg=BG, fg=TEXT, font=f_base).pack(side="left", padx=(4, 8))
-        hnote = tk.Label(hrow, text="", bg=BG, fg=MUTED, font=f_base)
-
-        def apply_heal():
-            try:
-                value = float(heal_var.get().replace(",", ".") or 0)
-                assert 0 <= value <= 60
-            except (ValueError, AssertionError):
-                hnote.config(text="0 to 60", fg=RED)
-                return False   # (not saved: the note says why)
-            cfg_ = C.SHARED.get("cfg")
-            if cfg_ is not None:
-                cfg_["heal_wait"] = value
-            C.save_user_config({"heal_wait": value})
-            C.log("Heal wait: " + ("off" if value <= 0 else f"{value:g}s before the boss"))
-            hnote.config(text="saved", fg=GREEN)
-
-        hnote.pack(side="left", padx=8)
-        tk.Label(win, text="After stage 3's card, waits this long before Next Stage so a healer can heal the team "
-                 "(any number, 0 to 60; e.g. 8 = one 8s skill). 0 = off.", bg=BG, fg=MUTED,
-                 font=f_base, wraplength=330, justify="left").pack(anchor="w", padx=16)
-
         # chests after the boss
+        body = pages["raid"]
         win = section(body, "CHESTS (after the boss)")
         chests = tk.StringVar(value=(C.SHARED.get("cfg") or {}).get("chests", "both"))
 
@@ -1266,7 +1236,7 @@ def main(start_bot=True):
             except Exception:
                 return None
         watch = [[fn, vars_, snap(vars_), None, 0.0] for fn, vars_ in (
-            (save_tier, (ar_tier,)), (q_opts, (q_priv,)), (apply_heal, (heal_var,)),
+            (save_tier, (ar_tier,)), (q_opts, (q_priv,)),
             (apply_reset, (reset_on, reset_n)),
             (apply_rejoin, (rj_on, rj_wait, rj_link, rj_via, rj_ram, rj_ramp, rj_every, rj_then)),
             (apply_clicker, (rep, times, *parts)), (apply_webhook, (url_var, wmode, wraids, wmins, wshot, walert)))]

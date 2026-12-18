@@ -526,7 +526,7 @@ WINDOW_ALARM_WAIT = 90.0      # seconds before Discord is told: a window that is
 
 
 def window_size_alarm(how):
-    """v37 (Gosey's son, Dec 8: the window could never be set and the macro misread everything; it only said so in
+    """v37 (a member, Dec 8: the window could never be set and the macro misread everything; it only said so in
     one quiet log line): when the Roblox window can't be set to the macro's one size, the Health card turns red
     (startup_checks) and Discord is told, once per run of the macro, if a webhook is set. Discord only hears of it
     when the window is still wrong WINDOW_ALARM_WAIT seconds later (the macro tries again after a minute by itself:
@@ -1207,64 +1207,179 @@ ARROW_SCANS = {"left": 0x4B, "right": 0x4D}   # (scan codes of the arrow keys; t
 
 def play_timed(keys, t0=None):
     """Speedrun: play a recorded part exactly: [[seconds from the start, key, held], ...]. Every key down/up is timed
-    from the part's start (keys may overlap: W held while Q is tapped, W+D at once). F7 releases everything."""
-    events = []
+    from the part's start (keys may overlap: W held while Q is tapped, W+D at once). F7 releases everything.
+    v67 (XinRosa, Dec 18: "most of my issues come from late keys in pathing"; members' logs: "Keys fired late ...
+    the walk may be off" in a third of the parts):
+    - every key is held exactly as long as in the recording: a key that goes down late goes up late by as much
+      (before, it went up on the recording's clock, so W held 2.0 s became 1.7 s when its press was 0.3 s late and
+      the walk came up short);
+    - a key that goes down late while no other key is held (the PC was busy between two keys) moves the rest of
+      the part later by as much, so the gaps and the overlaps of the recording stay as they were;
+    - while a part plays the macro's other screen work waits (KEYS_PLAYING: the Items Obtained watch), Windows'
+      timer is made fine (1 ms) and the key thread gets a higher priority (keys_fast);
+    - two things a late key must never cause (the release checks before V67 went out): a key pressed again while it
+      is still down only because it went down late waits until that press has had its full hold (two quick taps stay
+      two full taps), and so does a movement key whose opposite (W/S, A/D) is still down that way (they would cancel
+      each other out). An overlap that is in the recording itself is kept as it is.
+    - keys with one recorded start wait together. A reversal can start immediately after release.
+      Only a second tap of the same key needs a gap."""
+    presses = []
     for at, key, held in keys:
         if key in CAM_KEYS:               # a recorded camera move: done at its moment, next to the keys (see camera_move)
-            events.append((float(at), 2, key))
+            presses.append((float(at), 2, key, 0.0))
             continue
         # (v28: the Left / Right arrow keys, which turn the camera: XinRosa's Marines boss recording ends with one.
         #  They are "extended" keys: marked here with 0x100, sent with the extended flag below.)
         scan = ARROW_SCANS[key] | 0x100 if key in ARROW_SCANS else scan_code(key)
-        events.append((float(at), 0, scan))
-        events.append((float(at) + float(held), 1, scan))
-    events.sort(key=lambda e: (e[0], -e[1]))   # (at the same moment: let go first, then press)
-    down = set()
+        presses.append((float(at), 0, scan, max(0.0, float(held))))
+    # One deadline per recorded start. Keep the key order, with camera work after the keys.
+    presses.sort(key=lambda e: (e[0], e[1]))
+    groups = []
+    for event in presses:
+        if not groups or groups[-1][0][0] != event[0]:
+            groups.append([])
+        groups[-1].append(event)
+    pending = {}                          # scan -> the moment (perf) it goes up: its own press + its recorded hold
+    rec_up = {}                           # scan -> when it goes up on the recording's clock (at + held)
+    last_up = {}                          # scan -> when (perf) it last went up
     cams = []
     rows = KEY_SENT["rows"]               # (v46: the Holiday Raid's parts list in the log what went out, and when)
     # t0: the start (mono(), e.g. the moment of a right-click); default: now
     t0 = perf() + ((t0 - mono()) if t0 is not None else 0.0)   # (perf_counter: finer)
-    late_n, late_max = 0, 0.0
+    late_n, late_max, shift, n_events = 0, 0.0, 0.0, 0
+    i = 0
+    restore = keys_fast(True)
+    KEYS_PLAYING["on"] += 1
     try:
-        for at, up, scan in events:
+        while i < len(groups) or pending:
+            group = groups[i] if i < len(groups) else ()
+            press_at = t0 + group[0][0] + shift if group else float("inf")
+            for at, kind, scan, held in group:
+                if kind == 2:
+                    continue
+                # Wait for non-overlapping presses to finish. Recalculate after each release
+                # so a repeated tap gets its gap from the actual release, even on a busy PC.
+                for k in (scan, OPPOSITE_SCANS.get(scan)):
+                    if k in pending and rec_up[k] <= at + 0.002:
+                        press_at = max(press_at, pending[k])
+                if scan in last_up:
+                    press_at = max(press_at, last_up[scan] + TAP_GAP)
+            up_scan = min(pending, key=pending.get) if pending else None
+            up_at = pending[up_scan] if pending else float("inf")
+            target = min(press_at, up_at)
             while True:
                 check_stop()
-                left = t0 + at - perf()
+                left = target - perf()
                 if left <= 0:
                     break
-                time.sleep(min(0.004, left))
-            late = perf() - (t0 + at)
+                time.sleep(min(0.004, left) if left > 0.0015 else 0)
+            late = perf() - target
+            count = 1 if up_at <= press_at + 0.002 else len(group)
+            n_events += count
             if late > 0.03:
-                late_n, late_max = late_n + 1, max(late_max, late)
-            if up == 2:
-                th = threading.Thread(target=camera_move, args=(scan,), daemon=True, name="camera-move")
-                th.start()
-                cams.append(th)
-            elif up:
-                if scan in down:
-                    took = _send(_key_input(scan & 0xFF, KEYEVENTF_KEYUP | (0x0001 if scan & 0x100 else 0)))
-                    down.discard(scan)
+                late_n, late_max = late_n + count, max(late_max, late)
+            if up_at <= press_at + 0.002:  # (at the same moment: let go first, then press)
+                took = _send(_key_input(up_scan & 0xFF, KEYEVENTF_KEYUP | (0x0001 if up_scan & 0x100 else 0)))
+                del pending[up_scan]
+                last_up[up_scan] = perf()
+                if rows is not None:
+                    rows.append((perf() - t0, 1, up_scan, took))
+                continue
+            i += 1
+            if late > 0.015 and not pending:
+                shift += late             # (the PC was busy between two keys: the rest of the part moves along)
+            # No scheduling or waiting between members of the group. Keep individual hold lengths.
+            for at, kind, scan, held in group:
+                if kind == 2:
+                    th = threading.Thread(target=camera_move, args=(scan,), daemon=True, name="camera-move")
+                    th.start()
+                    cams.append(th)
+                    continue
+                flags = 0x0001 if scan & 0x100 else 0
+                if scan in pending:       # the recording itself retriggers a held key
+                    took = _send(_key_input(scan & 0xFF, KEYEVENTF_KEYUP | flags))
+                    del pending[scan]
                     if rows is not None:
                         rows.append((perf() - t0, 1, scan, took))
-            else:
-                took = _send(_key_input(scan & 0xFF, 0x0001 if scan & 0x100 else 0))
-                down.add(scan)
+                went = perf()
+                took = _send(_key_input(scan & 0xFF, flags))
+                pending[scan] = went + held
+                rec_up[scan] = at + held
                 if rows is not None:
-                    rows.append((perf() - t0, 0, scan, took))
+                    rows.append((went - t0, 0, scan, took))
     finally:
-        for scan in down:
+        for scan in list(pending):
             took = _send(_key_input(scan & 0xFF, KEYEVENTF_KEYUP | (0x0001 if scan & 0x100 else 0)))
             if rows is not None:
                 rows.append((perf() - t0, 1, scan, took))
+        KEYS_PLAYING["on"] = max(0, KEYS_PLAYING["on"] - 1)
+        keys_fast(False, restore)
         for th in cams:                   # (a camera move still going: let it finish, or stop, before anything else)
             th.join(timeout=5)
+        LATE["shift"] = shift
         if late_max > 0.06 and mono() - LATE["told"] > 20:
             LATE["told"], LATE["count"] = mono(), LATE["count"] + 1
-            log(f"(Keys fired late in this part: {late_n} of {len(events)}, the worst by {late_max * 1000:.0f} ms. "
-                "The PC was busy: the walk may be off.)")
+            log(f"(Keys fired late in this part: {late_n} of {n_events}, the worst by {late_max * 1000:.0f} ms. "
+                "The PC was busy: late presses still got their recorded hold"
+                + (f", and the rest of the part went {shift:.2f}s later" if shift >= 0.05 else "") + ".)")
 
 
-LATE = {"told": 0.0, "count": 0}     # play_timed: key events that went out more than 30 ms late
+KEYS_PLAYING = {"on": 0}              # v67: >0 while play_timed plays a part: the other screen work waits
+KEYS_FAST = {"typed": False}
+TAP_GAP = 0.03                        # seconds between taps of the same key, no added delay for a reversal
+OPPOSITE_SCANS = {}                   # v67: W <-> S, A <-> D (from scan_code)
+try:
+    for _a, _b in (("w", "s"), ("a", "d")):
+        OPPOSITE_SCANS[scan_code(_a)], OPPOSITE_SCANS[scan_code(_b)] = scan_code(_b), scan_code(_a)
+except Exception:                     # (never in the way of the macro starting: then nothing is let go early)
+    OPPOSITE_SCANS = {}
+
+
+def keys_fast(on, restore=None):
+    """v67: while a part plays, Windows' timer at 1 ms (timeBeginPeriod) and the key thread at a higher priority
+    (THREAD_PRIORITY_HIGHEST), so a busy PC sends the keys on time. on=False puts both back (restore: what on=True
+    gave). Nothing here may stop the keys: any failure is ignored."""
+    if on:
+        got = {"timer": False, "prio": None}
+        if not KEYS_FAST["typed"]:
+            try:                          # (handles are 64-bit: said once, so ctypes passes them whole)
+                kernel32.GetCurrentThread.restype = wintypes.HANDLE
+                kernel32.GetThreadPriority.argtypes = [wintypes.HANDLE]
+                kernel32.GetThreadPriority.restype = ctypes.c_int
+                kernel32.SetThreadPriority.argtypes = [wintypes.HANDLE, ctypes.c_int]
+                kernel32.SetThreadPriority.restype = wintypes.BOOL
+            except Exception:
+                pass
+            KEYS_FAST["typed"] = True
+        try:
+            winmm = getattr(ctypes.windll, "winmm", None) or ctypes.WinDLL("winmm")
+            got["timer"] = winmm.timeBeginPeriod(1) == 0
+        except Exception:
+            pass
+        try:
+            me = kernel32.GetCurrentThread()
+            was = kernel32.GetThreadPriority(me)
+            if isinstance(was, int) and was != 0x7FFFFFFF and kernel32.SetThreadPriority(me, 2):
+                got["prio"] = was
+        except Exception:
+            pass
+        return got
+    restore = restore or {}
+    try:
+        if restore.get("timer"):
+            winmm = getattr(ctypes.windll, "winmm", None) or ctypes.WinDLL("winmm")
+            winmm.timeEndPeriod(1)
+    except Exception:
+        pass
+    try:
+        if restore.get("prio") is not None:
+            kernel32.SetThreadPriority(kernel32.GetCurrentThread(), restore["prio"])
+    except Exception:
+        pass
+    return None
+
+
+LATE = {"told": 0.0, "count": 0, "shift": 0.0}     # play_timed: key events that went out more than 30 ms late
 PAGE_SEEN = {"t": -1e9}              # v46: when the macro's own window last asked for its state (webui: every second or so)
 KEY_SENT = {"rows": None}            # v46: a list here, and play_timed notes every key event it sends in it:
 #                                      (seconds from the part's start, 0 = pressed / 1 = let go, scan code, what Windows answered)
@@ -2552,7 +2667,7 @@ def find_key(img, lines, used_slot=False):
         return None
     h, w = img.shape[:2]
     if used is None:
-        # v37 (XinRosa, Dec 8, 19:24: a key in Fire Clan's rewards, "0 keys obtained" on Discord; Bresiak's Small
+        # v37 (XinRosa, Dec 8, 19:24: a key in Fire Clan's rewards, "0 keys obtained" on Discord; a member's Small
         # chest keys on Dec 7 too): with no "Key used" slot on the screen (Fire Clan has none: no keys are used
         # there) or its title not read, the key was never looked for. The panel's size then comes from the
         # window's (the macro keeps the game at one size), and only the first rewards are looked at, so a "Key
@@ -2616,8 +2731,8 @@ def key_check(img, lines, stats, brain):
 
 
 def key_fresh(sct, rect, lines, stats, brain):
-    """v35 (Bresiak, Dec 7: "here I drop one but not showing", on Small chest; the logs: 0 keys counted in 394 raids
-    won on the Small chest path (Rin 320, XinRosa 19, Bresiak 55), 37 in 425 with the chests opened, 9%): on the
+    """v35 (a member, Dec 7: "here I drop one but not showing", on Small chest; the logs: 0 keys counted in 394 raids
+    won on the Small chest path (a member 320, XinRosa 19, a member 55), 37 in 425 with the chests opened, 9%): on the
     Small chest path the macro clicks Results itself and the very next look catches the results window the moment
     it opens: its titles are there, its rewards aren't yet (they pop in a few tenths of a second later). That
     picture was the only one the key was looked for in: Retry is clicked right after. By the time the window's text
@@ -3289,7 +3404,7 @@ def gems_fit(v):
 
 
 def gems_fix(v):
-    """v63 (zinglebob's log, Dec 15: 117,498, 116,760 and 120,694 read for 17,498, 16,760 and 20,694): the gem icon
+    """v63 (a member's log, Dec 15: 117,498, 116,760 and 120,694 read for 17,498, 16,760 and 20,694): the gem icon
     in front of the number is sometimes read as a "1". A reading that doesn't fit the gem total known so far, but
     fits it without its first "1", is taken without that "1". Anything else is handed back as it was (None too)."""
     if v is None or SGEMS["last"] is None or gems_fit(v):
@@ -3314,7 +3429,7 @@ SGEMS_STEP = 50000      # (more than this between two readings isn't farming: a 
 SGEMS_GAP = 600.0       # (no reading for this long: that time and its gems don't count)
 SGEMS_UNDO = 600.0      # v34: a drop of the total takes the rises counted in the last this-many seconds out again
 SGEMS_LOCK = threading.Lock()       # (the raid loop and the queue's Geto both hand in readings)
-# v34 (Rin's webhook, Dec 7: "+1,979,296 Gems this session (190,445 per hour)" after 8.5 hours of Fire Clan Tier 12;
+# v34 (a member's webhook, Dec 7: "+1,979,296 Gems this session (190,445 per hour)" after 8.5 hours of Fire Clan Tier 12;
 # his log: the total went from 17,000 to 49,000 that whole day). Two changes:
 #  - during raids the gem total used to be picked out of ALL the text read off the window ("the number right of the
 #    longest number"): in a fight other long numbers are up. Now only the currency bar's strip counts (GEM_STRIP,
@@ -3452,7 +3567,7 @@ def gems_tick(sct, rect):
     session_gems(v, now)
     if v is None or (GEMS["last"] is not None and not (GEMS["last"] <= v <= GEMS["last"] + 20000)):
         GEMS["fails"] += 1     # (misread, or gems were spent: ignore it; three in a row: start counting again)
-        # (v63, zinglebob's log: 1,810, the currency after the gems, was the third in a row and the farm's count
+        # (v63, a member's log: 1,810, the currency after the gems, was the third in a row and the farm's count
         #  started from it: "+15,472 in 0m". Now only from a total the session count agrees with, see gems_fit)
         if GEMS["fails"] >= 3 and v is not None and gems_fit(v):
             GEMS.update(start=v, start_t=now, last=v, last_t=now, hist=[(now, v)], fails=0)
@@ -3552,7 +3667,7 @@ GOTO_SPOTS = {"travel": (95 / 1920, 343 / 1080), "curse": (1601 / 1920, 576 / 10
 
 def word_in_piece(text, rect, phrase):
     """v40 (XinRosa's test, Dec 10 01:09: the queue's Geto step clicked the Summon button instead of Travel, the
-    Summon window opened and every click after it went wrong: Mane's stopped queue of Dec 8-9, see fast_missed).
+    Summon window opened and every click after it went wrong: a member's stopped queue of Dec 8-9, see fast_missed).
     The words under those two buttons stand 16 pixels apart, about one text height: the Fast reader sometimes gives
     them as one piece, "Travel Summon", and the middle of that piece is the edge of the Summon button.
     The rectangle of `phrase` inside a piece of text that holds more words than it: by the words' share of the
@@ -3612,7 +3727,7 @@ def behind_sign(sct, rect):
     return False
 
 
-# How high the sign sits in the view: yours at the top (0.04); a camera pushed in by the shop's beams (zinglebob's
+# How high the sign sits in the view: yours at the top (0.04); a camera pushed in by the shop's beams (a member's
 # video) has it lower (0.20: white 0.44, red 0.11-0.16 there; 0.15-0.24 white in the top band). Tried in order.
 SIGN_BANDS = (0.04, 0.12, 0.20)
 
@@ -3733,7 +3848,7 @@ def spot_forget(rect, *names):
             pass
 
 
-# v40 (Mane's log, Dec 8-9: the queue's Geto step, wins used, Geto dead for another minute: the step starts over
+# v40 (a member's log, Dec 8-9: the queue's Geto step, wins used, Geto dead for another minute: the step starts over
 # while the character stands in Curse City. On the Standard reader that went "already in Curse City: through
 # Champion City" 31 times out of 31. After the macro switched his PC to the Fast reader it failed 4 times out of 4:
 # "couldn't read the 'curse city' text: clicking where it normally is", then every reopening the same, "3 steps in a
@@ -3914,7 +4029,7 @@ ANT_TURNS = 40          # (taps of 0.1 s with the left arrow: more than one full
 
 
 def boss_marker_turn(sct, rect, who):
-    """XinRosa, Dec 6 (and Han_troli's video): sometimes the game lands you in Ant Invasion with the camera not in
+    """XinRosa, Dec 6 (and a member's video): sometimes the game lands you in Ant Invasion with the camera not in
     its usual direction, so the Boss marker isn't in view, and the trip was tried again and again. Now the camera
     is turned to the left, a look after every tap (like the search for the Raids sign), until the marker shows;
     then a few small taps bring it to the middle, which is the direction the walk after the warp was made for.
@@ -3975,7 +4090,7 @@ def ant_trip(hwnd, rect, who="Go to gem spot", direct=False):
         if not spot:
             log(f"!! {who}: can't see the Boss marker in Ant Invasion, even after turning the camera all the way "
                 "round")
-            # (for the log: what could be read where the marker should be. Han_troli's log, Dec 6: 15 landings, the
+            # (for the log: what could be read where the marker should be. a member's log, Dec 6: 15 landings, the
             #  marker never once read, also on fresh landings: not only a turned camera)
             seen = [t.strip()[:24] for t, _r in lines_in(sct, rect, (0.03, 0.03, 0.97, 0.75)) if t.strip()][:12]
             log(f"{who}: what it could read in that part of the screen: " + (" | ".join(seen) if seen else "nothing")
@@ -4199,7 +4314,7 @@ def reset_to_champion(sct, hwnd, rect):
             # the window, and the Standard reader when the Fast one misses it.
             travel = travel_button_seen(sct, rect)
             if not travel:
-                # v54 (Fynch's picture of Dec 14: the Holiday Raid's "nothing has changed for 3 minutes ...: Forfeit,
+                # v54 (a member's picture of Dec 14: the Holiday Raid's "nothing has changed for 3 minutes ...: Forfeit,
                 # and in again from the start", and right after it "can't tell what this screen is ... Nothing was
                 # clicked": he stood in the raid and the word Forfeit on the left wasn't read). The same way as for
                 # Travel: the left buttons are read once more by the Standard reader before it gives up.
@@ -4445,7 +4560,7 @@ def raid_buttons(sct, rect):
     return bool(logic.has_phrase(left, "forfeit", 0.85)) and not logic.has_phrase(left, "travel", 0.8)
 
 
-# v41 (Sincy's log and XinRosa's picture, Dec 10): the game can show its buttons as icons only, without their names.
+# v41 (a member's log and XinRosa's picture, Dec 10): the game can show its buttons as icons only, without their names.
 # The macro finds Travel, Auto and the Boss marker by those names: with that UI every landing waited its full 12
 # seconds, the gem farm never found the Boss marker, and a rejoin said "the game didn't finish loading" for two and
 # a half hours. XinRosa: "only normal ui works", and the macro should say so. When the word Travel can't be read on
@@ -4688,7 +4803,7 @@ def travel_wait(sct, rect, town, who, first=8.0):
 
 
 def travel_town_there(sct, rect, town, pt):
-    """v40 (PRTS's log and screenshot, Dec 9: "gem farm: in Ant Invasion, landed after 5.0s", and he stood in Curse
+    """v40 (a member's log and screenshot, Dec 9: "gem farm: in Ant Invasion, landed after 5.0s", and he stood in Curse
     City: "It just randomly teleports to curse city instead of ant invasion ... Sometimes"). travel_fast clicked the
     place where the town's name was read on an earlier trip without looking: when the Travel list sat differently
     (scrolled, another order), that click hit the town next to it, a trip started all the same, and the macro
@@ -5349,7 +5464,7 @@ def rule_tell(raid, key, title, text, hwnd=None):
 
 
 # ---- v44: auto ability off, slot by slot, after the macro's own team switch --------------------------------------
-# (Zhi's wish, XinRosa Dec 10-11. Each champion card on the bar has round arrows: green = it uses its ability by
+# (a member's wish, XinRosa Dec 10-11. Each champion card on the bar has round arrows: green = it uses its ability by
 #  itself, red = it doesn't. Some champions do more with it off. The game puts the arrows back to green for champions
 #  a team switch brings in, so after ITS OWN team switch the macro turns it off again for the slots ticked on
 #  Raids & Paths. Her words: "Must Right click the unit slot to select it > Hover over green arrow > Left click then
@@ -5826,7 +5941,7 @@ def team_switch(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None, 
         close_inventory(force=True)
         return None
     def still(pt):
-        """v64 (alessa's log of Dec 16, V63: "clicking team 4's row didn't put it on", 6 times in 3 raids, then it
+        """v64 (a member's log of Dec 16, V63: "clicking team 4's row didn't put it on", 6 times in 3 raids, then it
         worked on a later try): the window can still be sliding in when its title is first read, and a row worked
         out from that title is then missed. The title is read again until two reads stand within 3 px (2 s at most)."""
         t0 = mono()
@@ -5878,7 +5993,7 @@ def team_switch(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None, 
         got = "same"
     else:
         for attempt in range(3):
-            # (alessa, Dec 17: "it clicks right on the edge of the team 4 button so the game doesn't register it ...
+            # (a member, Dec 17: "it clicks right on the edge of the team 4 button so the game doesn't register it ...
             #  1 pixel above it would be perfect": a click that didn't take is tried a little higher in the row, 9
             #  then 18 px; a row is 66 px tall and the place is its middle on her screen, so that stays inside it)
             click_at(row[0], row[1] - int(9 * s * attempt))
@@ -6471,13 +6586,13 @@ HOLIDAY_PARTS = [
      "keys": [[0.0, "w", 1.027], [1.777, "w", 1.271], [1.777, "d", 1.271], [4.208, "w", 1.2], [4.208, "a", 1.2],
               [5.972, "w", 1.096]]},
     {"area": 2, "skull": 0, "keys": [[0.0, "w", 5.511]]},
-    # v51 (XinRosa, Dec 13 14:48, after Thomas's report "not auto attacking last enemy before hill": his team stood
+    # v51 (XinRosa, Dec 13 14:48, after a member's report "not auto attacking last enemy before hill": his team stood
     # short of area 4's last enemy: "in part 5 make W 0.1 longer and at the start of part 6, make W 0.1 shorter ...
     # this way its like same results right? if it goes wrong we can revert"): part 5's W was 5.323, part 6's first
     # W was 2.269 (it ends 0.1 s earlier now; it starts when it did, and every key after it is where it was).
-    # v52 (XinRosa, Dec 14 00:09, after Jay's runs on V51, "its 1 step out of the circle": another 0.1 s on top, "Yup.
+    # v52 (XinRosa, Dec 14 00:09, after a member's runs on V51, "its 1 step out of the circle": another 0.1 s on top, "Yup.
     # 1- yes ill test it"): part 5's W 5.423 -> 5.523, part 6's first W 2.169 -> 2.069. 0.2 s from her recording now.
-    # v53 (XinRosa, Dec 14 00:34, Jay on V52: "legit looks the same": "ok make it 0.2 the W longer but reduce 0.2 W
+    # v53 (XinRosa, Dec 14 00:34, a member on V52: "legit looks the same": "ok make it 0.2 the W longer but reduce 0.2 W
     # for part 6 after the A"): part 5's W 5.523 -> 5.723, part 6's first W 2.069 -> 1.869. 0.4 s from her recording.
     # v55 (XinRosa, Dec 14 01:14: "the last change was 0.2 was too much.. make it 0.1 instead of 0.2"): the last step
     # is 0.1 s, not 0.2: part 5's W 5.723 -> 5.623, part 6's first W 1.869 -> 1.969. 0.3 s from her recording.
@@ -6539,7 +6654,7 @@ HOLIDAY_PARTS = [
               [1.357, "q", 0.128], [1.774, "q", 0.124], [2.661, "w", 1.121], [3.987, "a", 0.133],
               # v48 (XinRosa, Dec 12 16:16: "for boss part, make it hold W more for 0.2 seconds at the end", so the top
               # crystal of the Blizzard isn't above the screen): the last W 0.528 -> 0.728 s, the look 0.2 s later.
-              # v63 (XinRosa, Dec 15 04:54, after zinglebob's video of a Blizzard where the camera stayed pulled in
+              # v63 (XinRosa, Dec 15 04:54, after a member's video of a Blizzard where the camera stayed pulled in
               # on the character for 3 minutes: "You see after that A? There's a W after it, it should be DELAYED
               # after the boss dies, because I think if you W there while boss is alive, it will go under him and
               # camera will get blocked by his huge body"): that W (0.728 s) is "late": played once the boss is
@@ -6869,7 +6984,7 @@ def holiday_bar(img):
             elif got[i] == was[i]:
                 agreed[i] = got[i]          # (two reads in a row say it)
             elif i == 0 and was[0] is not None and abs(got[0] - was[0]) <= HOLIDAY_SKULL_STEP:
-                # v63 (oasis's log, Dec 15: 5 of his 20 Holiday raids were left with "the top bar is at area 3/9
+                # v63 (a member's log, Dec 15: 5 of his 20 Holiday raids were left with "the top bar is at area 3/9
                 # already (skull None): part 3's moment has passed"; on his PC this reader reads the bar, and his
                 # team kills so fast that the skull never read the same twice in a row on its way from 11 to 0, so it
                 # was never told and part 3, "the skull in area 2 down to 4", never saw its moment): two reads in a
@@ -8555,7 +8670,7 @@ def holiday_chest_walk(cfg=None):
 
 
 def holiday_prompt_says(sct, rect, tries=3):
-    """v64 (alessa's clip and log of Dec 17 00:25, Holiday Raid, Small chest + Loot team): which chest the game's E
+    """v64 (a member's clip and log of Dec 17 00:25, Holiday Raid, Small chest + Loot team): which chest the game's E
     prompt is for right now: "small" ("Chest / Open"), "big" ("Big Chest / Open") or None (no prompt read), from a
     few reads (sight_prompt, as at Fire Clan's chests)."""
     for i in range(tries):
@@ -8630,7 +8745,7 @@ def holiday_chest_step(sct, rect, who="Holiday Raid"):
         pause(0.4)
         new = holiday_chests_now(sct, rect)
         if new is None and mode != "both":
-            # (v64, alessa's clip of Dec 17 00:25: one step from the small chest the game's E prompt "Chest / Open"
+            # (v64, a member's clip of Dec 17 00:25: one step from the small chest the game's E prompt "Chest / Open"
             #  stands on it, the chests weren't placed any more, and the small chest was left. Now: a longer look;
             #  then the prompt's own words: the small chest's -> E here; the big chest's -> never E; none read
             #  after a step sideways -> that step's length tells where they are (twice at most))
@@ -9617,7 +9732,7 @@ def holiday_raids(hwnd, rect, tier, losses_most=None):
     in a row, Return was clicked. ("forfeit", raids): it stopped somewhere in a raid (stuck for 3 minutes, a moment
     missed) and left it with Forfeit: it stands in Champion City. ("failed", raids): something else (the log says)."""
     raids = streak = 0
-    # v66 (Denn_8's log of Dec 16, V63, F4 with the Holiday Raid: a tier picked on the Discord panel answered "from
+    # v66 (a member's log of Dec 16, V63, F4 with the Holiday Raid: a tier picked on the Discord panel answered "from
     # the next time the macro goes into Holiday Raid" and Retry went on with the old tier, raid after raid): the
     # Holiday Raid takes the panel's tier like the other raids do. The panel sees this raid as the one running
     # (QUEUE raid_key), and after the raid that is running the results window's Return is clicked
@@ -10631,7 +10746,7 @@ def raid_in(sct, hwnd, rect, who, again=False):
             "looked at again after part 1)")
         AUTO_VERIFY.update(at=mono() + 1.0, who=who, blue=None, tries=AUTO_VERIFY_TRIES, gate=False)
     elif on is None:
-        # v40 (divine, Dec 9: started with F7, 11 raids fine, "then when it switched to gem farm and back to raid"
+        # v40 (a member, Dec 9: started with F7, 11 raids fine, "then when it switched to gem farm and back to raid"
         # auto attack was off and every raid after it was lost; XinRosa: "everytime it enters raid for the first
         # time it checks for auto attack if its on ... if not it shud turn it on"): whatever was read or pressed
         # here, the button is looked at again after part 1 (as it always was after the T on a grey button), and T
@@ -10642,7 +10757,7 @@ def raid_in(sct, hwnd, rect, who, again=False):
     elif on:                                    # (after Geto it's already on: no T)
         log(f"{who}: auto attack is on (Auto button blue, {blue:.2f})")
         log(f"{who}: in the raid")
-        # (v40: looked at again after part 1 here as well: "on" read at this moment was wrong in divine's log)
+        # (v40: looked at again after part 1 here as well: "on" read at this moment was wrong in a member's log)
         AUTO_VERIFY.update(at=mono() + 1.0, who=who, blue=AUTO_OFF_USUAL, tries=AUTO_VERIFY_TRIES, gate=False)
     else:
         log(f"{who}: auto attack is off ({blue:.2f}): T")
@@ -10724,7 +10839,7 @@ GETO_RESPAWN = 300                      # seconds from his death until he is bac
 GETO_CLAIM = 130                        # v63: seconds from his death the rewards are waited for (was 180)
 GETO_FIRST_WAIT = 60                    # v63: his timer not known yet (first trip): he is waited for if back within this
 GETO_TRIP = 30                          # v63: seconds the trip from the gem farm to him takes until it has been timed
-#                                         (zinglebob's log of Dec 15: 29 to 30 s, every time). Each trip from the farm is timed:
+#                                         (a member's log of Dec 15: 29 to 30 s, every time). Each trip from the farm is timed:
 GETO_TRIPS = []                         # v63: the last 3 trips from the gem farm, seconds (geto_lead takes the longest)
 GETO_EARLY = 10                         # v63 (XinRosa: "by time it reaches there geto spawn would be 10 secs remaining")
 
@@ -10748,7 +10863,7 @@ def geto_soon():
     """Worth going to Geto now: he is back, or will be once the trip is done. Not known yet: True.
     v63 (XinRosa, Dec 15: "Is wait time necessary if it knows when to spawn and calculates by itself"): your wait
     (Queue page, "wait for him if he's back within 60 seconds") is gone. It used to send the macro there up to 45 +
-    60 s early, to stand and wait (zinglebob's log: there with 1:07 left, "not waiting", and straight back). Now,
+    60 s early, to stand and wait (a member's log: there with 1:07 left, "not waiting", and straight back). Now,
     with his timer known, it goes when it gets there as he is back: the same moment as during a gem farm."""
     return geto_due()
 
@@ -10799,7 +10914,7 @@ def respawn_time(lines):
 
 
 def geto_tag_left(sct, rect, lines):
-    """v63 (zinglebob's log of Dec 15: "Spirit User" was read and the "Respawns in 3:22" under it wasn't, so the macro
+    """v63 (a member's log of Dec 15: "Spirit User" was read and the "Respawns in 3:22" under it wasn't, so the macro
     took it for the wrong spot and walked to him again, three times): the place under his name, read again three times
     as big, by the reader in use and then by the Standard reader. Seconds or None. Not his name over the health bar at
     the top (the fight), and every 2 seconds at most."""
@@ -10873,7 +10988,7 @@ AUTO_BLUE = 0.085     # how blue the Auto button must be to count as on (see aut
 AUTO_TOO_BLUE = 0.5   # v40: more blue than this above the word "Auto" isn't the button (see auto_attack_on)
 
 
-# v40 (Gosey's son's logs, Dec 9: on his PC the one Standard read that finds the word "Auto" takes 5 to 26 s at
+# v40 (a member's logs, Dec 9: on his PC the one Standard read that finds the word "Auto" takes 5 to 26 s at
 # every start of a raid; XinRosa: fine "as long it doesnt affect speed of everyone and only benefit the slow pcs").
 # The word's place is remembered per PC and window size (spots.json), with a small picture of its white letters.
 # From then on the check first looks whether those letters are still exactly there (a few pixels compared, no
@@ -11042,10 +11157,10 @@ def auto_attack_on(sct, rect):
            "width": size, "height": int(size * 0.75)}
     hsv = cv2.cvtColor(grab(sct, box), cv2.COLOR_BGR2HSV)
     blue = float((cv2.inRange(hsv, (85, 110, 110), (115, 255, 255)) > 0).mean())
-    # (off reads 0.02 to 0.04; on reads 0.14 to 0.29 depending on the PC. The line used to be at 0.14: on muradlego's
+    # (off reads 0.02 to 0.04; on reads 0.14 to 0.29 depending on the PC. The line used to be at 0.14: on a member's
     #  PC "on" is exactly 0.14, so it was taken for off, T was pressed again and that switched it off for the raid)
     if blue > AUTO_TOO_BLUE:
-        # v40 (divine's log, Dec 9 03:00:35: "auto attack is on (Auto button blue, 0.64)" as his raid came up after the
+        # v40 (a member's log, Dec 9 03:00:35: "auto attack is on (Auto button blue, 0.64)" as his raid came up after the
         # gem farm; it was off, as at every one of his other entries (0.02). Nothing was pressed, area 1 was never
         # cleared, and that raid and every Retry after it were lost). The switched-on button reads 0.11 to 0.29:
         # this much blue above the word isn't the button (something blue is there instead): not read.
@@ -11122,7 +11237,7 @@ def set_auto_attack(sct, rect, want, who, was=None):
     return on == want
 
 
-# v41 (Pulse's and damwyd's logs, Dec 8-9: "no health bar yet" on every visit to Geto, on both PCs; one visit was
+# v41 (members' logs, Dec 8-9: "no health bar yet" on every visit to Geto, on both PCs; one visit was
 # given up while the screen said "In combat | 348DPS"). His bar was only known by reading its name and its numbers.
 # It is also known by its look now, in the 1280x720 window, where it always sits at the same place: a long bar under
 # the top of the window, light blue where he has health left and dark blue where he doesn't, with its yellow
@@ -11561,7 +11676,7 @@ def geto_run(hwnd, rect, who="Geto", in_champion=False, give_up_at=None, timed_f
             loot_switch(sct, rect, "loot", who, hwnd=hwnd)
             focus(hwnd)
         # the rewards come by themselves up to ~2 min after he dies: wait that long (from his death).
-        # (v63, zinglebob's log of Dec 15: the chest was out of reach and no rewards came in the 3 minutes it waited
+        # (v63, a member's log of Dec 15: the chest was out of reach and no rewards came in the 3 minutes it waited
         #  (it was 180): 2 min 10 s now, then back to the gem farm)
         claim_for = GETO_CLAIM - (just_died or 0)
         # E a few times anyway, E whenever the chest's "E Open" shows; the rewards come by themselves too
@@ -12589,7 +12704,7 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
         # at the boss, so no trip (it used to travel "to" Ant Invasion from Ant Invasion: about 50 s, every time)
         if spot == "ant_boss" and mono() - GEM_STOOD["t"] < 20:
             log("Queue: gem farm: still standing at the boss in Ant Invasion: no trip, farming on")
-            # v63 (oasis's log, Dec 15: the second gem step in a row "still standing at the boss" turned on "Farm
+            # v63 (a member's log, Dec 15: the second gem step in a row "still standing at the boss" turned on "Farm
             # sway" (his F6 farm: A 1s, D 1s) instead of the Ant Invasion farm, and 10 minutes later the stuck alert
             # said "No camp done": the last gem step's end had put his F6 farm mode back, and only the trip
             # (gem_trip) sets the Ant Invasion one): set here too
@@ -13803,7 +13918,7 @@ OCR_FIX = ("Fix: 1) install Microsoft's Visual C++ package (https://aka.ms/vs/17
 
 
 def crash_watch():
-    """v37 (MINH's log, Dec 8: twenty starts in a row ended at "Loading OCR..." with no word why; a Python error in
+    """v37 (a member's log, Dec 8: twenty starts in a row ended at "Loading OCR..." with no word why; a Python error in
     the window or a thread was never written down either). From now on: an error nothing caught, in any thread,
     goes into the log with where it happened; a hard crash (the screen reader's engine taking Python down with it)
     is written by Python itself into crash.txt, and the next start puts the gist of it into the log."""
@@ -14028,14 +14143,14 @@ def read_hud(img, read=None, fast=None):
 # Standard reader read nothing. The shapes below were cut from those pictures (0 to 6 and "/"), the 7 from her first
 # Curse City raid with the Fast reader (where it had come out as "not read", as it should).
 # v41: the 8 and the 9 from her Marines pictures (Dec 10: marines_skull_8, two with a 9). Checked on all 122
-# pictures kept so far (hers, Denn's): nothing that was told before is told differently, the smallest lead of a told
+# pictures kept so far (hers, a member's): nothing that was told before is told differently, the smallest lead of a told
 # digit over the next best is 0.24.
 BAR_PILLS = {"skull": (540, 48, 569, 72), "area": (726, 48, 763, 72)}      # the text part of the two pills
 BAR_GW, BAR_GH = 12, 16          # every piece is brought to this size before it is compared
 BAR = {"shapes": None, "titles": None, "bad": False, "misses": 0, "told": False}
 # how well a piece must fit: the title's picture; a digit's shape (a 0 more strictly); its lead over the next best
 # shape; the stage's number at the end of the title and its lead over the other two numbers.
-# v41 (Denn_8's 24 pictures: his PC draws the game's text a touch differently). Until V40 these were 0.85 / 0.82 /
+# v41 (a member's 24 pictures: his PC draws the game's text a touch differently). Until V40 these were 0.85 / 0.82 /
 # 0.90 / 0.12 and the stage was the title picture that fitted best as a whole. On his PC that left "Raid - Boss"
 # unknown (it fits at 0.84), a 6 on the skull untold (0.80, the next best shape 0.63) and "Stage 3" ahead of "Stage 1"
 # by 0.011 only, so his PC was sent back to the Standard reader for the whole bar (bar_weak). Now: 0.82 / 0.78 /
@@ -14181,7 +14296,7 @@ def bar_glyphs(gray, which, dx=0, dy=0):
 
 def bar_unmerge(gray, pieces, dx=0, dy=0):
     """v41: the area counter's first digit and its slash come out as ONE bright piece when they touch: the 2 of
-    "2/3" on Denn_8's PC (two of his pictures), and "2/4" in XinRosa's Marines clip of Dec 10 whenever the orange
+    "2/3" on a member's PC (two of his pictures), and "2/4" in XinRosa's Marines clip of Dec 10 whenever the orange
     roof stood behind the pill (3 seconds of it in stage 2). Exactly that case is cut apart here: two tall pieces,
     the first as wide as two characters, the second a character. The wide one is cut at its darkest column and the
     three pieces are given back, left to right; each still has to fit a known shape as well and as clearly as any
@@ -14308,7 +14423,7 @@ def bar_shapes(img):
 
 # --- v40: the tier list by its shapes -----------------------------------------------------------------------------
 # The raid menu's list of tiers ("Tier 12", "Tier 13" ...) was read by the Standard reader at every step of the
-# scroll: 4 to 6 s a look on a slow PC, up to 99 s to reach a tier the first time (Gosey's son's logs, Dec 9). In the
+# scroll: 4 to 6 s a look on a slow PC, up to 99 s to reach a tier the first time (a member's logs, Dec 9). In the
 # 1280x720 window the names are always the same letters at the same place, so they are told by their shapes:
 #   - the word "Tier" is looked for by its picture down the column where the names stand (and 42 pixels further
 #     right, where a locked row's name stands behind its padlock);
@@ -14493,9 +14608,9 @@ def bar_as_lines(hud):
     return lines
 
 
-# v40 (Denn_8's pictures, Dec 10: 24 screenshots his macro kept in Curse City). On his PC the game's text is drawn
+# v40 (a member's pictures, Dec 10: 24 screenshots his macro kept in Curse City). On his PC the game's text is drawn
 # a little differently: the bar's title fits its known picture at 0.88-0.90 where XinRosa's 52 pictures fit at
-# 0.97-1.00 (one frame in Fire Clan at 0.90), and Mane's PC behaves like hers. That is enough to break the shapes
+# 0.97-1.00 (one frame in Fire Clan at 0.90), and a member's PC behaves like hers. That is enough to break the shapes
 # there: "Raid - Boss" fits at 0.837, under the 0.85 it needs (so every boss stage waited for the Standard backup:
 # 25 s on his PC); the 2 of "2/3" touches the slash and can't be told (his Marines stages stood 20 s at area 2);
 # a 6 on the skull fits at 0.80; and "Stage 3" beats "Stage 1" by only 0.01. A PC whose first BAR_WEAK_LOOKS
@@ -14568,7 +14683,7 @@ def fast_hud(img, read=None):
 
 # --- v38: the "Fast" reader ---------------------------------------------------------------------------------------
 # "Standard" is the reader the macro has always had (RapidOCR): accurate, but heavy: on a slow laptop one look at the
-# screen takes 3 to 80 seconds (Gosey's son, ShallowGamer, MINH, Mane: Dec 8) and it takes the processor away from
+# screen takes 3 to 80 seconds (members: Dec 8) and it takes the processor away from
 # the game. "Fast" is the text reader that comes with Windows (Windows.Media.Ocr): far lighter.
 #   - Python reaches it through the "winrt" packages (PyPI, the place the macro's other packages come from); the
 #     macro gets them by itself, once (fast_prepare). Windows must have its English reading pack ("no_language").
@@ -15120,18 +15235,18 @@ def reader_apply(cfg, quiet=False):
 
 # v38: "Let the macro pick the reader for this PC" (Customize page, on unless switched off). The macro starts with
 # the Standard reader. A PC on which reading the whole window takes over PICK_SLOW seconds, PICK_LOOKS looks in a
-# row, is too slow for it (Gosey's son 10 to 80 s a look, ShallowGamer 11 to 13 s, Mane 2 to 3 s with spikes of 7:
+# row, is too slow for it (a member 10 to 80 s a look, a member 11 to 13 s, a member 2 to 3 s with spikes of 7:
 # their raids ran out of time): the macro switches to Fast, saves that, and says so in the log, on the page (with
 # Undo) and in Discord, with the time it measured. It never switches back by itself, and after Undo (or once a
 # reader was picked by hand) it never switches again: "Let the macro pick" is off then.
-PICK_SLOW = 2.0          # (XinRosa, Dec 9: 2, not 3: Mane's laptop read in 1.6 to 2.8 s and lost 4 of 5 raids)
+PICK_SLOW = 2.0          # (XinRosa, Dec 9: 2, not 3: a member's laptop read in 1.6 to 2.8 s and lost 4 of 5 raids)
 PICK_LOOKS = 5
 PICK = {"slow": 0, "sum": 0.0, "told": None, "backup_at": -1e9, "backup_told": -1e9}
 BACKUP_AFTER = 12.0      # seconds of looking without a known raid screen before the Standard reader has a look too
 BACKUP_EVERY = 20.0      # ...and at most this often
 # v39: only the time the macro was LOOKING counts towards BACKUP_AFTER. While a path part is walked (or any other
 # job runs) nothing is looked at, so after a 13 s walk the clock said "nothing recognised for 13 s" and the Standard
-# reader was called for nothing: 0.7 s on a quick PC, 3 to 7.5 s on a slow one (zinglebob's, PRTS's and Mane's logs,
+# reader was called for nothing: 0.7 s on a quick PC, 3 to 7.5 s on a slow one (a member's, members' logs,
 # Dec 8-9). A stretch of more than BACKUP_GAP seconds without any look is such a job and isn't counted.
 BACKUP_GAP = 2.5
 LOOKED = {"end": None, "gaps": []}       # when the last look ended; the recent stretches without a look (from, to)
@@ -15206,7 +15321,7 @@ def reader_pick(read_secs):
 
 
 def stage_coming(brain, now):
-    """v41 (Denn_8's and Gosey's son's logs, Dec 9: Standard backups of 16 to 40 s on their PCs). True while the
+    """v41 (members' son's logs, Dec 9: Standard backups of 16 to 40 s on their PCs). True while the
     macro is waiting for the stage it asked for itself: it clicked Next Stage or Retry (or picked the card) and the
     game is loading. Nothing is recognised then because there is nothing to recognise, and on a slow PC that takes
     longer than BACKUP_AFTER: the Standard reader was called right when the stage began, and the stage's first keys
@@ -15435,7 +15550,7 @@ def find_yellow(img):
     mask = (r > 230) & (g > 190) & (b < 90)
     if mask.sum() < 800:
         return None
-    # v40 (Jay's report and log, Dec 9-10, Fast reader: "it seems to be trying to press retry on the gold currency",
+    # v40 (a member's report and log, Dec 9-10, Fast reader: "it seems to be trying to press retry on the gold currency",
     # "Retry did not take: clicking it again" 14 times). The middle of ALL the yellow was clicked. A raid that gives
     # five rewards (his: gems, the finger, the key that dropped, medals, gold) has the yellow Gold coin in the fifth
     # box, right above the Retry button and inside this area: the middle of the coin and the button together is the
@@ -15461,7 +15576,7 @@ def red_share(img):
     return float(((r > 200) & (g < 125) & (b < 110) & (r - g > 100)).mean())
 
 
-# v64 (David's log of Dec 16, V63: "ScreenShotError: Windows graphics function failed (no error provided): BitBlt"
+# v64 (a member's log of Dec 16, V63: "ScreenShotError: Windows graphics function failed (no error provided): BitBlt"
 # once a second for 14 minutes, then again for 17: the character stood where the last walk ended. Windows refuses
 # screen pictures while the PC is locked, the screen is off or asleep, or a secure window is in front). Now a refused
 # picture is tried once more with a fresh connection to the screen (an old one can break while a fresh one works);
@@ -18376,6 +18491,9 @@ def items_watcher():
                             or (idle is not None and now - idle > ITEMS_IDLE)):
                         ITEMS["thread"] = None
                         return
+                if KEYS_PLAYING["on"]:
+                    time.sleep(ITEMS_EVERY)     # (v67: a recorded part is playing: its keys go first)
+                    continue
                 hwnd = due["hwnd"]() if callable(due["hwnd"]) else due["hwnd"]
                 rect = client_rect(hwnd) if hwnd else None
                 hit = False
@@ -20037,7 +20155,7 @@ def auto_verify_due(sct, rect, brain, actions):
 
 
 def auto_verify_after_loss(result):
-    """v40 (divine's night, Dec 9: one wrong look at the Auto button on the way in, and 30 raids in a row were lost
+    """v40 (a member's night, Dec 9: one wrong look at the Auto button on the way in, and 30 raids in a row were lost
     on time, 03:05 to 05:38, because a Retry never looks at it). A raid that was just counted as lost: in the next
     one, once its part 1 is played and it waits for area 2 (the same moment as after a way in), the Auto button
     is looked at and T is pressed if auto attack is off. Nothing is done on the results or loading screen."""
@@ -20482,7 +20600,7 @@ def look(sct, runner, brain, cfg, shot=False):
         look_ended()
 
 
-# v40 (Denn_8's log, Dec 9 22:10-22:23, his first Marines raids on the Fast reader): in every stage the wait for
+# v40 (a member's log, Dec 9 22:10-22:23, his first Marines raids on the Fast reader): in every stage the wait for
 # area 2 ended after 20 s with "can't see area 2 opening". V40 answered with a patch: in Marines the whole top bar
 # was read by the Standard reader on every look. His pictures then showed it was his PC (it draws the game's text
 # differently, see bar_weak), not Marines.
@@ -22111,7 +22229,7 @@ def main():
                 if (brain.known_at is not None and mono() - brain.known_at > INVENTORY_LEFT_AFTER
                         and mono() - inv_closed > INVENTORY_LEFT_AFTER and img is not None and rect
                         and inventory_x_there(img)):
-                    # v59 (Hachimi's log and picture of Dec 14, V57, Curse City, Small chest with a Loot team: the
+                    # v59 (a member's log and picture of Dec 14, V57, Curse City, Small chest with a Loot team: the
                     # Inventory window stood open after the Main team was put back, no raid screen was recognised
                     # under it, and "Small chest: opening the Results window to Retry" came 598 times in four
                     # hours). No raid screen for a while and the Inventory's red X is on the screen: it is closed

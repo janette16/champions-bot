@@ -63,7 +63,7 @@ def _get(url, timeout=10):
         return resp.read()
 
 
-# v41 (Sincy, Dec 10: "version 40 couldn't be installed (PermissionError): still on version 39", his macro in an
+# v41 (a member, Dec 10: "version 40 couldn't be installed (PermissionError): still on version 39", his macro in an
 # ordinary folder in Downloads; it went through after he restarted the PC). Windows refuses to write or swap a file
 # while something else holds it: an antivirus looking at the fresh download, a copy of the macro that is still
 # closing. That usually lasts a moment, so each file is tried again for up to BUSY_FOR seconds before the update is

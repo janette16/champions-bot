@@ -42,7 +42,7 @@ DEFAULT_CONFIG = {
     "boss_nudges": 0,             # ...at most this many steps (your units chase the mini boss anyway: keep it low)
     "unit_names": ["Soulbreaker", "Lightning Assassin", "Medical Ninja", "Water Goddess", "Cursed Vessel"],  # your team: the chests spawn by them
     "red_limit": 0.15,            # share of the arena floor tinted red = enemies still left in the area (never move on)
-    "heal_wait": 0,               # seconds to wait before clicking Next Stage into the boss (a healer's skill); 0 = off
+    "heal_wait": 0,               # retired, ignored even when an older file still contains it
     "chests": "small",            # "small" (default): no E at all, straight to Retry; "both": E for both chests
                                   # after the boss (no raid key: the Robux popup switches it to "small" by itself)
     "big_chest_wait": 45,         # seconds to try for the big chest (it needs a key) before retrying anyway
@@ -591,7 +591,7 @@ CONFIRM_SPOT = (0.549, 0.598)             # the green Retry of the "Retry Raid?"
 # the 1280x720 window; both 548-583 down): the last resort is the middle of that strip now. On her three pictures of
 # those windows it is yellow; Next Tier starts 36 pixels to its right, a lost raid's Return ends 39 to its left.
 RETRY_SPOT = (0.5234, 0.786)
-# v51 (Jay's log and screenshots, Dec 13, V50, Fast reader, Curse City, Both chests, Loot team, no raid key: "the macro
+# v51 (a member's log and screenshots, Dec 13, V50, Fast reader, Curse City, Both chests, Loot team, no raid key: "the macro
 # is getting confused ... its just alternating clicking on the units", "Retry did not take: clicking it again" 103
 # times, six minutes the first time). The Results window had not opened, so Retry was to be clicked on the RAID
 # COMPLETED banner at the top. Its buttons are Return (red), Retry (yellow, in the MIDDLE) and Next Tier > (green, on
@@ -625,7 +625,7 @@ def banner_retry(lines, size):
     if not (back[0] < title[0] - 0.05 * w and 0.02 * h < back[1] - title[1] < 0.2 * h):
         return None                 # (Return is left of the title's middle and just under it, or it is something else)
     return int(round(back[0] + BANNER_RETRY * (title[0] - back[0]))), int(back[1])
-# v40 (Gosey's son's logs, Dec 9: "Retry did not take: clicking it again" after every raid on his slow PC, although
+# v40 (a member's logs, Dec 9: "Retry did not take: clicking it again" after every raid on his slow PC, although
 # the question's green Retry had been clicked: his results screen is simply still up 4 s later, while the raid
 # loads). Once the green Retry was clicked, the raid IS being restarted: the yellow Retry is left alone for this
 # long. Still on the results screen after that: it is clicked again, as it always was.
@@ -716,6 +716,7 @@ def merged_config(user):
             cfg[key].update(value)
         else:
             cfg[key] = value
+    cfg["heal_wait"] = 0  # Ignore legacy delays in memory without rewriting saved settings.
     cfg["walk_scale"] = 1.0   # (the Walking speed setting is gone: everyone walks at the same speed, as recorded)
     return cfg
 
@@ -1299,7 +1300,6 @@ class Brain:
         self.retry_miss = 0        # v51: how often "Retry did not take" was said at this raid's end
         self.route_mode = None     # "consistent" / "speedrun": taken from the config when the raid starts
         self.raid_kind = "curse"   # "curse" / "fire": taken with it (see section)
-        self.heal_from = None      # when the heal wait before Next Stage began
         self.path_mode = "1"       # Curse City path ("1" / "2"): taken from the config when the raid starts
         self.count_seen = None     # last enemy count and when it last changed (to spot a stuck character)
         self.count_at = None
@@ -1453,9 +1453,9 @@ class Brain:
         if has_phrase(lines, "stage completed", 0.85):
             return []
         # after picking a card the Next Stage button can be there without its text being read
-        if self.picked_at is not None and now - self.picked_at < 20 + float(self.cfg.get("heal_wait", 0) or 0):
+        if self.picked_at is not None and now - self.picked_at < 20:
             spot = obs.green()
-            if spot and not self.heal_hold(now) and self._cool("next", now, 2.0):
+            if spot and self._cool("next", now, 2.0):
                 self.note("Next Stage button (found by its colour): clicking it")
                 return self.after_next(obs, spot)
         chest = self.stage == "boss" and bool(self.chest_prompt(lines))  # "E  Chest / Open" appears next to you
@@ -1700,7 +1700,7 @@ class Brain:
             spot = (int(RETRY_SPOT[0] * w), int(RETRY_SPOT[1] * h))
             seen = [f"{t.strip()[:20]!r} at {center(r)[0]},{center(r)[1]}" for t, r in obs.lines
                     if phrase_score("return", normalize(t)) >= 0.8 or phrase_score("raidcompleted", normalize(t)) >= 0.8][:3]
-            # v40 (zinglebob's and Mane's logs, Dec 8-9, Fast reader): this used to be written the moment the RAID
+            # v40 (members' logs, Dec 8-9, Fast reader): this used to be written the moment the RAID
             # COMPLETED banner showed without a readable Retry, although the macro went on to open the Results
             # window and clicked the real Retry there. It is written only when this spot is really clicked now.
             guess = ("Retry button not found by text or colour: clicking where it normally is"
@@ -1709,7 +1709,7 @@ class Brain:
             self.retry_at = now
             self.retry_miss = getattr(self, "retry_miss", 0) + 1
             if not window and self.retry_miss % RETRY_MISSES == 0:
-                # v51 (Jay's log: the same click every 4 s for six minutes): it is not repeated for ever. Every
+                # v51 (a member's log: the same click every 4 s for six minutes): it is not repeated for ever. Every
                 # third time, with no Results window up, the Results button (left) instead: from the big window
                 # Retry is found by its word or its colour.
                 res = has_phrase(lines, "results", 0.85)
@@ -1731,7 +1731,7 @@ class Brain:
             if self.res_open_at is None:
                 self.res_open_at = now
             if now - self.res_open_at >= 10.0 and self.res_clicks == 0:
-                # v51 (Jay's log, 14:20: "The Results window didn't open: clicking Retry on the banner instead"
+                # v51 (a member's log, 14:20: "The Results window didn't open: clicking Retry on the banner instead"
                 # without one click on Results before it: the ten seconds had started earlier in the raid and were
                 # over). It never gives up on the Results window before it has clicked its button: the ten seconds
                 # start again, with the wait before the first click already done.
@@ -1816,7 +1816,7 @@ class Brain:
         raid = (RAID_NAMES[named] if named else self.raid_label()) if total else None
         own_path = (named or self.raid_kind) in RAID_SECTIONS      # (a raid with one path of its own: "Default")
         tier = None   # "Curse City (Tier 10)" on the Results window (OCR may read a 0 as O)
-        # v40 (zinglebob's and XinRosa's Discord updates, Dec 9: "Curse City Tier 8" over a picture saying Tier 14,
+        # v40 (a member's and XinRosa's Discord updates, Dec 9: "Curse City Tier 8" over a picture saying Tier 14,
         # "Tier 6" over Tier 13, both on the Fast reader). Windows' reader gives that line as "Curse" and "13)": it
         # never reads "(Tier" there (her reader comparison, every zoom). The number came from the green button
         # under it, "Next Tier >", with the arrow read as a digit. So: that button never counts, and on the Fast
@@ -1895,7 +1895,7 @@ class Brain:
         if any("chosen" in normalize(c["text"]) for c in cards):
             self.picked_at = self.picked_at or now
             spot = obs.green()
-            if spot and not self.heal_hold(now) and self._cool("next", now, 2.0):
+            if spot and self._cool("next", now, 2.0):
                 self.note("Card chosen: clicking Next Stage (found by its colour)" + self.pick_took(now))
                 if self.next_spot is None:
                     self.next_spot = (spot[0] / obs.size[0], spot[1] / obs.size[1])
@@ -1953,11 +1953,8 @@ class Brain:
         """Right after the card click: Next Stage at once, where it was clicked last time (the button is always in
         the same place), without waiting for the next look at the screen. A few quick clicks; if they come too
         early or the card didn't take, nothing is there to click and the usual way goes on (it sees the button and
-        clicks it). Not before the button was seen once since the macro started, and not when a heal wait is set
-        before the boss."""
+        clicks it). Not before the button was seen once since the macro started."""
         if self.next_spot is None or not self.cfg.get("quick_next", True):
-            return []
-        if self.stage == 3 and float(self.cfg.get("heal_wait", 0) or 0) > 0:
             return []
         now, (w, h) = obs.now, obs.size
         if isinstance(self.stage, int):          # (as after any Next Stage click: the next stage is expected now)
@@ -1989,7 +1986,7 @@ class Brain:
         (w, h), (bx, by) = obs.size, self.next_spot
         if abs(spot[0] / w - bx) > 0.12 or abs(spot[1] / h - by) > 0.10:
             return None
-        if self.heal_hold(obs.now) or not self._cool("next", obs.now, 2.0):
+        if not self._cool("next", obs.now, 2.0):
             return []
         self.note(("Fight Boss" if self.expect == "boss" else "Next Stage") + " is still on the screen after the quick "
                   "click (found by its colour): clicking it")
@@ -2041,17 +2038,6 @@ class Brain:
         return [("fastpick", self.fast_job, "Fast Cards Pick")]
 
     # -- next stage --
-    def heal_hold(self, now):
-        """Wait before clicking Next Stage, so a healer (e.g. Aqua's auto skill) heals the team first. The game keeps
-        running while the Next Stage button is up. Tune: heal_wait seconds; only before the boss (after stage 3)."""
-        wait = float(self.cfg.get("heal_wait", 0) or 0)
-        if wait <= 0 or self.stage != 3:
-            return False
-        if self.heal_from is None:
-            self.heal_from = now
-            self.note(f"Waiting {wait:g}s before the boss so your team can heal")
-        return now - self.heal_from < wait
-
     def next_real(self, obs, nxt):
         """The words "Next Stage" were read: is that the button? nxt = (text, rect) as has_phrase gives it.
         v43 (a member's log, Dec 10 17:22:50, Marines, the Fast reader, the game inside the macro window: in the
@@ -2107,8 +2093,6 @@ class Brain:
         return False
 
     def on_next(self, obs, spot):
-        if self.heal_hold(obs.now):
-            return []
         if not self._cool("next", obs.now, 2.0):
             return []
         to_boss = self.stage == 3 or (self.stage is None and self.expect == "boss")     # (v48: its words before the boss)
@@ -2141,7 +2125,6 @@ class Brain:
             same = self.stage
             self.note(("(the boss stage" if same == "boss" else f"(stage {same}") + " hadn't begun: the Next Stage "
                       "button is still on the screen. Still waiting for it)")
-        self.heal_from = None
         self.picked_at = None
         self.cards_seen_at = None
         self.card_clicks = 0
@@ -2285,7 +2268,7 @@ class Brain:
         self.kind_seen = None
         self.timeline = None
         area = obs.hud.get("area")
-        # v37 (Gosey's son's log, Dec 8 04:09: a slow laptop read stage 2 only 82 s after the macro's own Next Stage
+        # v37 (a member's log, Dec 8 04:09: a slow laptop read stage 2 only 82 s after the macro's own Next Stage
         # click; by then its champions had cleared area 1 from the spawn, the counter said area 2, and the macro
         # took it for a stage joined mid-way: "the speedrun recording can't be played from here", standing at the
         # spawn for 10 minutes). When the macro itself clicked Next Stage or Retry for THIS stage and it came, the

@@ -26,11 +26,24 @@ PAGE = ROOT / "ui.html"
 PROFILE = ROOT / ".window"           # the app window's own browser profile (window size and place are kept there)
 TOKEN = secrets.token_urlsafe(18)
 WL_KEYS = ("wins", "losses", "timeouts", "raid_secs", "timed", "cycle_secs", "cycles", "keys", "keys_used")
-GEM_SPOTS = C.GEM_SPOT_NAMES       # what End and the queue's gem step do (more to come)
+GEM_SPOTS = C.GEM_SPOT_NAMES       # what Auto gem farm (F6) and the queue's gem step do (more to come)
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {70: ["Updated for the game's Update 2 (Desert Race).",
+NOTES = {71: ["Fire Clan works on the new raid layout (7 rooms, cards, Fight Boss): path Default (7/7).",
+             "Fire Clan: Small chest with your Loot team works in the new boss room. The macro walks to the small chest and presses E only when the game's prompt says Chest, never on the Big Chest.",
+             "Teams 1 to 10 can be picked everywhere: Loot team, Main team, Tower teams and the team swap.",
+             "Hotkeys: F6 is now Auto gem farm (Desert Race) and End is Gem farm here. They switched places.",
+             "The gem farm is set to Desert Race - Boss camps once for everyone. Ant Invasion can still be picked on the Gem Farm page.",
+             "A team that may not enter a raid (No Vanguards): the team swap now also works with the game's Auto Raid.",
+             "Fixed: the wrong tier was sometimes picked in the raid menu.",
+             "Fixed: after a team swap the macro kept clicking Auto Raid while the game said \"Leave your party first\".",
+             "Fixed: teams 6 to 10 were missed in the Teams list.",
+             "Fixed: Fire Clan and Ant Hive path parts could start too early.",
+             "Fixed: Queue raid steps with \"N raids\" and the game's Auto Raid.",
+             "Ant Hive, Marines and Fire Clan show one path: Default (7/7).",
+             "The Holiday Raid is not updated for the new game version yet."],
+         70: ["Updated for the game's Update 2 (Desert Race).",
              "Marines and Ant Hive: new paths for the new raid layout (7 rooms, cards, Fight Boss). Fire Clan and Curse City come when they are back in the rotation.",
              "New switch on Raids & Paths: Auto Raid (the game's). With F4 or the Queue, the macro starts the game's Auto Raid on your tier. If that tier isn't cleared solo yet, the macro clears it once first (3 losses in a row: one tier lower).",
              "Auto raid (F4) gets to the raids again on the new map: Travel > Champion City > Raids.",
@@ -496,7 +509,7 @@ def clean_cfg(cfg):
         **{f"tower_team{n}": (lambda ts: ts[n - 1] if len(ts) >= n else 0)(C.tower_cfg(cfg)[0]) for n in (1, 2, 3)},
         "tower_floor": C.tower_cfg(cfg)[1],
         "tower_order": C.tower_first(cfg),
-        "tower_after": int(cfg.get("tower_after", 0) or 0) if 1 <= int(cfg.get("tower_after", 0) or 0) <= C.TEAM_ROWS else 0,
+        "tower_after": int(cfg.get("tower_after", 0) or 0) if 1 <= int(cfg.get("tower_after", 0) or 0) <= C.TEAM_MOST else 0,
         "revive_first": bool(cfg.get("revive_first")),      # (v39) Cards page: Second Wind first when a champion is knocked
         "queue_private": bool(cfg.get("queue_private")),
         "chests": cfg.get("chests", "small"),
@@ -561,7 +574,7 @@ def path_key(cfg):
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = ("queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "holiday_tier", "holiday_first", "auto_raid_game", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_spot_picked", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
+PROFILE_KEYS = ("queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "holiday_tier", "holiday_first", "auto_raid_game", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_spot_picked", "gem_spot_v71", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -688,7 +701,7 @@ THANKS = {}
 # version -> (the very big lines, English then Portuguese; the link under them; its name in OPEN_LINKS). Shown at
 # the very top of "What's new", once, like the thank-you.
 NEW_SERVER = (["JOIN THE NEW SERVER", "ENTRE NO NOVO SERVIDOR"], "https://discord.gg/kCBY9p6Y9z", "server")
-JOIN = {43: NEW_SERVER, 44: NEW_SERVER, 45: NEW_SERVER, 46: NEW_SERVER, 47: NEW_SERVER, 48: NEW_SERVER, 49: NEW_SERVER, 50: NEW_SERVER, 51: NEW_SERVER, 52: NEW_SERVER, 53: NEW_SERVER, 54: NEW_SERVER, 55: NEW_SERVER, 56: NEW_SERVER, 57: NEW_SERVER, 58: NEW_SERVER, 59: NEW_SERVER, 60: NEW_SERVER, 61: NEW_SERVER, 62: NEW_SERVER, 63: NEW_SERVER, 64: NEW_SERVER, 65: NEW_SERVER, 66: NEW_SERVER, 67: NEW_SERVER, 68: NEW_SERVER, 69: NEW_SERVER, 70: NEW_SERVER}
+JOIN = {43: NEW_SERVER, 44: NEW_SERVER, 45: NEW_SERVER, 46: NEW_SERVER, 47: NEW_SERVER, 48: NEW_SERVER, 49: NEW_SERVER, 50: NEW_SERVER, 51: NEW_SERVER, 52: NEW_SERVER, 53: NEW_SERVER, 54: NEW_SERVER, 55: NEW_SERVER, 56: NEW_SERVER, 57: NEW_SERVER, 58: NEW_SERVER, 59: NEW_SERVER, 60: NEW_SERVER, 61: NEW_SERVER, 62: NEW_SERVER, 63: NEW_SERVER, 64: NEW_SERVER, 65: NEW_SERVER, 66: NEW_SERVER, 67: NEW_SERVER, 68: NEW_SERVER, 69: NEW_SERVER, 70: NEW_SERVER, 71: NEW_SERVER}
 # v44 (XinRosa, Dec 11: "I want the JOIN NEW SERVER ... for the next few updates. I'll tell you when to remove it. Not
 # everyone joined"): the big box is on EVERY "What's new" from now on, whatever the version, until she says to take it
 # off. To take it off: set this to None (the versions listed in JOIN above then decide again).
@@ -939,7 +952,7 @@ def act_start(what):
         if what == "queue" and not C.queue_list(C.SHARED.get("cfg") or {}):
             raise ValueError("the queue has no steps yet: add one on the Queue page")
         later(C.start_queue if what == "queue" else C.start_auto_raid_test)
-    elif what == "gemtrip":       # End
+    elif what == "gemtrip":       # F6 (v71; it was End)
         if C.ENABLED or C.FARMING:
             raise ValueError("stop the raid macro / gem farm first")
         later(lambda: threading.Thread(target=C.goto_gem_spot, daemon=True, name="goto").start())
@@ -954,12 +967,12 @@ def act_start(what):
 
 
 def loot_num(cfg, key):
-    """The Loot team's / the Main team's number as saved: 1 to 5, or 0."""
+    """The Loot team's / the Main team's number as saved: 1 to 10, or 0."""
     try:
         n = int((cfg or {}).get(key, 0) or 0)
     except (TypeError, ValueError):
         return 0
-    return n if 1 <= n <= C.TEAM_ROWS else 0
+    return n if 1 <= n <= C.TEAM_MOST else 0
 
 
 def save_group(name, v):
@@ -1054,17 +1067,17 @@ def save_group(name, v):
         if v.get("farm_mode") not in FARM_NAMES:
             raise ValueError("unknown farm")
         if C.FARMING:
-            raise ValueError("stop the farm (F6) before changing the farm")
+            raise ValueError(f"stop the farm ({C.hotkey_name('farm')}) before changing the farm")
         cfg_set({"farm_mode": v["farm_mode"]})
-        say("F6 now runs: " + FARM_NAMES[v["farm_mode"]])
+        say(f"{C.hotkey_name('farm')} now runs: " + FARM_NAMES[v["farm_mode"]])
     elif name == "gem_spot":
         if v.get("gem_spot") not in GEM_SPOTS:
             raise ValueError("unknown farm")
-        if v["gem_spot"] != C.gem_spot() or cfg.get("gem_spot") != v["gem_spot"] or not cfg.get("gem_spot_picked"):
+        if v["gem_spot"] != C.gem_spot() or cfg.get("gem_spot") != v["gem_spot"] or not cfg.get("gem_spot_v71"):
             if C.running_now():
                 raise ValueError("stop the macro before changing the farm")
-            cfg_set({"gem_spot": v["gem_spot"], "gem_spot_picked": True})     # (v70: a choice: kept)
-            say("Auto gem farm (End and the queue) now does: " + GEM_SPOTS[v["gem_spot"]])
+            cfg_set({"gem_spot": v["gem_spot"], "gem_spot_v71": True})     # (v71: a choice from V71 on: kept)
+            say(f"Auto gem farm ({C.gem_key_name()} and the queue) now does: " + GEM_SPOTS[v["gem_spot"]])
     elif name == "gem_geto":
         cfg_set({"gem_geto": bool(v.get("gem_geto"))})
         say("During the queue's gem farm, Geto " + ("goes first when he is back" if v.get("gem_geto") else "is left alone"))
@@ -1082,8 +1095,8 @@ def save_group(name, v):
                 tm = int(v.get(f"tower_team{n}", 0) or 0)
             except (TypeError, ValueError):
                 tm = -1
-            if not 0 <= tm <= C.TEAM_ROWS:
-                raise ValueError(f"pick Off or a team from 1 to {C.TEAM_ROWS}")
+            if not 0 <= tm <= C.TEAM_MOST:
+                raise ValueError(f"pick Off or a team from 1 to {C.TEAM_MOST}")
             if tm:
                 if tm in teams:
                     raise ValueError(f"team {tm} is picked twice")
@@ -1096,8 +1109,8 @@ def save_group(name, v):
             after = int(v.get("tower_after", 0) or 0)
         except (TypeError, ValueError):
             after = -1
-        if not 0 <= after <= C.TEAM_ROWS:
-            raise ValueError(f"pick your Main team or a team from 1 to {C.TEAM_ROWS}")
+        if not 0 <= after <= C.TEAM_MOST:
+            raise ValueError(f"pick your Main team or a team from 1 to {C.TEAM_MOST}")
         on = bool(v.get("tower_on"))
         if on and not teams:
             raise ValueError("pick at least one team first")
@@ -1113,8 +1126,8 @@ def save_group(name, v):
             loot, main = int(v.get("loot_team", was[0]) or 0), int(v.get("main_team", was[1]) or 0)
         except (TypeError, ValueError):
             loot = main = -1
-        if not (0 <= loot <= C.TEAM_ROWS and 1 <= main <= C.TEAM_ROWS):
-            raise ValueError(f"pick Off or a team from 1 to {C.TEAM_ROWS} for the Loot team, and 1 to {C.TEAM_ROWS} for the Main team")
+        if not (0 <= loot <= C.TEAM_MOST and 1 <= main <= C.TEAM_MOST):
+            raise ValueError(f"pick Off or a team from 1 to {C.TEAM_MOST} for the Loot team, and 1 to {C.TEAM_MOST} for the Main team")
         if loot and loot == main:
             raise ValueError("the Loot team and the Main team must be two different teams")
         if (loot, main) != was:
@@ -1128,8 +1141,8 @@ def save_group(name, v):
             want = int(v.get("team_swap", 0) or 0)
         except (TypeError, ValueError):
             want = -1
-        if not 0 <= want <= C.TEAM_ROWS:
-            raise ValueError(f"pick the next raid, or a team from 1 to {C.TEAM_ROWS}")
+        if not 0 <= want <= C.TEAM_MOST:
+            raise ValueError(f"pick the next raid, or a team from 1 to {C.TEAM_MOST}")
         if want != C.team_swap_no(cfg):
             cfg_set({"team_swap": want})
             say("When a raid doesn't allow your team (No Vanguards): " + (

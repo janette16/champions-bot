@@ -348,9 +348,10 @@ DEFAULT_CONFIG["speedrun"]["fire"] = dict(
                   {"gate": 2, "gap": 0, "keys": [[0.0, "w", 2.113], [2.084, "q", 0.135]]},
                   {"gate": 3, "gap": 0, "keys": [[0.0, "q", 0.13], [0.326, "q", 0.195], [0.818, "q", 0.117]]}]
               for n in ("1", "2", "3")},
-    # boss: his "new fire clan boss path" recording (Dec 5 09:12): six dashes, nothing else
+    # boss: his "new fire clan boss path" recording (Dec 5 09:12): six dashes, nothing else.
+    # v71 (XinRosa, Dec 19 13:11, the game's new boss room: "Make it 5 dashes. instead of 6"): the last one is left out.
     boss_timeline=[[0.0, "q", 0.13], [0.462, "q", 0.132], [0.905, "q", 0.142], [1.344, "q", 0.124],
-                   [1.837, "q", 0.141], [2.31, "q", 0.076]])
+                   [1.837, "q", 0.141]])
 # ANT HIVE and MARINES (v28, the game rotates its raids now): XinRosa's recordings of Dec 6 (18:06-18:38), one path
 # each, "Default", the same parts for every stage. Ctrl and R (her record key) and the T (auto attack: the macro
 # does that itself for F4 / F5) are left out; so is the A pressed while Ctrl was already down at the end of Ant
@@ -430,7 +431,13 @@ RAID_SMALL_ONLY = ()     # raids where no chest is opened whatever the Chests se
 CHESTS_BY_SIGHT = ("fire",)
 # (v28, XinRosa Dec 6 22:11: Marines works with Both chests too: its boss part ends in reach of both chests, so the
 #  usual E from VICTORY on opens them; no chest part needed)
-ANT_PATHS = {"new": ("Default", "ant"), "ant_old": ("Default - Untested", "ant_old")}    # key: (name, its section)
+ANT_PATHS = {"new": ("Default (7/7)", "ant")}    # key: (name, its section)
+# v71 (XinRosa, Dec 19 12:03: "for ant show Default (7/7) and for marines as well, and fire clan after I test it. They
+# also become default since the old paths are changed now, might as well remove them from there so ppl dont get
+# confused"): on the game's new raid layout the 7 rooms always play the built-in 7/7 path (champions.SEG_PATHS);
+# of the picked path only the boss part is played (the same in both of Ant Hive's old paths). "Default - Untested"
+# ("ant_old") is gone from the list: a saved pick of it plays "new" (raid_path_pick).
+NEW_LAYOUT_PATH_NAMES = {"ant": "Default (7/7)", "marines": "Default (7/7)", "fire": "Default (7/7)"}
 DEFAULT_CONFIG["ant_path"] = "new"
 DEFAULT_CONFIG["holiday_path"] = "1"     # v51: the Holiday Raid's built-in path: "1" Default, "2" Default (2), "3" Default (3) (champions.HOLIDAY_PATHS)
 DEFAULT_CONFIG["speedrun"]["marines_tl"] = dict(      # ("marines" is the old castle-click route of November: retired)
@@ -577,7 +584,8 @@ def loot_team(cfg):
         loot, main = int((cfg or {}).get("loot_team", 0) or 0), int((cfg or {}).get("main_team", 1) or 1)
     except (TypeError, ValueError):
         return None
-    return (loot, main) if 1 <= loot <= 5 and 1 <= main <= 5 and loot != main else None
+    # (v71, XinRosa Dec 19 12:04: "my main team is number 6 now": teams 1 to 10, the game saves up to 10)
+    return (loot, main) if 1 <= loot <= 10 and 1 <= main <= 10 and loot != main else None
 # where it clicks, as shares of the window (XinRosa's two marks, Dec 5; measured in his videos): the top left corner
 # of the right card (his second mark, 10:16: the first one, the card's middle, lay on an enemy while the champions
 # still fought, and every click sent them at that enemy and back), and the Next Stage button
@@ -696,7 +704,8 @@ def raid_builtin_paths(raid):
     champions.BUILTIN_PATHS.)"""
     if raid == "ant":
         return dict(ANT_PATHS)
-    return {"new": ("Default", RAID_SECTIONS[raid])} if raid in RAID_SECTIONS else {}
+    return ({"new": (NEW_LAYOUT_PATH_NAMES.get(raid, "Default"), RAID_SECTIONS[raid])} if raid in RAID_SECTIONS
+            else {})
 
 
 def raid_path_pick(cfg, raid):
@@ -1264,8 +1273,8 @@ class Brain:
         return self.cfg.get(name) or {}
 
     def raid_path_name(self, raid):
-        """The name of the path picked for Fire Clan / Marines / Ant Hive: "Default", "Default - Untested", or
-        the name of your own path."""
+        """The name of the path picked for Fire Clan / Marines / Ant Hive: "Default", "Default (7/7)", or the name
+        of your own path."""
         pick = raid_path_pick(self.cfg, raid)
         return pick[3:] if pick.startswith("my:") else raid_builtin_paths(raid).get(pick, ("Default",))[0]
 
@@ -3202,6 +3211,13 @@ class Brain:
             self.team_job = None        # (how it went is in the log already: champions.loot_switch)
             if job.get("untouched"):
                 self.loot_on = False    # (no team's row was clicked: the Main team is still on)
+            if self.raid_kind in CHESTS_BY_SIGHT and not job.get("got"):
+                # v71 (the review of Dec 19): the Loot team didn't go on: no E (opened without it the small chest
+                # gives what the game gives by itself after the raid)
+                self.no_keys = now - 4
+                self.note("Small chest: the Loot team didn't go on: no E, on to the Results window (the game gives "
+                          "the small chest by itself)")
+                return None
         if has_phrase(obs.lines, "items obtained", 0.85):
             return []                   # (a chest's window is coming up: no E over it)
         if self.small_e and now - self.last_e < SMALL_E_EVERY:

@@ -595,9 +595,19 @@ def key_name(k):
 
 
 def gem_vk():
-    """The gem farm trip key (Tune > Gem farm > Change): End by default."""
-    vk = (SHARED.get("cfg") or {}).get("gem_key")
-    return int(vk) if isinstance(vk, int) and 0 < vk < 0xFF else VK_F9
+    """The gem farm trip key (Gem Farm page > Change): F6 by default (v71; it was End).
+    v71 (XinRosa, Dec 19 11:38: "put back F6 on dashboard, make it default for Gem farm, the current F6 (sway, camp
+    spots) make it [End], switch them"): Auto gem farm (the farm picked on the Gem Farm page, Desert Race unless you
+    pick another) is on F6 now, Gem farm here (sway, camp points) on End. A key you set yourself stays. Only when you
+    had put Gem farm here on F6 yourself does Auto gem farm keep End (two actions never share a key)."""
+    cfg = SHARED.get("cfg") or {}
+    vk = cfg.get("gem_key")
+    if isinstance(vk, int) and 0 < vk < 0xFF:
+        return int(vk)
+    farm = (cfg.get("hotkeys") or {}).get("farm")
+    if isinstance(farm, dict) and farm.get("vk") == VK_F6:
+        return VK_F9
+    return VK_F6
 
 
 def gem_key_name():
@@ -612,8 +622,8 @@ HOTKEYS = {
     "queue": ("Queue", {"vk": 0x74}),                  # F5
     "raid": ("Raid macro", {"vk": 0x76}),                # F7
     "autoraid": ("Auto raid", {"vk": 0x73}),           # F4
-    "farm": ("Gem farm here", {"vk": 0x75}),           # F6
-    "gem": ("Auto gem farm", {"vk": 0x23}),            # End
+    "farm": ("Gem farm here", {"vk": 0x23}),           # End (v71: it was F6; see gem_vk)
+    "gem": ("Auto gem farm", {"vk": 0x75}),            # F6 (v71: it was End)
     "camp": ("Save a camp spot", {"vk": 0x77}),        # F8
     "click": ("Auto clicker", {"vk": 0x4B, "ctrl": True, "alt": False, "shift": False}),   # Ctrl+K
     "pause": ("Pause", {"vk": VK_F2}),                 # F2 (change or clear it on the Hotkeys page)
@@ -645,6 +655,8 @@ def hotkey(name):
     k = ((SHARED.get("cfg") or {}).get("hotkeys") or {}).get(name)
     if isinstance(k, dict) and isinstance(k.get("vk"), int) and 0 <= k["vk"] < 0xFF:
         return k                      # (vk 0 = "no key": allowed for Pause and Record)
+    if name == "farm" and gem_vk() == VK_F9:
+        return {"vk": VK_F6}          # (v71: you put Auto gem farm on End yourself: Gem farm here keeps F6)
     return HOTKEYS[name][1]
 
 
@@ -759,7 +771,7 @@ def hotkey_clear(name):
 
 
 def hotkeys_reset():
-    """Every key back to its first one (F5, F7, F4, F6, End, F8, Ctrl+K, Ctrl+R; Pause and the test keys: none)."""
+    """Every key back to its first one (F5, F7, F4, End, F6, F8, Ctrl+K, Ctrl+R; Pause and the test keys: none)."""
     user = load_user_config() or {}
     for k in ("hotkeys", "gem_key", "autoclick_key"):
         user.pop(k, None)
@@ -1023,7 +1035,7 @@ def watch_f7():
                 F7_PRESSED.set()
         if fresh("farm", hk_down("farm")):
             if AUTORAID["on"]:
-                log("F6: the auto raid (F4) is going in: F4 stops it")
+                log(f"{keep(hotkey_name('farm'))}: the auto raid (F4) is going in: F4 stops it")
             else:
                 if ENABLED or FARMING:
                     STOP.set()
@@ -3013,7 +3025,8 @@ AFK_JUMP = 540.0     # seconds of standing before the Ant Invasion farm jumps: 9
 
 
 def afk_mode():
-    """True for the Ant Invasion farm: stand at the boss with auto attack on (set by End / the queue, not by F6)."""
+    """True for the boss farms: stand at the boss with auto attack on (set by Auto gem farm / the queue, not by Gem farm
+    here)."""
     return (SHARED.get("cfg") or {}).get("farm_mode", "sway") == "afk"
 
 
@@ -3224,7 +3237,8 @@ def save_camp_spot():
             name = CAMP_SETUP["set"]
             CAMP_SETUP.update(i=None, set=None, points=[])
             save_camp_sets(dict(camp_sets(), **{name: pts}), use=name)
-            log(f"Camp points '{name}' saved ({len(pts)} camps). Keep the camera as it is now, then F6.")
+            log(f"Camp points '{name}' saved ({len(pts)} camps). Keep the camera as it is now, then "
+                f"{keep(hotkey_name('farm'))}.")
         return
     street = three_camps() or CAMP_SETUP.get("street")
     camps = list((load_user_config() or {}).get("camps") or [list(c) for c in DEFAULT_CAMPS])
@@ -3249,10 +3263,12 @@ def save_camp_spot():
                     save_user_config({"street_sign_x2": round(sx, 3)})
                     if SHARED.get("cfg") is not None:
                         SHARED["cfg"]["street_sign_x2"] = round(sx, 3)
-                    log(f"(Street view saved too: the End trip will turn the camera to this view, sign at {sx:.2f})")
+                    log(f"(Street view saved too: the {keep(gem_key_name())} trip will turn the camera to this view, "
+                        f"sign at {sx:.2f})")
             except Exception:
                 pass
-        log("All 3 street camp spots saved. End and the queue's gem step click them at the street spot.")
+        log(f"All 3 street camp spots saved. {keep(gem_key_name())} and the queue's gem step click them at the street "
+            "spot.")
 
 
 def el_since(t):
@@ -3962,7 +3978,9 @@ def gem_spot():
     desert race is default"): until a farm is picked on the Gem Farm page in V70 or later (gem_spot_picked), Desert
     Race (Ant Invasion was the only farm before, so a saved "ant_boss" wasn't a choice)."""
     cfg = SHARED.get("cfg") or {}
-    spot = cfg.get("gem_spot") if cfg.get("gem_spot_picked") else "desert_boss"
+    # v71 (XinRosa, Dec 19 11:44, about members who picked Ant Invasion in V70: "Even those, change it for them"):
+    # everyone farms in Desert Race after this update; a farm picked from V71 on (gem_spot_v71) is kept again.
+    spot = cfg.get("gem_spot") if cfg.get("gem_spot_v71") else "desert_boss"
     return spot if spot in GEM_SPOT_NAMES else "desert_boss"
 
 
@@ -4211,9 +4229,20 @@ def ant_trip(hwnd, rect, who="Go to gem spot", direct=False, farm="ant_boss"):
         else:
             play_timed(step)
         pause(0.3)
-        set_auto_attack(sct, rect, True, who)
+        # v71 (XinRosa, Dec 19 11:38: "after it reaches its spot, gotta make sure auto attack is on"; a member: "it
+        # doesnt equip auto attack"): looked at again until the button shows it on, 3 times, 2 s apart (right after the
+        # ride the button may not be read yet); the farm itself looks again 10 s after it starts, then every minute
+        on_now = False
+        for n_try in range(3):
+            if set_auto_attack(sct, rect, True, who):
+                on_now = True
+                break
+            pause(2.0)
+            focus(hwnd)
+        if not on_now:
+            log(f"!! {who}: auto attack couldn't be seen on yet: the farm looks at the Auto button again in 10 s")
     street_mode(True, "ant")
-    log(f"{who}: at the boss in {town} with auto attack on: farming from here")
+    log(f"{who}: at the boss in {town}" + (" with auto attack on" if on_now else "") + ": farming from here")
     return True
 
 
@@ -4273,7 +4302,7 @@ def goto_gem_spot():
         ok = gem_trip(hwnd, rect)
         mode = (SHARED.get("cfg") or {}).get("farm_mode", "sway")
         if ok and mode in ("camps3", "points", "afk") and not (ENABLED or FARMING):
-            log("Go to gem spot: starting the farm (like F6)")
+            log(f"Go to gem spot: starting the farm (like {keep(hotkey_name('farm'))})")
             FARM_PRESSED.set()
         elif ok:
             log("Go to gem spot: there (something else is running, so the farm didn't start)")
@@ -5167,6 +5196,41 @@ def scene_now(sct, rect):
     return cv2.resize(cv2.cvtColor(grab(sct, rect), cv2.COLOR_BGR2GRAY), (160, 90), interpolation=cv2.INTER_AREA)
 
 
+TIER_LIST_BOX = (0.40, 0.15, 0.92, 0.80)     # the raid menu's tier list (and the Holiday Raid window's), about
+TIER_STILL = 2.0                             # mean change (0-255) between two looks 0.12 s apart: the list stands still
+
+
+def tier_list_still(sct, rect, most=2.5):
+    """v71 (two members' logs, Dec 19: "i had tier 16 picked for ant and it picked 17"; Holiday Raid Tier 14 picked,
+    Tier 16 played. Both logs say Tier 16 / Tier 14 "started": the row was read right, and the click came while the
+    game's list was still sliding down after the scroll to its bottom (0.3 s was waited), so it landed on a row
+    further down: always a higher tier). Waits until two looks at the list, 0.12 s apart, are the same (at most
+    `most` seconds). True when it stood still."""
+    box = {"left": rect["left"] + int(TIER_LIST_BOX[0] * rect["width"]),
+           "top": rect["top"] + int(TIER_LIST_BOX[1] * rect["height"]),
+           "width": int((TIER_LIST_BOX[2] - TIER_LIST_BOX[0]) * rect["width"]),
+           "height": int((TIER_LIST_BOX[3] - TIER_LIST_BOX[1]) * rect["height"])}
+
+    def look():
+        try:
+            return cv2.resize(cv2.cvtColor(grab(sct, box), cv2.COLOR_BGR2GRAY), (160, 120),
+                              interpolation=cv2.INTER_AREA).astype(np.int16)
+        except Stopped:
+            raise
+        except Exception:
+            return None
+    t0, was = mono(), look()
+    while mono() - t0 < most:
+        pause(0.12)
+        now = look()
+        if was is None or now is None:
+            return False
+        if float(np.abs(now - was).mean()) < TIER_STILL:
+            return True
+        was = now
+    return False
+
+
 def _tier_num(t):
     """A tier's number as it was read ("12", "l2", "1O"): the letters a reader puts where a digit stands are put
     back (o -> 0; l, I, | -> 1). None when it still isn't a number of one or two digits.
@@ -5488,6 +5552,7 @@ def raid_blocks_forget():
     RAID_BLOCKED.clear()
     RULE_TOLD.clear()
 TEAM_ROWS = 5                         # the Teams window shows five teams
+TEAM_MOST = 10                        # v71: the game saves up to 10 teams (6 to 10: the panel scrolled down)
 # The Teams window at 1280x720 (her clip): its title "Teams" at (640, 146); row 1's number at (477, 214), the rows
 # 78.75 px apart, a row's tick at x 800; the window's own X at (821, 156). The Inventory: its title at (129, 115),
 # its Teams button at (217, 658), its X at (1213, 121). The Champions button of the left buttons at (126, 356).
@@ -5515,7 +5580,7 @@ def team_swap_no(cfg=None):
         n = int(cfg.get("team_swap", 0) or 0)
     except (TypeError, ValueError):
         return 0
-    return n if 1 <= n <= TEAM_ROWS else 0
+    return n if 1 <= n <= TEAM_MOST else 0     # (v71: up to team 10)
 
 
 def raid_rule_in(lines):
@@ -5931,8 +5996,11 @@ def team_switch(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None, 
         for exact in ((False, True) if READER["use"] == "fast" else (False,)):
             for text, r in lines_of(TEAM2["rows"], exact):
                 norm = logic.normalize(text)
-                kind = ("equipped" if logic.phrase_score("equipped", norm) >= 0.8 else
-                        "load" if logic.phrase_score("load", norm) >= 0.8 else None)
+                # (v71: a button's word alone: her video of Dec 19 12:16 has the tooltip "Saves your equipped team"
+                #  in this strip, which must never count as a row saying Equipped)
+                kind = None if len(norm) > 12 else (
+                    "equipped" if logic.phrase_score("equipped", norm) >= 0.8 else
+                    "load" if logic.phrase_score("load", norm) >= 0.8 else None)
                 if kind is None:
                     continue
                 cy = ((r[1] + r[3]) / 2 - rect["top"]) / sy
@@ -5943,9 +6011,104 @@ def team_switch(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None, 
                 break
         return got
 
+    def over_rows(spot=0):
+        """The mouse onto the Teams list, moved there in two steps (the game only knows what the mouse is over once
+        it MOVES there). v71 (XinRosa's video, Dec 19 20:35: "it was scrolling in the champions list": the mouse
+        stood on team 3's row and the wheel went to the Inventory behind the panel): a spot with nothing on it,
+        right of a row's name; other spots when the list doesn't follow the wheel."""
+        x, y = TEAM_HOVER[spot % len(TEAM_HOVER)]
+        _mouse_to(*at(x - 14, y - 6))
+        pause(0.06)
+        _mouse_to(*at(x - 4, y - 2))
+        pause(0.06)
+        _mouse_to(*at(x, y))
+        pause(0.15)
+
+    def list_to(down):
+        """v71: the mouse over the rows, the wheel all the way down or up."""
+        over_rows()
+        scroll(-10 if down else 10, 0.01)
+        pause(0.5)
+
+    def row_words():
+        """[(y in the 1280x720 window, "load" | "equipped", screen point)] read on the right of the rows."""
+        words = []
+        for exact in ((False, True) if READER["use"] == "fast" else (False,)):
+            for text, r in lines_of(TEAM2["rows"], exact):
+                norm = logic.normalize(text)
+                # (v71: a button's word alone: her video of Dec 19 12:16 has the tooltip "Saves your equipped team"
+                #  in this strip, which must never count as a row saying Equipped)
+                kind = None if len(norm) > 12 else (
+                    "equipped" if logic.phrase_score("equipped", norm) >= 0.8 else
+                    "load" if logic.phrase_score("load", norm) >= 0.8 else None)
+                if kind:
+                    words.append((((r[1] + r[3]) / 2 - rect["top"]) / sy, kind, ((r[0] + r[2]) // 2, (r[1] + r[3]) // 2)))
+            if words:
+                break
+        return words
+
+    def rows_from(anchor):
+        """{team: (kind, point)}: the rows read now, numbered from `anchor` = (a team, its Load word's y)."""
+        got = {}
+        for y, kind, pt in row_words():
+            k = anchor[0] + int(round((y - anchor[1]) / TEAM2["row_step"]))
+            if 1 <= k <= TEAM_MOST and abs(anchor[1] + (k - anchor[0]) * TEAM2["row_step"] - y) <= 30:
+                got.setdefault(k, (kind, pt))
+        return got
+
+    def row_names():
+        """{the row's name as read: its y}: the teams' names left of their Load ("Team 6", or yours), each name
+        once (a name read twice can't tell which row moved where)."""
+        seen_y = {}
+        for text, r in lines_of(TEAM2["names"]):
+            norm = logic.normalize(text)
+            if len(norm) >= 3:
+                seen_y.setdefault(norm, []).append(((r[1] + r[3]) / 2 - rect["top"]) / sy)
+        return {n: ys[0] for n, ys in seen_y.items() if len(ys) == 1}
+
+    def scroll_to_team(target):
+        """v71 (XinRosa's test, Dec 19 12:11: "it scrolled down so fast it missed Team 6": the panel shows a little
+        less than 5 rows, so with the list all the way down team 6's Load is above its top): from the top, one notch
+        at a time; how far the rows moved is told by their names (the same name: the same row). The anchor (a team,
+        its Load's y) moves with them. Returns the anchor once `target`'s Load is read, or None."""
+        anchor = (1, TEAM2["row1_y"])
+        names = row_names()
+        spot, went = 0, False
+        over_rows(spot)
+        for _ in range(24 + len(TEAM_HOVER)):
+            own = names.get(f"team{target}")
+            if own is not None:
+                # (its name not changed, "Team 6": its own Load, right of it and a little lower)
+                for y, _kind, _pt in row_words():
+                    if 0 <= y - own <= 25:
+                        return (target, y)
+            if target in rows_from(anchor):
+                return anchor
+            scroll(-1, 0.01)
+            pause(0.35)
+            now = row_names()
+            moves = sorted(now[n] - names[n] for n in names if n in now)
+            if not moves or moves[-1] - moves[0] > 14:
+                log(f"{who}: team swap: the rows' names couldn't be followed while scrolling (read: "
+                    + (" | ".join(list(now)[:6])[:120] or "nothing") + ")")
+                return None
+            moved = moves[len(moves) // 2]
+            if abs(moved) < 3:
+                if went or spot + 1 >= len(TEAM_HOVER):
+                    break                           # (the bottom of the list: nothing moves any more)
+                # (the list never moved: the wheel isn't reaching it from here. Another place on the panel)
+                spot += 1
+                log(f"{who}: team swap: the Teams list didn't follow the mouse wheel: the mouse to another place on "
+                    f"the panel (try {spot + 1} of {len(TEAM_HOVER)})")
+                over_rows(spot)
+                continue
+            went = True
+            anchor, names = (anchor[0], anchor[1] + moved), now
+        return anchor if target in rows_from(anchor) else None
+
     def panel_up(tries=1):
         for i in range(tries):
-            if seen(TEAM2["title"], "teams") or rows_now():
+            if seen(TEAM2["title"], "teams") or rows_now() or row_words():
                 return True
             if i + 1 < tries:
                 pause(0.25)
@@ -5966,8 +6129,8 @@ def team_switch(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None, 
             pause(0.5)
         return not inventory_up()
 
-    if not 1 <= int(team) <= TEAM_ROWS:
-        log(f"!! {who}: team swap: team {team}: only teams 1 to {TEAM_ROWS} can be switched to")
+    if not 1 <= int(team) <= TEAM_MOST:
+        log(f"!! {who}: team swap: team {team}: only teams 1 to {TEAM_MOST} can be switched to")
         return None
     if not focus(hwnd):
         return None
@@ -5989,23 +6152,46 @@ def team_switch(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None, 
             close_all()
             return None
     pause(0.3)                                  # (the panel slides in: its rows read once it stands)
-    rows = rows_now()
-    on = [k for k, (kind, _pt) in rows.items() if kind == "equipped"]
+    # v71 (XinRosa, Dec 19 11:58: "add more teams here, up to 10 now"): 5 rows show at a time. Teams 6 to 10: the list
+    # scrolled all the way down, the bottom row is team 10. Teams 1 to 5: the list scrolled all the way up first (the
+    # game may keep it where it was left).
+    low_team = int(team) > TEAM_ROWS
+    list_to(False)                              # (the top of the list first: rows 1 to 5 where they belong)
+    seen_top = rows_now()
+    on_top = [k for k, (kind, _pt) in seen_top.items() if kind == "equipped"]
+    read_rows = rows_now
+    if low_team:
+        anchor = scroll_to_team(int(team))
+        if anchor is not None:
+            read_rows = lambda: rows_from(anchor)       # noqa: E731  (the list stays where it is now)
+    rows = read_rows()
+    if low_team and (anchor is None or team not in rows):
+        # (no guess: a wrong row would put on a wrong team)
+        words = [str(t).strip() for t, _r in lines_of(TEAM2["names"]) if str(t).strip()]
+        log(f"!! {who}: team swap: team {team}'s row couldn't be found in the Teams list (teams 6 to 10 are further "
+            "down)" + (". Names read: " + " | ".join(words[:8])[:160] if words else ""))
+        close_all()
+        return None
+    on = [k for k, (kind, _pt) in rows.items() if kind == "equipped"] or ([] if low_team else on_top)
     if was is not None:
-        was["team"] = on[0] if len(on) == 1 else None
+        was["team"] = on[0] if len(on) == 1 else (on_top[0] if len(on_top) == 1 and not on else None)
     got = None
     if on == [team]:
         got = "same"
     else:
         for attempt in range(3):
-            pt = rows.get(team, (None, None))[1] or at(TEAM2["load_x"], TEAM2["row1_y"] + (team - 1) * TEAM2["row_step"])
+            pt = rows.get(team, (None, None))[1] or (
+                None if low_team else at(TEAM2["load_x"], TEAM2["row1_y"] + (team - 1) * TEAM2["row_step"]))
+            if pt is None:
+                log(f"!! {who}: team swap: team {team}'s row isn't read in the list scrolled down")
+                break
             click_at(*pt)
             if note is not None:
                 note["clicked"] = True
             t0 = mono()
             while mono() - t0 < 2.5:
                 pause(0.3)
-                rows = rows_now()
+                rows = read_rows()
                 if rows.get(team, ("", None))[0] == "equipped":
                     got = "on"
                     break
@@ -6027,9 +6213,13 @@ def team_switch(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None, 
 # (75-188, 99-133), its Teams button's word at (210-251, 651-661), its X at (1198, 123) (her click); the panel's title
 # "Teams" at (610-670, 54-69), its X at (858, 72); the rows' "Load" / "Equipped" at x 759-821, y 122 (row 1), then
 # every 109.3 px (230, 339, 449, 558).
+# (v71: where the mouse rests for the wheel, in the 1280x720 window: right of row 3's name, right of row 4's name, on
+#  row 2's edge left of the scroll bar, between rows 3 and 4, and where it was before)
+TEAM_HOVER = ((640, 331), (640, 440), (838, 262), (640, 303), (590, 341))
 TEAM2 = {"inventory": (0.0, 0.1, 0.35, 0.22), "teams_button": (0.08, 0.86, 0.26, 0.96), "teams_at": (230, 656),
          "title": (0.40, 0.04, 0.60, 0.13), "rows": (0.54, 0.12, 0.70, 0.84), "row1_y": 122.0, "row_step": 109.3,
-         "load_x": 790, "panel_x": (858, 72), "inventory_x": (1205, 121)}
+         "load_x": 790, "panel_x": (858, 72), "inventory_x": (1205, 121),
+         "names": (0.335, 0.10, 0.56, 0.86)}     # (v71: the rows' names, "Team 1" at 442-494, y 10 above its Load)
 
 
 def team_switch_old(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None, note=None):
@@ -9164,6 +9354,7 @@ SIGHT_FITS = 0.72                     # the big chest: at least this, and SIGHT_
 SIGHT_CLEAR = 0.08
 SIGHT_WAIT = 12.0                     # the chests are looked for this long once the camera looks from above
 SIGHT_ROW = 20.0                      # the character stops this far (pixels) from the chests' row, as at the Holiday Raid
+SIGHT_NUDGE_FIRST, SIGHT_NUDGE_EVERY, SIGHT_NUDGES, SIGHT_NUDGE_W = 4.0, 2.5, 3, 0.45   # v71: see chests_by_sight
 SIGHT_CHEST_AT = (30.5, 21.5)         # the big chest's middle, from the small picture's top left corner
 SIGHT_CHEST = (
     "iVBORw0KGgoAAAANSUhEUgAAACcAAAArCAIAAAB0AwYZAAAL0klEQVRYw01Y2W4c1xG9a6/TM8MtkmLL8IbYAvKSIDaQhzzkD/yaf8i3BfkLA3"
@@ -9240,23 +9431,525 @@ def sight_big_chest_now(sct, rect, looks=8, need=3):
     return (x, y) if sum(1 for g in seen if abs(g[0] - x) <= 5 and abs(g[1] - y) <= 5) >= need else None
 
 
-def sight_prompt(sct, rect):
-    """Which chest the game's E prompt is for ("Big Chest / Open" or "Chest / Open"): "big", "small", or None (no
-    prompt, or its words can't be read)."""
-    img = grab(sct, rect)
+def sight_prompt_once(img, read):
+    """One look at the E prompt with the reader `read`: "big", "small", or None."""
     h, w = img.shape[:2]
     y0, x0 = int(0.33 * h), int(0.25 * w)
-    for text, _r in read_lines(np.ascontiguousarray(img[y0:int(0.78 * h), x0:int(0.75 * w), :3])):
+    for text, _r in read(np.ascontiguousarray(img[y0:int(0.78 * h), x0:int(0.75 * w), :3])):
         norm = logic.normalize(text)
-        if len(norm) > 14 or "waiting" in norm:
+        if len(norm) > 16 or "waiting" in norm:
             continue
         if len(norm) > 6 and norm.endswith("open"):     # (v64: "Chest" and "Open" read as one line)
             norm = norm[:-4]
         if logic.phrase_score("bigchest", norm) >= 0.85:
             return "big"
-        if len(norm) <= 7 and logic.phrase_score("chest", norm) >= 0.9:
+        if (len(norm) <= 7 and logic.phrase_score("chest", norm) >= 0.9) or logic.phrase_score("smallchest", norm) >= 0.85:
             return "small"
     return None
+
+
+def sight_prompt(sct, rect, most=0.0):
+    """Which chest the game's E prompt is for ("Big Chest / Open" or "Chest / Open"): "big", "small", or None (no
+    prompt, or its words can't be read).
+    v71 (XinRosa's Fire Clan test, Dec 19 12:54: "It was within range of small chest, and small chest prompt was ready.
+    It couldve switched"): it was read ONCE, with the reader picked (Fast), and nothing came out, so no Loot team and
+    no E. With `most` (the walk's last look, chests_by_sight): looks for up to that many seconds, each look by the
+    reader picked and, when that reads nothing of it, by the Standard reader too. Without it: one look, as before (the
+    Holiday Raid's E bursts look often). "Small Chest" counts as the small one as well."""
+    t0 = mono()
+    while True:
+        img = grab(sct, rect)
+        got = sight_prompt_once(img, read_lines)
+        if got is None and most > 0 and READER["use"] != "standard":
+            try:
+                got = sight_prompt_once(img, standard_lines)
+            except Stopped:
+                raise
+            except Exception:
+                got = None
+        if got is not None or most <= 0 or mono() - t0 >= most:
+            return got
+        pause(0.25)
+
+
+# --- v71: Fire Clan's small chest in the game's new boss room (XinRosa's two videos of Dec 19, 12:58 and 13:09) -------
+# "It's not going towards small chest.. It just stood there"; "It's random, depends where my boss spawn spawns me".
+# In both videos the boss part ends ON the big chest: the game's E prompt ("Big Chest / Open") lies over it, so its
+# picture (sight_big_chest) never fits; her champions' names lie over the prompt's words, so they can't always be
+# read either; and the small chest isn't straight to the big one's right any more (81 px right and 39 under it in one
+# video, 85 right and 9 above it in the other). What IS seen in every look from above (214 pictures of the two videos):
+#   - the small chest itself: a white block 39 to 44 px wide with a few purple pixels (its bands), in 91 of the 94
+#     pictures where it stands, and nothing else taken for it in any of the 214;
+#   - the prompt's dark pill (114 x 40), in 91 of those 94, on the big chest.
+# So: the small chest is walked to by its own look, to its side away from the prompt (the big chest), measured again
+# after every step; it is "there" when the prompt has jumped onto the small chest (the pill where the small chest
+# was, the chest itself hidden under it). The prompt's words still have the last word when they can be read: "Big
+# Chest" = never an E.
+SMALL_LOOK = (300, 110, 980, 580)     # where they are looked for (window 1280x720): from under the top bar's icons
+#                                       down to the slots. (Her run of 13:25, 5 dashes: the chests stood at y 165,
+#                                       ABOVE where it looked until then (y 225): "the chests weren't seen".)
+SMALL_W, SMALL_H, SMALL_AREA = (30, 52), (12, 62), (360, 1400)     # the white block's size. Near the character: 39-44
+#                                       wide, 630-1070 px; 195 px up the screen: 34-37 wide, 410-494 px (the macro's
+#                                       own picture of 13:25: 37 x 18, 494 px, 36 purple pixels; her videos of the
+#                                       same moment: 34-36 x 14-18, 412-490 px, 12-20 purple: a video is softer)
+SMALL_PURPLE = (3, 110)               # purple pixels in and right under the block: its bands (a flash has none)
+PILL_W, PILL_H = (100, 132), (34, 56)  # the prompt's dark pill
+SMALL_APART = 45.0                    # the pill this far from the small chest: it is on the other (big) chest
+SMALL_ON = 35.0                       # the pill this close to where the small chest was: it is on the small chest
+SMALL_FAR = 330.0                     # a "small chest" further than this from the character isn't believed
+SMALL_STEP = 110.0                    # one step of the walk, at most (pixels): then it is looked at again
+SMALL_KEEP = 115.0                    # ... and this far from the small chest it stops once, to measure its speed
+SMALL_SHORT = 20.0                    # no big chest known: it stops this far short of the small chest
+SMALL_MEASURE = 40.0                  # a step at least this long (pixels) tells the walking speed
+SMALL_CLEAR = 60.0                    # the spot this far up / down the screen: "clearly above": forward first
+SMALL_SIDE_FAR, SMALL_SIDE_NEAR, SMALL_UP_NEAR = 25.0, 12.0, 8.0     # how close is close enough: sideways far away, sideways near, up / down
+SMALL_SAME = 80.0                     # the small chest seen this close to where the step should have put it: it
+
+
+# The game's E prompt, without reading: its round E badge is the same picture every time (cut from the macro's own
+# Holiday Raid pictures of Dec 12-15, where the same prompt shows: "Chest / Open" and "Big Chest / Open"). Found by
+# that picture: 0.94 to 1.00 on the macro's own pictures, 0.90 to 0.93 in her (softer) videos, 0.59 at most in the
+# 459 video pictures and the macro's picture without a prompt. Which chest it is for is told by its small title:
+# "Big Chest" is longer, so the strip right of where "Chest" ends has its letters (48 bright pixels on the macro's
+# own picture, 44 to 86 in her videos, also with her champions' names over it) and is plain dark on "Chest / Open"
+# (0 bright pixels on all three of the macro's own pictures). Anything bright there counts as Big Chest: a mistake
+# can only ever say "big" (no E), never "small".
+PROMPT_BADGE = (
+    "iVBORw0KGgoAAAANSUhEUgAAAB8AAAAfCAAAAAA6xUnlAAADDUlEQVQoFQXBb2iWZRQH4N/vnPt5t1hCkjVmVAydyzmJrMxNpCJk2dSSJQlFUG"
+    "B9GDEhyy9BEtKHBqOo1sxowyyQzAxLaVQQWdIfF0hq21p+aCzHGllQ7X2f+5zTdXHzBYc4se7ONHZx9s+0qHHZaj912sShuTA2C6VMNz7492fn"
+    "lSYhZcWX31t/YqpaZPHElbXC8933Hfq+gEHhIYyIjm0nv8tUD7YA3NQ6fElg0HCBVhNLbXrs/BcZKfMmpttuHbqcYFQL0tVILdHQd+ZrJ9iK65"
+    "/sn5ZAMk9wIJLDivBrdx/61ch27/38WxYWIVGKGuF2Bdw1bt84kITta9pe1QiiVoN6EAj1eqWTT1wcq3FV3+GfySxelqKwIF3plQRLLQ8NZXZt"
+    "24ewwm1hxbFrGAJgYr1faYRizyfT7Cs/pBU51XL3CEC4hLfPS8XF4oH6UfafmMoh4WX0DIELhQnOdoUmzarLut/hyMAlERrLuP8AD+6ChkUlNx"
+    "gDXPLMKzzWm8WKaqXmPfuRU7bZrTNWHxGVqupr+/jRTtGc63LmlreJrBHbv6IXAahh8EUefSq7MGjljsFgIObumpOEgAv19ec53D/vkFyU3rMf"
+    "B3cHLRmTlCxyuurZN/jS6I9FrWCNsvVNvNebCNCioJjrqk0fcNe/RxSGZHnHIMIDbpMbwQgyb2/4hpu7XjBhVsSWtySIYETbHNQF2PvpDNc+Pj"
+    "IJMEs0f9yIACPG76kKRBZWPzwsXNfW/LJF4aCH5kRLllOI0/n0L+PCjnjk+A+umZpRuFGrdTRYiujoOsySHdG0fe8sAKvPQTESWRiBpc+9P4vg"
+    "erc1Kwb+ElMEPZJpqWJEw56fzpmQnRp57Q0HZhAANUrRyMmlsXdyLMjgBua6vLLz3dN0iEWiA6F3PPrlBan7T8gNKKpSLOm8fPxcMhbVEBQt3V"
+    "efmiuZkwZ3jkeuuMnyW2JsYnpeF1/XenNxZsKpZZJSePLIFOGhZVrctLRpEf/57feZP1ySJUNWcjQdPZsMLu6iZuKJtaRVCUVA7X9hAbI4Jfqv"
+    "mAAAAABJRU5ErkJggg==")
+# v71, after the review of V71_test_m (Dec 19 14:08: "Partially covered Big Chest title -> mistakes it for Small
+# Chest"; "Unreadable prompt -> presses E"): the title is no longer told by what is MISSING after "Chest". The whole
+# title strip is compared with the two titles' own pictures (from the macro's Holiday pictures): "Chest" fits its own
+# picture at 1.00 on 24 of the macro's pictures and 0.94 or more in her Fire Clan video of 14:13 (44 pictures), and
+# "Big Chest" fits the "Chest" picture at 0.37 at most (10 of the macro's pictures, 191 video pictures). "small" needs
+# all of: the badge, the whole word fitting, as many bright letters as the real word has (a prompt still fading in has
+# fewer), and the plain prompt behind the place where "Big Chest" would go on. Anything else is "big" or not told.
+PROMPT_TITLE_AT = (24, 78, -17, -3)   # the title strip, from the badge's middle
+PROMPT_TITLE_SMALL = (
+    "iVBORw0KGgoAAAANSUhEUgAAADYAAAAOCAAAAABBB7DBAAACZUlEQVQoFQ3BXYhVVRgG4Pf91tr7zI+TpiKNpFIaVpKDCkcOFlFJN2o1UCMWTE"
+    "GFdD2hKGj+ISIEQWIgEmKJgjd2peCNGDkRdSMhagSOgRda4xTO+dl7re/N5+EqpylJRHZYlEgAAgKyDA6XgQKSBWVZtIo+yJUik7tY5RzLaBAI"
+    "ATC5BBlIGpAhFwM8ZITM5x3o9Ahp9KOJuwNBZK/0ZGTdmKlpQ4oAYQ4hAwFwiHxBqRPefX3B1Jk1Y7sm5+ZGCrWHyCozdPc/Pd4fo8xEQcgG4j"
+    "EXV/u/9VcrXehceufwVZXzu+1UpIJdIOrbpzZXA4P0CDpdIgAFKnMkPdz82dTRP1tVc8v1FTe+nPE3xufePFbvWNE522yy+8OJhUUdCcDhAEGj"
+    "ao5U/3zx8q5rC2bz9tEgu7p/w6Hph8t///GTX/znVrOYOX9ufsgRpBwCYGZ050j9YO+GndeHZvP2976/cLJ/y8SmTi5/u7xj9tezd08s3Wj9/W"
+    "B0moRsbgoExDXV/U0Tfxy902qvHTvw0zfPjk60zlzEtH/86uKpT08Nv/XoyT5DkAGSKIggyPU+3T7yEqTpa28fnPz6mbHVB/+7PfzdkjcnX0nb"
+    "9q37+8Bf80p5sNpASFCmwdiU37MPXlt0+9zwh7tv7H3x/bx1dN6D4xpfdv/0lec+H95za06JYMllZi45ECCuY924V8sLpZjKnMKctjMkkY6+Kj"
+    "XS0GDhxiwxwAFmFMhsmgPec4veK8HuE8gdsE/eLhqO1BsIUR7pboKAgBoRzpYHeQLLR4UQjU7BQ2ClrICMYOYyCHI8RicC/X8bYUuDdxepegAA"
+    "AABJRU5ErkJggg==")
+PROMPT_TITLE_BIG = (
+    "iVBORw0KGgoAAAANSUhEUgAAADYAAAAOCAAAAABBB7DBAAACzklEQVQoFQXBa2iNYRwA8P//eZ73Pe/ZOczmoMylXMZELEzJlhprxraDjsndVn"
+    "ZcckkuLWy0uUykXD5M7qaUUhQfXHNdEQofGNNc5r6j3c45z+3v98NMAiuMQSfu6hTDuBTckEFicU+S4i4hY5aBIIOoLVgQZBnhcJAEhL6EVC73"
+    "O8SAQDsYjweM1pYLwRFJACE5WgMYSxx8hJntZBxEUguXb/7kY9aTjJHtVoI0C6/a+CHAjUWGwCw3zHQB2CDnAoeq2etRdTZeL1q6owW4FsoBsD"
+    "ySH/p4adz86iY/cGaJhDAWNE/uGbg84BqBI2PRMpEkWNtiybEWDbKgkYdHeJp13C3ed0sIR2sDnquUZRrODynQXgriqFhluP5eZfiYW76pecH8"
+    "74G/Vb06S6KtdT8nqgllb4a/rY8VlvV/X98W2jam59y0ybzz6tl0hqNjlXNrIlmwZlZJDa9ygH1ekfr34JStr3wmHo3ooLl7e7f8k/F6y7yKR9"
+    "6TSXk2fvlyKmLmv1XhfcGZWQ0DS3dOn1ndtf/HSk9W5Va9dEhGIxeunE55nN8DvmfVuds7XjS2ncooTPROARzbXjFv/+0ZW+8kimty83d1H/pW"
+    "Huics+HDgV/ZcnJp3YOGYU/zTt9Sf7izeOrg1vIzGWHjDxKO/7oujNoxR4eW1NJuK7C5fIDq3jvB0fDvfrj24ZGsumrVnNZ4Y2XB87yOxXU5P2"
+    "u/9GGY/aNotWfaHxwvWbPxfbiideT3Zeksxpfk92lpHLxkc/OuMYsipaHfx5omRgd9O39/9PZ+O9+lMcxpUwDEtC+J4OQ19T35dlMoKOPtAjSX"
+    "AYUgPYva+l3VY/0qmCDU6UGD2byLLCJ3lNKpDSqZduJaBtfS6zHck8kASsOcBKLrJo3RAZEw1o9eAnO4BckAgcnujmVFdPOiL4QWGAJxiIMw5A"
+    "OjgSETAGQMcEZg/wORW2CBySj9OQAAAABJRU5ErkJggg==")
+PROMPT_TITLE_FITS = 0.85              # the title's own picture fits at least this well ...
+PROMPT_TITLE_NOT = 0.60               # ... and the other title's picture at most this
+PROMPT_FITS = 0.75                    # the badge's picture fits at least this well
+PROMPT_MID = (36, -1)                 # the prompt's middle, from the badge's middle
+PROMPT_BIG_ZONE = (61, 77, -16, -3)   # from the badge's middle: letters here only when the title is "Big Chest"
+PROMPT_TITLE_ZONE = (30, 55, -16, -3)  # ... and here whatever the title is
+PROMPT_BRIGHT = 150
+_PROMPT = {}
+
+
+def prompt_look(img):
+    """The game's E prompt in one picture: (its middle x, y, "big" | "small" | None) or None when no prompt is up.
+    None as its kind: the title can't be told (something lies over it)."""
+    if img is None or img.shape[0] != FIXED_SIZE[1] or img.shape[1] != FIXED_SIZE[0]:
+        return None
+    if "badge" not in _PROMPT:
+        _PROMPT["badge"] = cv2.imdecode(np.frombuffer(base64.b64decode("".join(PROMPT_BADGE)), np.uint8),
+                                        cv2.IMREAD_GRAYSCALE)
+    tpl = _PROMPT["badge"]
+    half = tpl.shape[0] // 2
+    x0, y0, x1, y1 = SMALL_LOOK[0] - 60, SMALL_LOOK[1] - 10, SMALL_LOOK[2] + 20, SMALL_LOOK[3] + 20
+    gray = cv2.cvtColor(np.ascontiguousarray(img[y0:y1, x0:x1, :3]), cv2.COLOR_BGR2GRAY)
+    fit = cv2.matchTemplate(gray, tpl, cv2.TM_CCOEFF_NORMED)
+    _, best, _, (x, y) = cv2.minMaxLoc(np.nan_to_num(fit, nan=-1.0))
+    if not best >= PROMPT_FITS:
+        return None
+    bx, by = x0 + x + half, y0 + y + half
+    bright = img[..., :3].max(axis=2)
+    if "small" not in _PROMPT:
+        for name, data in (("small", PROMPT_TITLE_SMALL), ("big", PROMPT_TITLE_BIG)):
+            _PROMPT[name] = cv2.imdecode(np.frombuffer(base64.b64decode("".join(data)), np.uint8),
+                                         cv2.IMREAD_GRAYSCALE)
+    a, b, c, d = PROMPT_TITLE_AT
+    strip = bright[by + c:by + d, bx + a:bx + b]
+    kind = None
+    if by + c >= 0 and strip.shape == _PROMPT["small"].shape:
+        def fits(ref):
+            best, r = -1.0, ref[1:-1, 1:-1].astype(np.float32)
+            r = r - r.mean()
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    t = np.roll(np.roll(strip, dy, 0), dx, 1)[1:-1, 1:-1].astype(np.float32)
+                    t = t - t.mean()
+                    best = max(best, float((r * t).sum() / (np.linalg.norm(r) * np.linalg.norm(t) + 1e-6)))
+            return best
+
+        def lit(zone):
+            za, zb, zc, zd = zone
+            return int((bright[max(0, by + zc):by + zd, bx + za:bx + zb] >= PROMPT_BRIGHT).sum())
+        as_small, as_big = fits(_PROMPT["small"]), fits(_PROMPT["big"])
+        in_big = lit(PROMPT_BIG_ZONE)
+        letters, want = int((strip >= PROMPT_BRIGHT).sum()), int((_PROMPT["small"] >= PROMPT_BRIGHT).sum())
+        za, zb, zc, zd = PROMPT_BIG_ZONE
+        behind = bright[by + zc:by + zd, bx + za:bx + zb]
+        plain = behind.size > 0 and 20 <= int(behind.min()) and int(behind.max()) <= 110   # (the prompt's own dark fill)
+        if as_big >= PROMPT_TITLE_FITS or in_big >= 12:
+            kind = "big"
+        elif (best >= 0.85 and as_small >= PROMPT_TITLE_FITS and as_big <= PROMPT_TITLE_NOT and in_big <= 3 and plain
+              and 0.7 * want <= letters <= 1.3 * want):
+            kind = "small"
+    return bx + PROMPT_MID[0], by + PROMPT_MID[1], kind
+
+
+def sight_small_look(img):
+    """One look from above: ([white small-chest blocks], [prompt pills]), each a middle (x, y) in window pixels."""
+    if img is None or img.shape[0] != FIXED_SIZE[1] or img.shape[1] != FIXED_SIZE[0]:
+        return [], []
+    x0, y0, x1, y1 = SMALL_LOOK
+    hsv = cv2.cvtColor(np.ascontiguousarray(img[y0:y1, x0:x1, :3]), cv2.COLOR_BGR2HSV)
+    h, s, v = (hsv[..., i].astype(np.int16) for i in range(3))
+
+    def pieces(mask, close, opened):
+        m = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_CLOSE, np.ones(close, np.uint8))
+        m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones(opened, np.uint8))
+        n, _lab, st, _cen = cv2.connectedComponentsWithStats(m, connectivity=8)
+        return [tuple(int(t) for t in st[k]) for k in range(1, n)]
+
+    purple = (h >= 112) & (h <= 150) & (s >= 60) & (v >= 110)
+    smalls = []
+    for x, y, w, hh, a in pieces((v >= 215) & (s <= 60), (3, 3), (5, 5)):
+        if SMALL_W[0] <= w <= SMALL_W[1] and SMALL_H[0] <= hh <= SMALL_H[1] and SMALL_AREA[0] <= a <= SMALL_AREA[1]:
+            bands = int(purple[max(0, y - 2):y + hh + 14, max(0, x - 2):x + w + 2].sum())
+            if SMALL_PURPLE[0] <= bands <= SMALL_PURPLE[1]:
+                smalls.append((x0 + x + w / 2.0, y0 + y + hh / 2.0))
+    # (the prompt: by its E badge. A dark block of its size was looked for at first: on the small chest the prompt
+    #  touches the big chest's dark body and the two became one block, so it wasn't found there)
+    prompt = prompt_look(img)
+    return smalls, ([prompt] if prompt else [])
+
+
+SMALL_SEEN = {"all": []}
+
+
+def sight_small_now(sct, rect, looks=8, need=4, near=None):
+    """(the small chest's middle or None, the game's prompt or None) right now: each the middle value of the looks
+    it was seen in, and only when `need` of them have it at that same place. The prompt: (x, y, kind): "small" only
+    when every look that told its title said so, "big" as soon as one look said so, else None. near: where the small
+    chest should be (after a step): only a white block within SMALL_SAME of it is taken (a champion's flash elsewhere
+    isn't)."""
+    seen_s, seen_p = [], []
+    mx, my = HOLIDAY_ME
+    for _ in range(looks):
+        try:
+            smalls, pills = sight_small_look(grab(sct, rect))
+        except Stopped:
+            raise
+        except Exception:
+            smalls, pills = [], []
+        seen_s += [q for q in smalls if math.hypot(q[0] - mx, q[1] - my) <= SMALL_FAR
+                   and (near is None or math.hypot(q[0] - near[0], q[1] - near[1]) <= SMALL_SAME)]
+        seen_p += [q for q in pills if math.hypot(q[0] - mx, q[1] - my) <= SMALL_FAR]
+        pause(0.05)
+
+    def groups(pts, tol):
+        """The places seen in at least `need` looks: [(x, y, how often)], the most often seen first."""
+        left, out = list(pts), []
+        while len(left) >= need:
+            best = max(left, key=lambda q: sum(1 for o in left if abs(o[0] - q[0]) <= tol and abs(o[1] - q[1]) <= tol * 2))
+            same = [o for o in left if abs(o[0] - best[0]) <= tol and abs(o[1] - best[1]) <= tol * 2]
+            if len(same) < need:
+                break
+            out.append((float(np.median([o[0] for o in same])), float(np.median([o[1] for o in same])), len(same)))
+            left = [o for o in left if o not in same]
+        return sorted(out, key=lambda g: -g[2])
+
+    def settled(pts, tol):
+        got = groups(pts, tol)
+        return (got[0][0], got[0][1]) if got else None
+    SMALL_SEEN["all"] = [(g[0], g[1]) for g in groups(seen_s, 6)]     # (every white block that stood still)
+    pill = settled(seen_p, 8)
+    if pill is not None:
+        kinds = [q[2] for q in seen_p if abs(q[0] - pill[0]) <= 8 and abs(q[1] - pill[1]) <= 16]
+        kind = "big" if "big" in kinds else "small" if kinds.count("small") >= need else None
+        pill = (pill[0], pill[1], kind)
+    return settled(seen_s, 6), pill
+
+
+def small_e_held(rect):
+    """v71: the E for the small chest, at raids whose chests are walked to by sight (Fire Clan). The review of Dec 19
+    ("Unreadable prompt after switching teams -> presses E"): E needs PROOF, looked at now, after the team switch:
+    the game's prompt is up, its whole title reads Chest (prompt_now: three fresh looks in a row, the last one
+    included, and never Big Chest), and the white small chest isn't standing somewhere else in view (then the
+    prompt can't be on it). Looked at up to three times, half a second apart. Anything else: True = this E is NOT
+    pressed (no prompt, a title that can't be told, a picture that couldn't be taken, Big Chest). Never raises."""
+    try:
+        brain = SHARED.get("brain")
+        if brain is None or getattr(brain, "raid_kind", None) not in logic.CHESTS_BY_SIGHT:
+            return False
+        said, why = None, "nothing seen"
+        with mss.MSS() as sct:
+            for n_try in range(3):
+                said, why = small_proof(sct, rect)
+                if said == "small":
+                    log("Small chest: the game's prompt says Chest in the last three pictures, the newest included (its "
+                        "whole title, by its look, after the team switch): E")
+                    return False        # (the key is the very next thing: nothing is looked at in between)
+                if said == "big":
+                    why = "its title says Big Chest"
+                    break
+                pause(0.4)
+        log(f"!! Small chest: NO E: {why} (E is only pressed with the small chest's own prompt up: the big chest "
+            "takes a key). The game gives the small chest by itself after the raid." + (" Send me the log."
+                                                                                       if said == "big" else ""))
+        return True
+    except Stopped:
+        raise
+    except Exception as exc:
+        log(f"!! Small chest: NO E: the last look at the prompt failed ({type(exc).__name__}: {exc})")
+        return True
+
+
+def sight_small_steady(sct, rect, first=None):
+    """The small chest once it stands at the same place in three rounds of looks, about 1.5 s (in her second video a
+    champion's white flash looked like it for 0.3 s, at one place): (its middle or None, the prompt pill or None)."""
+    steady = first if first is not None else sight_small_now(sct, rect)
+    pill = steady[1]
+    if steady[0] is None:
+        return None, pill
+    for _ in range(2):
+        again = sight_small_now(sct, rect, near=steady[0])
+        pill = again[1] or pill
+        if again[0] is None or math.hypot(again[0][0] - steady[0][0], again[0][1] - steady[0][1]) > 6:
+            return None, pill
+        steady = again
+    return steady[0], steady[1] or pill
+
+
+def small_proof(sct, rect, looks=5):
+    """v71, the second review (Dec 19 14:45: "First 11 pictures show Small Chest. Last 3 pictures show Big Chest ...
+    It still presses E": earlier looks outvoted newer ones): the ONE proof that the game's prompt is the small
+    chest's, from the newest pictures only. Each look is one fresh picture, judged by itself: the prompt's whole title
+    reads Chest AND no white small chest stands anywhere else in that same picture (then the prompt can't be on it).
+    ("small", where) only when the LAST THREE looks, the very last one included, are all such pictures with the
+    prompt at one place. A look that says Big Chest anywhere: ("big", None) at once. A picture that couldn't be
+    taken, no prompt, or a title that can't be told wipes out every look before it. Else (None, why).
+    The key follows the last picture at once: nothing is looked at in between."""
+    run, why = [], "no prompt is up"
+    for n in range(looks):
+        try:
+            img = grab(sct, rect)
+            got = prompt_look(img)
+            smalls = sight_small_look(img)[0] if got is not None else []
+        except Stopped:
+            raise
+        except Exception:
+            run, why = [], "a picture couldn't be taken"
+            pause(0.06)
+            continue
+        if got is not None and got[2] == "big":
+            return "big", None
+        if got is None:
+            run, why = [], "no prompt is up"
+        elif got[2] != "small":
+            run, why = [], "the prompt's title can't be told"
+        elif any(math.hypot(q[0] - got[0], q[1] - got[1]) >= SMALL_APART for q in smalls):
+            run, why = [], "the small chest stands beside the prompt, not under it"
+        elif run and (abs(run[-1][0] - got[0]) > 8 or abs(run[-1][1] - got[1]) > 8):
+            run, why = [(got[0], got[1])], "the prompt moved"
+        else:
+            run.append((got[0], got[1]))
+        if n < looks - 1:
+            pause(0.06)
+    if len(run) >= 3:
+        return "small", run[-1]
+    return None, why
+
+
+def prompt_now(sct, rect, looks=6):
+    """Which chest the game's prompt is for right now, by its title's look (prompt_look), from a few fresh looks:
+    "big" as soon as one look says so; "small" only when the last three looks in a row say so (and none said big);
+    "none" when no prompt is up in any look; else None (a prompt is up, its title can't be told, or a picture
+    couldn't be taken)."""
+    kinds = []
+    for _ in range(looks):
+        try:
+            got = prompt_look(grab(sct, rect))
+            kinds.append("none" if got is None else got[2])
+        except Stopped:
+            raise
+        except Exception:
+            kinds.append(None)
+        if kinds[-1] == "big":
+            return "big"
+        pause(0.06)
+    if len(kinds) >= 3 and all(k == "small" for k in kinds[-3:]):
+        return "small"
+    return "none" if all(k == "none" for k in kinds) else None
+
+
+def small_chest_walk(sct, rect, who, first):
+    """To the small chest by its own look (see above). first: what sight_small_steady just gave. No E here. True
+    only with PROOF that the game's prompt is the small chest's: its whole title reads Chest (prompt_now) and the
+    white small chest isn't standing somewhere else in view. Nothing else counts (the review of Dec 19 14:08: not where
+    the prompt sits alone, not its words read as text, not "it isn't the big one's").
+    The walk (same review: "Repeated D without moving", "Alternated A/D 12 times", never W): forward progress comes
+    first. While the chest is clearly up or down the screen (over SMALL_CLEAR), sideways is corrected ONCE and only
+    when it is off by more than SMALL_SIDE_FAR; then W / S, measured, looked at again. Close to it, sideways is
+    fine-tuned to SMALL_SIDE_NEAR, twice at most. A sideways step that moved nothing, or that crossed the spot, ends
+    the sideways corrections. A step is SMALL_STEP at most; while no prompt is up and that line's speed isn't measured
+    it stops SMALL_KEEP short of the chest once (the chest stays in view and the step is measured on it)."""
+    mx, my = HOLIDAY_ME
+
+    def far(a, b):
+        return math.hypot(a[0] - b[0], a[1] - b[1])
+
+    def proof(note):
+        """The prompt is the small chest's, for sure, in the newest pictures (small_proof)."""
+        said, _why = small_proof(sct, rect)
+        if said != "small":
+            return False
+        log(f"{who}: at the small chest: the game's prompt says Chest, not Big Chest (its whole title, by its look"
+            + note + ")")
+        return True
+
+    small, pill = first
+    t0 = mono()
+    while small is None and (pill is None or pill[2] != "small") and mono() - t0 < 4.0:
+        s2, p2 = sight_small_steady(sct, rect)          # (the small chest stands a moment after the prompt shows)
+        small, pill = s2 or small, p2 or pill
+    if pill is not None and pill[2] == "small" and proof(", where the boss part ended"):
+        return True
+    if small is None:
+        log(f"{who}: the game's E prompt is up, but the small chest itself isn't seen: no walk on a guess, no E")
+        return False
+    big = (pill[0], pill[1]) if pill is not None and pill[2] == "big" else None
+    log(f"{who}: the small chest is at ({small[0]:.0f}, {small[1]:.0f})" + (
+        f", the game's prompt (Big Chest) at ({big[0]:.0f}, {big[1]:.0f})" if big else
+        ", a prompt is up" if pill is not None else ", no prompt up yet") + " (the character: 640, 360)")
+    k = {"x": 1.0, "y": 1.0}                            # (how much faster / slower this character walks than hers)
+    measured = {"x": False, "y": False}
+    slow = {"x": 0.0, "y": 0.0}                         # (longer holds after a step that moved nothing: slow keys)
+    prompt_seen, last_pill, extra, hidden = pill is not None, pill, 0.0, 0
+    side_far, side_near, side_off, was_far = 0, 0, False, True
+    for _step in range(14):
+        if big is not None:                             # (the spot: past the small chest, away from the big one)
+            d = max(1.0, far(small, big))
+            spot = (small[0] + (small[0] - big[0]) / d * (HOLIDAY_SMALL_SIDE + extra),
+                    small[1] + (small[1] - big[1]) / d * (HOLIDAY_SMALL_SIDE + extra))
+        else:                                           # (no big chest known: just short of the small one)
+            d = far(small, (mx, my))
+            short = min(SMALL_SHORT, d)
+            spot = (small[0] + (mx - small[0]) / max(1.0, d) * short, small[1] + (my - small[1]) / max(1.0, d) * short)
+        ex, ey = spot[0] - mx, spot[1] - my
+        is_far = abs(ey) > SMALL_CLEAR
+        if was_far and not is_far:
+            side_off = False                            # (close now: the fine sideways corrections may start)
+        was_far = is_far
+        side_ok = (not side_off and ((is_far and side_far < 1 and abs(ex) > SMALL_SIDE_FAR)
+                                     or (not is_far and side_near < 2 and abs(ex) > SMALL_SIDE_NEAR)))
+        if side_ok:
+            axis, key, dist, v = "x", ("d" if ex > 0 else "a"), abs(ex), HOLIDAY_WALK_PX[0]
+        elif abs(ey) > SMALL_UP_NEAR:
+            axis, key, dist, v = "y", ("s" if ey > 0 else "w"), abs(ey), HOLIDAY_WALK_PX[1]
+        elif big is not None and last_pill is not None and last_pill[2] == "big" and extra < 50.0:
+            extra += 25.0               # (at the spot, and the prompt is still the big chest's: a little further)
+            side_off, side_near = False, 0
+            continue
+        else:
+            break
+        sx, sy = {"d": (-1, 0), "a": (1, 0), "s": (0, -1), "w": (0, 1)}[key]      # (how the chests move in the view)
+        step = min(dist, SMALL_STEP)
+        if not prompt_seen and not measured[axis]:
+            lo = 0.0                    # (out of the chests' reach until this line's speed is measured)
+            for cut in range(int(step), 0, -5):
+                if far((small[0] + sx * cut, small[1] + sy * cut), (mx, my)) >= SMALL_KEEP:
+                    lo = float(cut)
+                    break
+            if SMALL_MEASURE <= lo < step:
+                step = lo               # (a step long enough to measure the speed on)
+        hold = min(2.5, max(HOLIDAY_KEY_LAG + 0.04, HOLIDAY_KEY_LAG + step / (v * k[axis])) + slow[axis])
+        log(f"{who}: {key.upper()} for {hold:.2f}s (the small chest: {abs(small[0] - mx):.0f} px to the "
+            f"{'right' if small[0] > mx else 'left'}, {abs(small[1] - my):.0f} px "
+            f"{'under' if small[1] > my else 'above'} the character)")
+        play_timed([[0.0, key, round(hold, 3)]])
+        pause(0.35)
+        if axis == "x":
+            side_far, side_near = side_far + (1 if is_far else 0), side_near + (0 if is_far else 1)
+        went = max(0.0, hold - HOLIDAY_KEY_LAG - slow[axis]) * v * k[axis]
+        guess_s = (small[0] + sx * went, small[1] + sy * went)
+        guess_b = (big[0] + sx * went, big[1] + sy * went) if big else None
+        s2, p2 = sight_small_now(sct, rect, near=guess_s)
+        if s2 is None and (p2 is None or p2[2] != "small"):
+            # (not where the step should have put it: the whole view once more, before going by a guess. The second
+            #  review: after an overshoot it stood in plain view, 100 px from the guess, and the walk gave up)
+            s_all, p_all = sight_small_steady(sct, rect)
+            if s_all is not None:
+                s2, p2 = s_all, p_all or p2
+        last_pill = p2
+        prompt_seen = prompt_seen or p2 is not None
+        if s2 is not None:
+            moved = (s2[0] - small[0]) * sx + (s2[1] - small[1]) * sy
+            if moved < -8.0 and went >= 12.0:
+                log(f"!! {who}: {key.upper()} moved the view the other way ({moved:.0f} px): the camera is turned, so "
+                    "the walk to the small chest stops here. Send me the log.")
+                return False
+            if went >= SMALL_MEASURE and moved >= SMALL_MEASURE / 2:
+                # (only a real step tells the speed: on a short tap the key's own delay is most of it. The second
+                #  review: W 0.15 s "measured" a speed that sent the next W 1.19 s, far past the chest)
+                k[axis] = max(k[axis] * 0.7, min(k[axis] * 1.4, k[axis] * moved / went))
+                k[axis] = max(0.5, min(2.0, k[axis]))
+                measured[axis] = True
+            if moved < 3.0 and slow[axis] < 0.2:
+                slow[axis] += 0.06      # (the key was let go before the character moved: held longer from now on)
+                log(f"{who}: that {key.upper()} moved nothing: {key.upper()} is held {slow[axis]:.2f}s longer from now on")
+            if axis == "x":
+                left = ex - moved * (1 if ex > 0 else -1)       # (what is left of the sideways miss, signed as before)
+                if moved < 3.0:
+                    side_off = True     # (the step moved nothing: no more sideways taps for now, forward)
+                elif (left > 0) != (ex > 0) and abs(left) > SMALL_SIDE_NEAR:
+                    side_off = True     # (it crossed the spot: not back and forth)
+                    log(f"{who}: that {key.upper()} went past the spot: no more sideways corrections for now")
+            if guess_b:                                 # (the big chest: moved as the small one was seen to)
+                guess_b = (guess_b[0] + s2[0] - guess_s[0], guess_b[1] + s2[1] - guess_s[1])
+            small, big, hidden = s2, guess_b, 0
+        else:
+            small, big, hidden = guess_s, guess_b, hidden + 1       # (hidden: under the prompt, or a champion)
+        if p2 is not None:
+            if p2[2] == "small":
+                break                                   # (its title says Chest: proved below)
+            if p2[2] == "big":
+                big = (p2[0], p2[1])                    # (its title says Big Chest: that is where the big chest is)
+        elif hidden >= 2:
+            again = sight_small_steady(sct, rect)       # (lost: looked for again before any more steps)
+            if again[0] is None:
+                log(f"{who}: the small chest isn't seen any more and no prompt is up: the walk stops here, no E")
+                return False
+            small, hidden = again[0], 0
+    if proof(""):
+        return True
+    title = prompt_now(sct, rect)
+    log(f"{who}: no proof that the prompt here is the small chest's: no Loot team, no E ("
+        + {"big": "its title says Big Chest", "none": "no prompt is up", "small": "it didn't stay Chest",
+           None: "its title can't be told"}[title] + "; the small chest "
+        + (f"at ({small[0]:.0f}, {small[1]:.0f})" if not hidden else "not seen") + ")")
+    return False
 
 
 def chests_by_sight(sct, rect, mode, who="Raid macro"):
@@ -9271,16 +9964,37 @@ def chests_by_sight(sct, rect, mode, who="Raid macro"):
     _mouse_to(rect["left"] + int(0.16 * rect["width"]), rect["top"] + int(0.8 * rect["height"]))
     spot = "between the two chests" if mode == "both" else "the small chest"
     t0, big = mono(), None
+    nudged, nudge_at = 0, mono() + SIGHT_NUDGE_FIRST
     while big is None and mono() - t0 < SIGHT_WAIT:
+        first = (None, None)
+        if mode == "small":
+            # v71: the small chest by its own look (the new boss room: see small_chest_walk)
+            first = sight_small_now(sct, rect)
+            if first[0] is not None:
+                steady = sight_small_steady(sct, rect, first)       # (the same place for about 1.5 s)
+                if steady[0] is not None:
+                    return small_chest_walk(sct, rect, who, steady)
+                first = (None, first[1])
+        if first[1] is not None:
+            # (the game's prompt is up: the new room's way, whatever the old big-chest picture would make of it.
+            #  The second review: on her picture of the small chest's own prompt the old picture "found" a big chest)
+            return small_chest_walk(sct, rect, who, first)
         big = sight_big_chest_now(sct, rect)
         if big is None:
+            if mode == "small" and nudged < SIGHT_NUDGES and mono() >= nudge_at:
+                # v71: nothing in view yet. With 5 dashes the chests stand far up the screen (y 165 in her run of
+                # 13:25); had the boss part ended a little further back they would stand under the top bar, where
+                # nothing can be told. A walk up the screen brings that part of the room into view. (No E here.)
+                nudged, nudge_at = nudged + 1, mono() + SIGHT_NUDGE_EVERY
+                log(f"{who}: no chest in view yet: W for {SIGHT_NUDGE_W:g}s (up the screen), then looking again "
+                    f"({nudged}/{SIGHT_NUDGES})")
+                play_timed([[0.0, "w", SIGHT_NUDGE_W]])
+                pause(0.4)
             pause(0.1)
     if big is None:
-        near = sight_prompt(sct, rect)
         log(f"{who}: the chests weren't seen from above within {SIGHT_WAIT:g}s"
-            + (": E where it stands" if mode == "both" else
-               ", but the game's E prompt is the small chest's: E where it stands" if near == "small" else ""))
-        return mode == "small" and near == "small"
+            + (": E where it stands" if mode == "both" else ": no Loot team, no E"))
+        return False
     log(f"{who}: the big chest is at ({big[0]:.0f}, {big[1]:.0f}), {mono() - t0:.1f}s after the look from above")
     mx, my = HOLIDAY_ME
     off = HOLIDAY_CHEST_GAP / 2.0 if mode == "both" else HOLIDAY_CHEST_GAP + HOLIDAY_SMALL_SIDE
@@ -9321,7 +10035,7 @@ def chests_by_sight(sct, rect, mode, who="Raid macro"):
     if mode == "both":
         log(f"{who}: " + ("between the two chests" if there else "not quite between the chests after 10 steps: E from here"))
         return there
-    near = sight_prompt(sct, rect)
+    near = sight_prompt(sct, rect, most=1.5)            # (v71: a few looks, both readers)
     if near == "big" or (near is None and (not there or guessed)):
         log(f"{who}: " + ("the E prompt here is the big chest's (it takes a key)" if near == "big" else
                           "it isn't sure that this is the small chest") + ": no E")
@@ -10067,23 +10781,50 @@ MARINES_SEG_PARTS = [
 # The boss part is the raid macro's, as before.
 ANT_SEG_PARTS = [
     {"area": None, "skull": None, "keys": [[0.0, "mount", 0.106], [2.841, "w", 1.555]]},
-    {"area": 2, "skull": None,
+    {"area": 1, "skull": 0,
      "keys": [[0.0, "a", 0.206], [0.413, "w", 1.765], [2.335, "a", 0.353], [2.885, "w", 0.436]]},
-    {"area": 3, "skull": None, "keys": [[0.0, "w", 0.718], [0.836, "d", 0.203], [1.608, "w", 1.801]]},
-    {"area": 4, "skull": None,
+    {"area": 2, "skull": 0, "keys": [[0.0, "w", 0.718], [0.836, "d", 0.203], [1.608, "w", 1.801]]},
+    {"area": 3, "skull": 0,
      "keys": [[0.0, "d", 0.471], [0.756, "w", 0.725], [1.577, "d", 0.201], [2.032, "w", 1.155], [3.358, "d", 0.272],
               [3.767, "w", 0.892], [5.0, "d", 0.275]]},
     {"cards": True},
     {"area": 5, "skull": None,
      "keys": [[0.0, "d", 1.646], [1.84, "w", 0.186], [2.163, "d", 1.006], [3.258, "w", 0.206], [3.583, "d", 0.963]]},
-    {"area": 6, "skull": None,
+    {"area": 5, "skull": 0,
      "keys": [[0.0, "w", 0.156], [0.682, "a", 0.787], [1.614, "w", 1.452], [3.194, "a", 0.276], [3.653, "w", 0.724],
               [4.558, "a", 0.4], [5.082, "w", 0.599], [5.791, "a", 0.602], [6.523, "w", 0.535]]},
-    {"area": 7, "skull": None, "keys": [[0.0, "a", 0.266], [0.511, "w", 2.845], [3.466, "d", 0.525], [4.171, "w", 0.762]]},
+    {"area": 6, "skull": 0, "keys": [[0.0, "a", 0.266], [0.511, "w", 2.845], [3.466, "d", 0.525], [4.171, "w", 0.762]]},
     {"cards": True},
     {"fight": True},
 ]
-SEG_PATHS = {"marines": MARINES_SEG_PARTS, "ant": ANT_SEG_PARTS}
+# v71 NOTE (her Fire Clan test, Dec 19 12:42, "my pathing got messed up"; 12:45: "Maybe have 0.5 sec between parts, but
+# still go based off skull ... I Do not want to track it by Area ONLY marines is area"): still on the skull's 0, and a
+# part on the skull starts at least SEG_PART_GAP after the one before it ended (seg_parts_play). For the record: on her
+# Watch only run the next room opened 2.0 to 3.5 s after the skull's 0, and her own W came when it opened.
+# v71 (XinRosa, Dec 19 11:22: "it should move between each part when skull count is 0 not wait for area. Same thing for
+# Ant raid. Only marines Areas"): in Ant Hive and Fire Clan a part plays the moment the room before it is cleared (the
+# skull at 0: on her Watch only run of 11:17 it stands at 0 for about 3 s before the room counter moves on, and the next
+# room's count shows the moment it does). {"area": N, "skull": 0} = room N's skull at 0. The part after a card plays
+# when segment 2's first room (5/7) shows. Marines keeps its rooms (2/7 ... 7/7).
+# Fire Clan, her recording "fire_clan_7-7" (InformaalTask, Dec 19 11:19, with her Watch only run 11:17 and video):
+# "First part plays at beginning ... cards after 4, and last ... Boss part untouched, it's same". Part 1: her T (left
+# out: the raid's start sees to auto attack; its time stays), G (the mount: only when not on it), W. Parts 2 to 7: W
+# (part 7: W and D to the boss gate).
+FIRE_SEG_PARTS = [
+    {"area": None, "skull": None, "keys": [[0.711, "mount", 0.097], [4.395, "w", 0.942]]},
+    {"area": 1, "skull": 0, "keys": [[0.0, "w", 1.313]]},
+    {"area": 2, "skull": 0, "keys": [[0.0, "w", 1.124]]},
+    {"area": 3, "skull": 0, "keys": [[0.0, "w", 1.977]]},
+    {"cards": True},
+    {"area": 5, "skull": None, "keys": [[0.0, "w", 1.508]]},
+    {"area": 5, "skull": 0, "keys": [[0.0, "w", 2.187]]},      # (v71, XinRosa 13:11: "press W 0.050 longer": was 2.137)
+    {"area": 6, "skull": 0,
+     "keys": [[0.0, "w", 0.453], [0.745, "d", 1.068], [2.029, "w", 0.212], [2.58, "d", 0.432], [3.457, "w", 0.114],
+              [4.113, "d", 1.452], [6.168, "w", 0.446], [7.369, "d", 0.163]]},
+    {"cards": True},
+    {"fight": True},
+]
+SEG_PATHS = {"marines": MARINES_SEG_PARTS, "ant": ANT_SEG_PARTS, "fire": FIRE_SEG_PARTS}
 logic.SEG_RAIDS.update(SEG_PATHS)
 SEG_MOUNT_BOX = (0.84, 0.82, 1.0, 1.0)     # "Retreat R / Dash Q / Mount G" at the bottom right
 
@@ -10174,9 +10915,17 @@ def seg_raid_run(hwnd, rect, raid, who="Raid macro"):
         return False
 
 
+SEG_PART_GAP = 0.5      # v71 (XinRosa 12:45): a part on the skull's 0 starts at least this long after the one before
+# v71 (her test 12:49, "It got messed up again"; 12:50: "i want by skull, can it be less than 3 secs"): a part on the
+# skull's 0 starts this long after the 0 is first seen, or at once when the next room already shows. On her Watch only
+# run she pressed W 2.5, 2.9, 3.5, 2.5 and 2.8 s after the 0 (the next room opens 2.0 to 3.5 s after it).
+SEG_SKULL_WAIT = 2.5
+
+
 def seg_parts_play(sct, rect, parts, who):
     """The parts, cards and Fight Boss of a segment path (holiday_parts_play's way, with 7 rooms)."""
-    n = 0
+    n, part_end = 0, None
+    last_area = (1, SEG_AREAS)          # (v71: the room last told by the bar: the raid starts in room 1)
     for part in parts:
         if part.get("cards"):
             if not holiday_card(sct, rect, who):
@@ -10188,14 +10937,23 @@ def seg_parts_play(sct, rect, parts, who):
             continue
         n += 1
         want, at = part["area"], part["skull"]
+        if at is not None and part_end is not None and mono() - part_end < SEG_PART_GAP:
+            pause(SEG_PART_GAP - (mono() - part_end))       # (v71: never right on the heels of the part before)
         if want is not None:
             when = (f"the top bar shows room {want}/{SEG_AREAS}" if at is None else
-                    f"room {want}'s skull is at 0" if at == 0 else f"the skull in room {want} is down to {at}")
+                    f"room {want} is cleared (its skull at 0)" if at == 0 else f"the skull in room {want} is down to {at}")
             log(f"{who}: part {n} plays when {when}: watching the top bar")
             t0, looked, said, seen, past, skull, area = mono(), mono(), mono(), 0, 0, None, None
-            moved, bar_was = mono(), None
+            moved, bar_was, t_zero = mono(), None, None
             while seen < HOLIDAY_SURE:
                 skull, area = holiday_bar(grab(sct, rect))
+                if area is not None and area[1] == SEG_AREAS:
+                    last_area = area
+                elif area is None and at is not None and skull is not None:
+                    # (v71: a part waiting for a room's skull at 0: the room's counter isn't told by its shape on
+                    #  every look on her PC (her Watch only pictures: often not), the skull is. The room last told
+                    #  stands for it: never one AFTER the room it really is, so a part is never played early)
+                    area = last_area
                 if (skull, area) != bar_was and skull is not None and area is not None:
                     moved, bar_was = mono(), (skull, area)
                 if mono() - moved > HOLIDAY_STUCK:
@@ -10203,6 +10961,10 @@ def seg_parts_play(sct, rect, parts, who):
                         f"bar: skull {skull}, room " + (f"{area[0]}/{area[1]}" if area else "not told") + ")")
                     return False
                 due = seg_part_due(part, skull, area)
+                if due == "play" and t_zero is None:
+                    t_zero = mono()                     # (v71: when the 0 was first seen)
+                elif due != "play":
+                    t_zero = None
                 seen = seen + 1 if due == "play" else 0
                 past = past + 1 if due == "late" else 0
                 if past >= HOLIDAY_SURE:
@@ -10227,11 +10989,20 @@ def seg_parts_play(sct, rect, parts, who):
                         return False
                 if seen < HOLIDAY_SURE:
                     pause(0.03)
+            if at == 0 and area is not None and area[0] == want and t_zero is not None:
+                # (v71: the skull's 0 of the room before the next: SEG_SKULL_WAIT after it, or at once when the next
+                #  room shows on the bar in that time: the way on is open then)
+                while mono() - t_zero < SEG_SKULL_WAIT:
+                    pause(0.1)
+                    _s2, a2 = holiday_bar(grab(sct, rect))
+                    if a2 is not None and a2[1] == SEG_AREAS and a2[0] > want:
+                        break
             log(f"{who}: the bar shows skull {skull}, room {area[0]}/{area[1]} after {mono() - t0:.1f}s: part {n}")
         else:
             log(f"{who}: part {n} (" + ("from the start" if n == 1 else f"right after part {n - 1}") + ")")
         t_part = mono()
         seg_play(sct, rect, part["keys"], who, f"part {n}")
+        part_end = mono()
         log(f"{who}: part {n} played ({mono() - t_part:.1f}s)")
         if n <= 4 and AUTO_VERIFY["at"] is not None:
             was, AUTO_VERIFY["at"] = AUTO_VERIFY.get("blue"), None
@@ -10939,10 +11710,12 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
         quick_row = False
         if isinstance(known, int) and 0 <= known <= 30:
             to_bottom()
+            tier_list_still(sct, rect)                  # (v71: all the way down first, then the steps up)
             for _ in range(known):
                 scroll(2, 0.01)
                 pause(0.05)
             pause(0.25)
+            tier_list_still(sct, rect)
             from_bottom, ups = True, known
             # v33: the list scrolled the same way puts the row at the same place: only that piece is read first
             # (it must say "Tier <tier>", and nothing there may say it is locked: see tier_row_near)
@@ -10962,12 +11735,15 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
             elif quick_page:
                 quick_fine("tier-page", rect)
         else:
+            tier_list_still(sct, rect)
             rows = tier_lines(sct, rect)
             if tier not in rows:
                 to_bottom()
                 from_bottom = True
                 rows = None
         for step in range(30):
+            if rows is None or step:
+                tier_list_still(sct, rect)              # (v71: never read while it slides)
             rows = rows if rows is not None and step == 0 else tier_lines(sct, rect)
             if rows and not quick_row:
                 # v40: one reference picture of every view of the tier list, named by the tiers read in it (kept
@@ -11001,14 +11777,40 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
         shot("tier_list")
         click_quick(*chosen)
         pause(0.25)
+        # v71: the tier list read by its shapes once more after the click (quick; where they can't tell, nothing is
+        # looked at): the tier must still stand where it was clicked, or it is clicked again where it stands now;
+        # gone from view: no Select Raid (a wrong tier is never started), the way in again
+        tier_list_still(sct, rect, 1.0)
+        after = tier_rows_quick(sct, rect)
+        if after:
+            if tier in after and not after[tier][1]:
+                pt = after[tier][0]
+                if abs(pt[0] - chosen[0]) + abs(pt[1] - chosen[1]) > 8:
+                    log(f"{who}: Tier {tier} had moved in the list after it was read: clicked again where it stands "
+                        "now")
+                    click_quick(*pt)
+                    pause(0.25)
+            else:
+                log(f"!! {who}: after the click Tier {tier} isn't in the list where it was read (tiers in view: "
+                    f"{sorted(after)}): no Select Raid, the way in again")
+                close_menu(sct, rect)
+                return False
         if game_auto and raid != "holiday":
             # v70: "Auto Raid (the game's)" on Raids & Paths: its Auto Raid button instead of Select Raid, when this
             # tier is cleared solo; otherwise this raid is played once the usual way (AUTO_GAME["clear"])
             how = game_auto_start(sct, rect, who, raid, raid_name, tier)
             if how == "on":
+                if RAID_BLOCKED.pop(raid, None):        # (v71: as after Start: it goes in with this team now)
+                    log(f"{who}: {raid_name}: the game's Auto Raid runs with this team")
                 return "auto"
             if how == "out":
                 return "out"
+            if isinstance(how, tuple) and how[0] == "rule":
+                # v71: the team may not go in ("No Vanguards"): as after Start (kept_out): the team swap picked on
+                # Raids & Paths, then this raid's Auto Raid again from the gate; or the next raid of your list
+                close_menu(sct, rect)
+                pause(0.5)
+                return kept_out(how[1])
             if how == "next":
                 # (XinRosa 09:06: "it goes to next selected raid in priority, auto raids the selected tier, if not
                 #  beaten itll beat it once then auto raids it"): the next raid of your priority list, from the gate
@@ -12348,7 +13150,9 @@ RAID_GONE = {"raid": None, "t": -1e9}   # the raid that wasn't on the raid menu'
 # "Anti-AFK is active", "Next Small Chest", "0 cleared • 59 left today • 0:00 elapsed", red "Stop Auto Raid"
 # (561-720, 640-662). Stopped: "AUTO RAID RESULTS", "Back to Raids" (565-717, 638-657).
 AUTO_GAME = {"clear": None, "cleared": None, "left": None, "said": 0.0, "agains": 0, "on": None, "drop": {},
-             "losses": {}}
+             "losses": {}, "total": 0, "seen": None, "counted": None}
+# "total" (v71, a review of V70 (Dec 19): a queue's "Raid 3 raids" step with the game's Auto Raid stopped after 5 when the
+# game's own counter started again from 0 after a restart): the raids the game's Auto Raid cleared, over its restarts
 # XinRosa, Dec 19 09:06: "if it loses 3 times in a row while trying to beat it manually to auto raid it, it can lower
 # the tier by 1 and tries again, and if still loses 3 times in a row, it lowers tier one more, hopefully it can finally
 # beat it and auto raid it". AUTO_GAME["drop"][raid]: tiers taken off the picked one (until the macro is restarted);
@@ -12485,6 +13289,15 @@ def game_auto_start(sct, rect, who, raid, raid_name, tier):
         close_menu(sct, rect)
         return "out"
     locked = next((t for t, _r in lines if "clear" in logic.normalize(t) and "solo" in logic.normalize(t)), None)
+    party = next((t for t, _r in lines if logic.phrase_score("leaveyourparty", logic.normalize(t)) >= 0.8), None)
+    if party and not locked:
+        # v71 (XinRosa's picture of Dec 19 12:23, Fire Clan Tier 10 not cleared solo, after "No Vanguards" and the
+        # team swap: the first Select Raid opened a party, so the Auto Raid button is grey with a lock and says "Leave
+        # your party first", and "Clear Tier 10 solo" isn't shown. It was taken for a cleared tier and Auto Raid was
+        # clicked again and again): Select Raid as the first time, the macro plays it itself (in a raid with a path)
+        log(f"{who}: {raid_name}: the Auto Raid button is locked (\"{party.strip()}\": the party from Select Raid is "
+            "still open): Select Raid")
+        locked = party
     if (locked or not button) and raid not in logic.SEG_RAIDS:
         # XinRosa 08:16: "people even without path can auto raid it with macro, until i make a path for it": a tier
         # cleared solo goes straight to Auto Raid in any raid; one that isn't can only be cleared with a path for the
@@ -12500,7 +13313,9 @@ def game_auto_start(sct, rect, who, raid, raid_name, tier):
         return "next"
     if locked or not button:
         AUTO_GAME["clear"] = (raid, int(tier))
-        log(f"{who}: {raid_name} Tier {tier} " + (f"isn't cleared solo yet (\"{locked.strip()}\")" if locked else
+        log(f"{who}: {raid_name} Tier {tier} " + ("can't use the game's Auto Raid while that party is open" if
+                                                   locked is party and party else
+                                                   f"isn't cleared solo yet (\"{locked.strip()}\")" if locked else
             "has no Auto Raid button to be read") + ": the macro plays it once itself, then Return and the game's Auto Raid")
         return "clear"
     a, b, c, d = button[1]
@@ -12515,11 +13330,28 @@ def game_auto_start(sct, rect, who, raid, raid_name, tier):
         return None
     for attempt in range(3):
         click_quick(*start)
-        if game_auto_find(sct, rect, "stop auto raid", tries=8) or game_auto_find(sct, rect, "anti-afk is active"):
-            AUTO_GAME.update(clear=None, cleared=None, left=None, said=mono(), on=(raid, int(tier)))
+        t_s, running, rule = mono(), False, None
+        while mono() - t_s < 3.0 and not running and not rule:
+            lines = lines_in(sct, rect, GAME_AUTO_WINDOW)
+            running = bool(game_auto_phrase(lines, "stop auto raid") or logic.has_phrase(lines, "anti-afk is active", 0.8))
+            if not running:
+                # v71 (XinRosa's picture of Dec 19 11:11, Fire Clan with "No Vanguards" and a Vanguard in her team:
+                # Start Auto Raid only puts the red "No Vanguards" banner at the top, the window stays): the rule
+                rule = raid_rule_in(lines_in(sct, rect, RULE_BANNER))
+                pause(0.2)
+        if running:
+            AUTO_GAME.update(clear=None, cleared=None, left=None, said=mono(), on=(raid, int(tier)), seen=None,
+                             counted=None)
             WEBHOOK["progress"] = mono()
             log(f"{who}: {raid_name}: the game's Auto Raid is running (Start Auto Raid). The macro watches it.")
             return "on"
+        if rule:
+            log(f"{who}: {raid_name}: Start Auto Raid only brought the game's banner \"{RAID_RULES[rule]}\": Back")
+            back = game_auto_find(sct, rect, "back", (0.25, 0.8, 0.55, 1.0), need=0.9, tries=2)
+            if back:
+                click_quick(*back)
+                pause(0.8)
+            return ("rule", rule)
         log(f"{who}: Auto Raid didn't start yet: Start Auto Raid again")
     log(f"!! {who}: the game's Auto Raid didn't start (Start Auto Raid did nothing)")
     return None
@@ -12565,6 +13397,16 @@ def game_auto_watch(hwnd, rect, who="Auto raid", leave=None, raid=None, tier=Non
                 gone_since = None
                 WEBHOOK["progress"] = mono()        # (not "Macro stuck?": the game is raiding)
                 cleared, left = game_auto_counts(lines)
+                if cleared is not None:
+                    if cleared == AUTO_GAME["seen"]:
+                        # (v71: counted once two looks in a row say it: a misread is never counted)
+                        prev = AUTO_GAME["counted"]
+                        if prev is None or cleared < prev:
+                            AUTO_GAME["total"] += cleared       # (a fresh start of the game's counter: from 0)
+                        elif cleared > prev:
+                            AUTO_GAME["total"] += cleared - prev
+                        AUTO_GAME["counted"] = cleared
+                    AUTO_GAME["seen"] = cleared
                 if cleared is not None and cleared != AUTO_GAME["cleared"]:
                     if AUTO_GAME["cleared"] is not None:
                         restarts, AUTO_GAME["agains"] = 0, 0       # (it clears raids: it runs fine)
@@ -12759,7 +13601,7 @@ def tower_cfg(cfg=None):
             t = int(t)
         except (TypeError, ValueError):
             continue
-        if 1 <= t <= TEAM_ROWS and t not in teams:
+        if 1 <= t <= TEAM_MOST and t not in teams:
             teams.append(t)
     try:
         floor = max(2, min(50, int(cfg.get("tower_floor", 41) or 41)))
@@ -12769,12 +13611,12 @@ def tower_cfg(cfg=None):
         after = int(cfg.get("tower_after", 0) or 0)
     except (TypeError, ValueError):
         after = 0
-    if not 1 <= after <= TEAM_ROWS:
+    if not 1 <= after <= TEAM_MOST:
         try:
             after = int(cfg.get("main_team", 1) or 1)
         except (TypeError, ValueError):
             after = 1
-    return teams[:3], floor, after if 1 <= after <= TEAM_ROWS else 1
+    return teams[:3], floor, after if 1 <= after <= TEAM_MOST else 1
 
 
 def tower_today():
@@ -13468,6 +14310,7 @@ def queue_raid(hwnd, rect, step):
         if got_in == "auto":
             # v70: the game's Auto Raid is running: watched until it ends (or something else is due)
             t_auto, s_until, s_n = mono(), step.get("until", "geto"), float(step.get("n", 1) or 1)
+            base = AUTO_GAME["total"]
 
             def auto_leave():
                 """A queue step's own end, for the game's Auto Raid (as leave() below is for the macro's raids)."""
@@ -13476,7 +14319,7 @@ def queue_raid(hwnd, rect, step):
                 if s_until == "wins":
                     return False
                 if s_until == "raids":
-                    return (AUTO_GAME.get("cleared") or 0) >= s_n
+                    return AUTO_GAME["total"] - base >= s_n      # (v71: over the game counter's restarts)
                 if s_until == "minutes":
                     return mono() - t_auto >= s_n * 60
                 due = GETO_INFO["due"]
@@ -13484,7 +14327,16 @@ def queue_raid(hwnd, rect, step):
             got = game_auto_watch(hwnd, rect, "Auto raid" if QUEUE.get("auto") else "Queue",
                                   leave=auto_leave, raid=raid, tier=tier)
             if got == "again":
-                return True             # (queue_run holds on to this raid step: the way in once more, Auto Raid)
+                if s_until == "wins":
+                    return True         # (queue_run holds on to this raid step: the way in once more, Auto Raid)
+                # (v71: a step with its own end: in again for what is left of it, 3 times in a row at most)
+                AUTO_GAME["agains"] += 1
+                rest = step_rest(step, AUTO_GAME["total"] - base, t_auto)
+                if rest is not None and AUTO_GAME["agains"] <= 3 and not (STOP.is_set() or QUEUE.get("stop")):
+                    return queue_raid(hwnd, rect, rest)
+                AUTO_GAME["agains"] = 0
+                return True
+            AUTO_GAME["agains"] = 0
             return got
         if got_in:
             break
@@ -13571,7 +14423,13 @@ def queue_raid(hwnd, rect, step):
                         "Auto Raid")
                 else:
                     log(f"Auto raid: the tier wasn't cleared ({lost} lost in a row): once more")
-            return True             # (queue_run holds on to the raid step: in again)
+            if until != "wins":
+                # v71 (a review of V70, Dec 19: a "Raid 3 raids" step went on to the gem farm after this one raid, won
+                # or lost): the rest of the step, in again (this raid counts as one of it)
+                rest = step_rest(step, brain.runs - runs0, t0)
+                if rest is not None and not (holiday_due() or tower_due() or STOP.is_set() or QUEUE.get("stop")):
+                    return queue_raid(hwnd, rect, rest)
+            return True             # (queue_run holds on to an "until the Small Chests" step: in again)
         if getattr(brain, "stay_failed", False):
             # (v28, Stay and Retry: Retry never started a raid although the wins are back: the gem farm after this
             #  only fills a few minutes, then the raid is entered the usual way)
@@ -13581,6 +14439,21 @@ def queue_raid(hwnd, rect, step):
     finally:
         brain.leave_fn = None
         QUEUE["raid_key"] = None
+
+
+def step_rest(step, done, since):
+    """v71: what is left of a queue's raid step after `done` raids, begun at `since` (mono): a copy of the step for the
+    rest, or None when it is over. ("until": "wins" never ends here; Geto: while he isn't due.)"""
+    until, n = step.get("until", "geto"), float(step.get("n", 1) or 1)
+    if until == "wins":
+        return dict(step)
+    if until == "raids":
+        return dict(step, n=int(n - done)) if n - done >= 1 else None
+    if until == "minutes":
+        left = n - (mono() - since) / 60.0
+        return dict(step, n=left) if left > 0.5 else None
+    due = GETO_INFO["due"]
+    return None if due is None or mono() >= due - 45 else dict(step)
 
 
 def step_idle(step):
@@ -16734,7 +17607,7 @@ def typing_thread():
 
 def set_title():
     state = "FARM" if FARMING else "ON" if ENABLED else "OFF"
-    kernel32.SetConsoleTitleW(f"Anime Champions raid macro - {state}   (F7 raid, F6 farm sway)")
+    kernel32.SetConsoleTitleW(f"Anime Champions raid macro - {state}   (F7 raid, {hotkey_name('farm')} farm sway)")
 
 
 def prepare_console():
@@ -16754,8 +17627,8 @@ def prepare_console():
 
 HELP = [
     ("on / off", "turn the macro on or off (F7 does the same from any window; it also stops whatever it is doing)"),
-    ("F6 / farm", "gem-farm sway (not the raid): hold A 1s, wait 3s, hold D the exact same time, wait 3s, repeat. F6 starts/stops it; "
-                  "F6 and F7 never run together. farm hold 1.2 / farm wait 4 change the times"),
+    ("End / farm", "gem-farm sway (not the raid): hold A 1s, wait 3s, hold D the exact same time, wait 3s, repeat. End starts/stops it; "
+                  "End and F7 never run together. farm hold 1.2 / farm wait 4 change the times"),
     ("status", "what it is doing and how many raids it has finished"),
     ("look", "what the macro sees in the Roblox window right now (for checking the screen reading)"),
     ("shot", "save a picture and what was read from it, into the debug folder (send me these if something is off)"),
@@ -20106,7 +20979,10 @@ class Runner:
             elif kind == "lantern":
                 lantern_then(action[1], rect)
             elif kind == "press":
-                tap_key(action[1])
+                if len(action) > 2 and action[2] == "open the small chest" and small_e_held(rect):
+                    pass                # (v71: the prompt up right now is the big chest's: this E isn't pressed)
+                else:
+                    tap_key(action[1])
             elif kind == "prep":
                 prep_corner(action[1])
                 pause(0.2)
@@ -21949,7 +22825,7 @@ def main():
             + (f": it is kept as {', '.join(repr(n) for n in kept)}" if kept else
                ": it was the same as the built-in one, so the built-in one is used"))
     if upgraded.get("farm_mode"):
-        log(f"F6's farm is now Camp points: your camp spots became the set '{upgraded['camp_set']}' "
+        log(f"{keep(hotkey_name('farm'))}'s farm is now Camp points: your camp spots became the set '{upgraded['camp_set']}' "
             "(the 3 camps / rooftop choices are gone; Camp points does the same)")
 
     if args.look:
@@ -22109,36 +22985,39 @@ def main():
             mode = cfg.get("farm_mode", "sway")
             if mode == "points" and len(camp_points()) < 2:
                 FARMING = False
-                log("!! Camp points: no points are set yet. Gem Farm page > Set camp points, then F6.")
+                log(f"!! Camp points: no points are set yet. Gem Farm page > Set camp points, then "
+                    f"{keep(hotkey_name('farm'))}.")
                 set_title()
                 return
             if mode == "afk":
-                farm.update(afk_check=mono(), afk_look=mono(), afk_jump=mono())
+                farm.update(afk_check=mono(), afk_look=mono() - 50.0, afk_jump=mono())   # (v71: Auto looked at in 10 s)
                 if MOVED.get("keep"):            # (v45: the queue's trip back to the boss: what was usual is kept)
                     MOVED["keep"] = False
                     moved_window()
                 else:
                     moved_reset()
                 log(f"{farm_name()} is ON: standing at the boss with auto attack on (your champions fight what "
-                    "comes in range). F6 turns it off.")
+                    f"comes in range, a jump every {AFK_JUMP / 60:g} minutes). {keep(gem_key_name())} turns it off.")
                 set_title()
                 return
             if mode in ("camps3", "camps4", "points"):
                 n = len(camp_points()) if mode == "points" else 4 if mode == "camps4" else 3
                 log(f"{farm_name()} is ON ({n} camps): clicking the next live camp as soon as one is done. "
                     + ("Keep the camera as it was when you set the camp spots. " if mode != "camps4" else
-                       "Stay on the roof, camera all the way out. ") + "F6 turns it off.")
+                       "Stay on the roof, camera all the way out. ") + f"{keep(hotkey_name('farm'))} turns it off.")
                 if mode != "points" and not (load_user_config() or {}).get("camps"):
                     log("!! The camp spots were never set (Tune > Set camp spots): using rough default spots")
                 if not mine:
-                    log("!! No Roblox window was in front: click the Roblox window and press F6 instead.")
+                    log(f"!! No Roblox window was in front: click the Roblox window and press {keep(hotkey_name('farm'))} "
+                        "instead.")
                 set_title()
                 return
             log(f"Farm sway is ON (A {cfg.get('farm_hold', 1.0):g}s, wait {cfg.get('farm_wait', 3.0):g}s, D the same time, "
-                f"wait {cfg.get('farm_wait', 3.0):g}s). It takes over the keyboard: leave the PC alone. F6 turns it off.")
+                f"wait {cfg.get('farm_wait', 3.0):g}s). It takes over the keyboard: leave the PC alone. "
+                f"{keep(hotkey_name('farm'))} turns it off.")
             if not mine:
-                log("!! No Roblox window was in front: using the first one it found. Click the farm window and press F6 "
-                    "instead, so it knows which one.")
+                log("!! No Roblox window was in front: using the first one it found. Click the farm window and press "
+                    f"{keep(hotkey_name('farm'))} instead, so it knows which one.")
         else:
             if GEMS["start"] is not None and GEMS["last"] is not None and GEMS["last_t"] > GEMS["start_t"]:
                 mins = (GEMS["last_t"] - GEMS["start_t"]) / 60
@@ -22208,7 +23087,7 @@ def main():
         if planned:
             log(f"Planned reconnect ({reason}): rejoining your server now")
         else:
-            log(f"!! Disconnected ({reason}): rejoining in {wait:.0f}s (F7 / F6 cancels)")
+            log(f"!! Disconnected ({reason}): rejoining in {wait:.0f}s (F7 / {keep(hotkey_name('farm'))} cancels)")
             rejoin_webhook(cfg, "Disconnected", f"{reason}\nRejoining in {wait:.0f}s", 0xFF6B6B, hwnd)
         if not uri:
             log("!! Rejoin: the server link in Tune isn't one I can open: rejoin it yourself")
@@ -22317,8 +23196,8 @@ def main():
                 switch(False)
             return
         if not street:
-            log("Rejoined: a gem farm started with F6 (Gem farm here) can't go back by itself (the Auto gem farm "
-                "and the queue's do): farm off")
+            log(f"Rejoined: a gem farm started with {keep(hotkey_name('farm'))} (Gem farm here) can't go back by "
+                "itself (the Auto gem farm and the queue's do): farm off")
             rejoin_webhook(cfg, "Rejoined", "Back in. Gem farm off (only the Auto gem farm and the queue's gem "
                            "farm go back by themselves).", 0xFFB020, new)
             (switch if was_raid else farm_switch)(False)
@@ -22462,7 +23341,7 @@ def main():
             farm["wh_last"] = mono()
         elif mono() - farm["wh_last"] >= every:
             farm["wh_last"] = mono()
-            farm_webhook(cfg, hwnd, farm, "Gem farm \u00b7 Ant Invasion")
+            farm_webhook(cfg, hwnd, farm, "Gem farm \u00b7 " + BOSS_FARMS.get(gem_spot(), BOSS_FARMS["ant_boss"])[0])
         pause(1.0)
 
     def moved_said(what, hwnd, rect):

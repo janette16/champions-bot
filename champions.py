@@ -3106,7 +3106,7 @@ def farm_post_every(cfg):
 
 
 def farm_name():
-    return ("Ant Invasion farm" if afk_mode() else "Camp points" if points_mode() else "Camp farm" if three_camps()
+    return (f"{BOSS_FARMS.get(gem_spot(), BOSS_FARMS['ant_boss'])[0]} farm" if afk_mode() else "Camp points" if points_mode() else "Camp farm" if three_camps()
             else "Rooftop farm")
 DEFAULT_CAMPS = [[0.151, 0.362], [0.656, 0.085], [0.740, 0.325], [0.893, 0.818]]  # (from your recording)
 OLD_FARMS = {"camps3": ("My 3 camps", [0, 1, 3]), "camps4": ("Rooftop 4 camps", [0, 1, 2, 3])}
@@ -3951,14 +3951,19 @@ def street_mode(on, kind="street"):
 
 # (v23: "Curse City - Street 3 Camps" is gone from the list; a setting that still says it means the first one here)
 # (also gone: "Cursed Street 30 minutes farm". A setting or a queue step that still names one of them gets Ant Invasion.)
-GEM_SPOT_NAMES = {"ant_boss": "Ant Invasion - Boss camps"}
+GEM_SPOT_NAMES = {"desert_boss": "Desert Race - Boss camps", "ant_boss": "Ant Invasion - Boss camps"}
+BOSS_SPOTS = ("desert_boss", "ant_boss")      # (v70: the farms reached by a Boss marker's warp: they stand and fight)
 ROOF = {"until": None, "min": 30}   # (the rooftop farm's minutes end here: then the trip again)
 ROOF_MINUTES = 30
 
 
 def gem_spot():
-    spot = (SHARED.get("cfg") or {}).get("gem_spot")
-    return spot if spot in GEM_SPOT_NAMES else "ant_boss"
+    """v70 (XinRosa, Dec 19 09:14: "people can choose if they want Ant to be their farm, or the new area Desert Race.
+    desert race is default"): until a farm is picked on the Gem Farm page in V70 or later (gem_spot_picked), Desert
+    Race (Ant Invasion was the only farm before, so a saved "ant_boss" wasn't a choice)."""
+    cfg = SHARED.get("cfg") or {}
+    spot = cfg.get("gem_spot") if cfg.get("gem_spot_picked") else "desert_boss"
+    return spot if spot in GEM_SPOT_NAMES else "desert_boss"
 
 
 def roof_set_saved():
@@ -3994,6 +3999,29 @@ def roof_trip(hwnd, rect, in_champion=False, who="Go to gem spot"):
     street_mode(True, "roof")
     log(f"{who}: on the rooftop, looking from above: farming its 3 camps")
     return True
+
+
+# v70: Desert Race's Boss marker (XinRosa's Watch only runs of Dec 19 09:12 and 09:24, 1280x720): the red helmet at
+# about (1115, 70), the word "Boss" under it at (1100-1130, 95-108), at the same place after every landing in the
+# town (the landing's camera is the game's). Her clicks: (1119, 86) and (1133, 83). The Fast reader didn't read the
+# small word on the bright sky in either run (her test at 09:22: three clicks and no warp), so the helmet's place is
+# clicked when the word isn't read there.
+DESERT_BOSS_AT = (1116, 74)
+DESERT_BOSS_BOX = (0.78, 0.02, 0.98, 0.22)
+
+
+def desert_boss_marker(sct, rect):
+    """Desert Race's Boss marker: where to click it (its helmet). By the word "Boss" in the top right corner when it
+    is read there (either reader), else at its place (DESERT_BOSS_AT)."""
+    for exact in ((False, True) if READER["use"] == "fast" else (False,)):
+        for text, r in lines_in(sct, rect, DESERT_BOSS_BOX, exact=exact):
+            if logic.normalize(text) == "boss":
+                a, b, c, d = r
+                BOSS_SEEN["h"] = max(6, d - b)
+                return (a + c) // 2, int(b - 1.6 * (d - b))
+    BOSS_SEEN["h"] = 13
+    return (rect["left"] + int(DESERT_BOSS_AT[0] * rect["width"] / 1280.0),
+            rect["top"] + int(DESERT_BOSS_AT[1] * rect["height"] / 720.0))
 
 
 def boss_marker(sct, rect, wide=False):
@@ -4060,44 +4088,65 @@ def boss_marker_turn(sct, rect, who):
 
 
 ANT_STEP = [[0.0, "w", 1.0], [0.0, "a", 1.0]]      # (after the Boss marker's warp: W and A held together for 1 second)
+# v70: Desert Race (game v2.0, Dec 18). XinRosa's Watch only run of Dec 19 09:12 (her second one: 09:11 was the
+# same walk with a few more taps at the end): in Desert Race the Boss marker stands at the top right (the helmet at
+# about (1115, 70), "Boss" under it); its warp lands you at a rock arch; there she was on her mount (G: Watch only
+# doesn't record that key; her pictures say "Mount" before the warp, "Dismount" after it), held A for 8.4 s with 8
+# dashes on the way, then D, W, a tap of A, a tap of W, and T (auto attack) at the camps. Times from her A, which came
+# 3.1 s after her click on the marker (the warp's own wait here: 3 s after the click).
+DESERT_WALK = [[0.0, "mount", 0.1],
+               [0.5, "a", 8.418], [1.128, "q", 0.112], [1.782, "q", 0.13], [2.463, "q", 0.112], [3.189, "q", 0.101],
+               [3.956, "q", 0.122], [4.776, "q", 0.098], [5.559, "q", 0.094], [6.436, "q", 0.089],
+               [10.083, "d", 0.273], [11.123, "w", 1.723], [13.79, "a", 0.058]]
+# (XinRosa, Dec 19 09:35, after her first run of it: "can you remove that W at the end": her last tap of W, 0.045 s
+#  at 14.228, is out)
+BOSS_FARMS = {"ant_boss": ("Ant Invasion", "ant", ANT_STEP, "W + A for 1 second"),
+              "desert_boss": ("Desert Race", "desert", DESERT_WALK, "the walk to the camps (on the mount)")}
 ANT_WARP_WAIT = 90.0    # v33: how long the Boss marker is clicked again and again when its clicks don't warp (see ant_trip)
 ANT_SAME_SCENE = 15.0   # v33: the picture changed less than this (0 to 255) after a click on the marker: we didn't move
 
 
-def ant_trip(hwnd, rect, who="Go to gem spot", direct=False):
+def ant_trip(hwnd, rect, who="Go to gem spot", direct=False, farm="ant_boss"):
     """The Ant Invasion farm's trip: Travel > Champion City (skipped when direct: the queue), Travel > Ant
     Invasion, click the Boss marker (it warps you in front of the boss, with camps all around), W + A held for
     1 second, auto attack on.
     That is the whole farm: you stand there and your champions fight whatever comes in range. True when it got
-    there. Stop keys stop it (Stopped)."""
+    there. Stop keys stop it (Stopped). v70: farm = "desert_boss": the same in Desert Race (BOSS_FARMS)."""
     PILL_BASE["pink"] = None
+    town, tkey, step, step_said = BOSS_FARMS.get(farm, BOSS_FARMS["ant_boss"])
     with mss.MSS() as sct:
         if not direct and not town_travel(sct, rect, "Champion City", "champion", who=who):
             return False
-        if not town_travel(sct, rect, "Ant Invasion", "ant", who=who):
+        if not town_travel(sct, rect, town, tkey, who=who):
             return False
         if not focus(hwnd):
             log(f"!! {who}: couldn't bring Roblox to the front")
             return False
         spot = None
         for _ in range(5):                    # (the marker shows a moment after landing)
-            spot = boss_marker(sct, rect)
+            spot = desert_boss_marker(sct, rect) if farm == "desert_boss" else boss_marker(sct, rect)
             if spot:
                 break
             pause(1.0)
         if not spot:
             spot = boss_marker(sct, rect, wide=True) or boss_marker_turn(sct, rect, who)
         if not spot:
-            log(f"!! {who}: can't see the Boss marker in Ant Invasion, even after turning the camera all the way "
-                "round")
+            log(f"!! {who}: can't see the Boss marker in {town}, even after turning the camera all the way round")
             # (for the log: what could be read where the marker should be. a member's log, Dec 6: 15 landings, the
             #  marker never once read, also on fresh landings: not only a turned camera)
             seen = [t.strip()[:24] for t, _r in lines_in(sct, rect, (0.03, 0.03, 0.97, 0.75)) if t.strip()][:12]
             log(f"{who}: what it could read in that part of the screen: " + (" | ".join(seen) if seen else "nothing")
                 + ". If the macro's own window (or anything else) covers the game there, move it away.")
             return False
+        if farm == "desert_boss" and mounted_now(sct, rect):
+            # (XinRosa, Dec 19 09:17: "If you teleport to desert race area, but it says dismount, you can press G to
+            #  dismount, and yeah after boss wrap you can Mount": off the mount before the Boss marker's warp)
+            log(f"{who}: on the mount (the button says Dismount): G, off it before the Boss marker")
+            play_timed([[0.0, "g", 0.1]])
+            pause(0.8)
         t_click = mono()
-        first = memo_get("boss-target", rect)
+        memo_key = "boss-target" if farm == "ant_boss" else f"boss-target-{farm}"     # (v70: each town's own)
+        first = memo_get(memo_key, rect)
         first = first if isinstance(first, int) and 0 <= first < len(BOSS_TARGETS) else 0
         tried = {"n": 0, "idx": first}
 
@@ -4114,7 +4163,7 @@ def ant_trip(hwnd, rect, who="Go to gem spot", direct=False):
             click_at(*boss_click_point(spot_, tried["idx"]))
             pause(3.0)
             change = scene_change(sct, rect, before)
-            again = boss_marker(sct, rect, wide=True)
+            again = boss_marker(sct, rect, wide=True) if farm != "desert_boss" else None
             if again and abs(again[0] - spot_[0]) + abs(again[1] - spot_[1]) <= 0.04 * rect["width"]:
                 return False, again               # (still there, in the same place)
             if again or change >= ANT_SAME_SCENE:
@@ -4141,7 +4190,7 @@ def ant_trip(hwnd, rect, who="Go to gem spot", direct=False):
             while not warped and mono() < deadline:
                 pause(2.0)
                 focus(hwnd)
-                spot = boss_marker(sct, rect, wide=True) or spot
+                spot = (boss_marker(sct, rect, wide=True) if farm != "desert_boss" else None) or spot
                 warped, again = warp_click(spot)
                 if not warped:
                     spot = again or spot
@@ -4154,14 +4203,17 @@ def ant_trip(hwnd, rect, who="Go to gem spot", direct=False):
                 f"click on {BOSS_TARGETS[tried['idx']][0]} (the word is {BOSS_SEEN['h']} px high in a "
                 f"{rect['width']}x{rect['height']} window). That place is tried first from now on")
         if tried["idx"] != first:
-            memo_set("boss-target", rect, tried["idx"])
-        log(f"{who}: W + A for 1 second")
+            memo_set(memo_key, rect, tried["idx"])
+        log(f"{who}: {step_said}")
         focus(hwnd)
-        play_timed(ANT_STEP)
+        if any(k[1] == "mount" for k in step):
+            seg_play(sct, rect, step, who, "the walk")
+        else:
+            play_timed(step)
         pause(0.3)
         set_auto_attack(sct, rect, True, who)
     street_mode(True, "ant")
-    log(f"{who}: at the boss in Ant Invasion with auto attack on: farming from here")
+    log(f"{who}: at the boss in {town} with auto attack on: farming from here")
     return True
 
 
@@ -4171,14 +4223,15 @@ def gem_trip(hwnd, rect, in_champion=False, who="Go to gem spot", spot=None, roo
     is tried again). True when it is at a farm. spot / roof_min: a queue step's own farm and minutes (30 at most)."""
     spot = spot or gem_spot()
     roof_min = max(1.0, min(float(roof_min or ROOF_MINUTES), ROOF_MINUTES))
-    if spot == "ant_boss":
+    if spot in BOSS_SPOTS:
+        town = BOSS_FARMS[spot][0]
         for attempt in (1, 2):
-            if ant_trip(hwnd, rect, who, direct=in_champion and attempt == 1):
+            if ant_trip(hwnd, rect, who, direct=in_champion and attempt == 1, farm=spot):
                 ROOF["until"] = None
                 return True
             if attempt == 1:
-                log(f"{who}: that didn't work out: the Ant Invasion trip again (2/2)")
-        log(f"!! {who}: couldn't get to the Ant Invasion farm (send me the log / a video)")
+                log(f"{who}: that didn't work out: the {town} trip again (2/2)")
+        log(f"!! {who}: couldn't get to the {town} farm (send me the log / a video)")
         return False
     if spot == "curse_street":
         street_mode(True)
@@ -4214,8 +4267,8 @@ def goto_gem_spot():
         if rect is None:
             return
         log(f"Go to gem spot ({GEM_SPOT_NAMES[gem_spot()]}): "
-            + ("Travel > Champion City > Ant Invasion, then the Boss marker. " if gem_spot() == "ant_boss"
-               else "Travel > Champion City > Curse City, then the walk. ")
+            + (f"Travel > Champion City > {BOSS_FARMS[gem_spot()][0]}, then the Boss marker. "
+               if gem_spot() in BOSS_SPOTS else "Travel > Champion City > Curse City, then the walk. ")
             + f"{keep(gem_key_name())} again stops it.")
         ok = gem_trip(hwnd, rect)
         mode = (SHARED.get("cfg") or {}).get("farm_mode", "sway")
@@ -4693,8 +4746,8 @@ def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot")
         return True
 
     if open_menu:
-        if travel_fast(sct, rect, town, key, who):
-            return True
+        if key not in MAP_FIRST and travel_fast(sct, rect, town, key, who):
+            return True     # (v70: not for a town clicked on the map: its remembered place isn't a list card)
         if in_raid_seen() or not open_travel():
             return False
     reopened = 0
@@ -4704,7 +4757,47 @@ def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot")
         # (click the town: in the list on the left or its name on the map, either opens its panel;
         # sometimes a click doesn't take, so up to 3 times)
         # (the town's card in the list on the left: always clickable; the names on the map are only labels)
-        if not goto_click(sct, rect, key, [town.lower()], region=(0, 0.15, 0.3, 1.0), quick=True):
+        found = False
+        if key in MAP_FIRST:
+            # v70 (XinRosa's tests, Dec 19 09:22 and 09:28: "it cant find desert"; 09:29: "hover mouse over the left
+            # areas, then scroll down and left click Desert Race"): the list scrolled down at once, Desert Race clicked
+            # there; its planet on the map (her Watch only run of 09:24) when that isn't read
+            _mouse_to(rect["left"] + int(0.14 * rect["width"]), rect["top"] + int(0.55 * rect["height"]))
+            pause(0.1)
+            scroll(-10, 0.01)
+            pause(0.4)
+            found = goto_click(sct, rect, key, [town.lower()], region=(0, 0.15, 0.3, 1.0), quick=True)
+            on_map = None if found else goto_find(sct, rect, [town.lower()], HOLIDAY_MAP)
+            if on_map:
+                pt = (on_map[0], on_map[1] + int(round(HOLIDAY_PLANET_DOWN * rect["height"])))
+                click_quick(*pt)
+                GOTO_LAST["pt"] = pt
+                found = True
+        if not found:
+            found = goto_click(sct, rect, key, [town.lower()], region=(0, 0.15, 0.3, 1.0), quick=True)
+        if not found:
+            # v70 (XinRosa's test, Dec 19 09:19, standing in Desert Race: "it was going crazy in travel": the list
+            # opens scrolled down there, Champion City above its top; and Desert Race is below the list's end when
+            # it opens at the top): the list is scrolled up, then down, and read again each time
+            _mouse_to(rect["left"] + int(0.14 * rect["width"]), rect["top"] + int(0.55 * rect["height"]))
+            pause(0.1)
+            for notches in (10, -10):
+                scroll(notches, 0.01)
+                pause(0.4)
+                found = goto_click(sct, rect, key, [town.lower()], region=(0, 0.15, 0.3, 1.0), quick=True)
+                if found:
+                    log(f"{who}: {town} found in the Travel list after scrolling it " + ("up" if notches > 0 else "down"))
+                    break
+        if not found:
+            # v70 (game v2.0: Desert Race is below the list's end, "You'd have to scroll down on the left to see
+            # Desert Race, or click on it in the middle", XinRosa Dec 19): its name on the map, the planet under it
+            on_map = goto_find(sct, rect, [town.lower()], HOLIDAY_MAP)
+            if on_map:
+                pt = (on_map[0], on_map[1] + int(round(HOLIDAY_PLANET_DOWN * rect["height"])))
+                click_quick(*pt)
+                GOTO_LAST["pt"] = pt
+                found = True
+        if not found:
             if open_menu and reopened < 2:
                 # (right after landing somewhere the game can ignore the first click on Travel, so the menu
                 # isn't up and the town can't be read: wait a moment and open it again, twice at most)
@@ -4767,6 +4860,7 @@ def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot")
     return True
 
 
+MAP_FIRST = ("desert",)     # v70: towns clicked on the Travel menu's map first (Desert Race is below the list's end)
 TRAVEL_QUICK = {"on": False}    # v32: set by Auto raid's way in (enter_raid) for its two trips, see travel_fast / travel_wait
 
 
@@ -4996,6 +5090,7 @@ def close_travel_menu(sct, rect):
 # --- auto raid: from anywhere into a Curse City raid on your tier (your recording, read by text) -------------------
 
 RAID_GATE_WALK = [[0.0, "q", 0.12], [0.5, "q", 0.12]]     # (two dashes: right at the gate)
+RAIDS_LAND_WAIT = 0.6     # v70: after the landing (travel_wait's own 0.6 s on top): her first Q came 1.3 s after it
 RAID_GATE_STEP = [[0.0, "w", 0.07], [0.0, "d", 0.07]]      # (one small W+D step: only if "Raids / Play" isn't up)
 
 
@@ -5337,7 +5432,8 @@ def tier_row_near(sct, rect, tier, pt):
 def raid_menu_up(sct, rect):
     """The raid menu is open: its own top line shows ("Wins left 13/15 ... Refills in 17:25"). Nothing else on the
     game's screen says that (a quest line can name a raid; it can't say this)."""
-    return goto_find(sct, rect, ["wins left", "refills in"], (0.05, 0.05, 0.95, 0.6)) is not None
+    # (v70, game v2.0: "Small Chests left today 60/60 ... Refills in": "left today" as well)
+    return goto_find(sct, rect, ["wins left", "refills in", "left today"], (0.05, 0.05, 0.95, 0.6)) is not None
 
 
 RAID_LIST = (0.15, 0.15, 0.85, 0.90)      # the part of the window the raid menu's raid cards are read in
@@ -5793,6 +5889,150 @@ def ability_after_swap(sct, hwnd, rect, who="Auto raid"):
 
 
 def team_switch(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None, note=None):
+    """v70 (game v2.0, Dec 18/19: "Save up to 10 custom teams"; her Watch only run of Dec 19 06:09): the new way to put
+    team `team` on: C opens the Inventory ("C" works whatever is on the screen, her words of Dec 19), its "Teams"
+    button (bottom left) opens the "Teams" panel: one row per team ("Team 1" ... "Team 10", 5 rows to be seen, 109 px
+    apart), each with a green "Load" on the right, or a grey "Equipped" on the team that is on; then the panel's X and
+    the Inventory's X. The row is taken by its place (the n-th row), not by its name: a team can be renamed. Same
+    answers as before: "on" (Load clicked, the row says Equipped), "same" (it was on already), None (it didn't work);
+    `was`, `blocked`, `note` as before (see team_switch_old). Until V69 the old Teams window was looked for: 60 of 60
+    switches failed on her second PC on Dec 18/19 ("the Teams window wasn't found ... Read: aml | Equipped | Load")."""
+    w, h = rect["width"], rect["height"]
+    sx, sy = w / 1280.0, h / 720.0
+
+    def at(x, y):
+        return rect["left"] + int(x * sx), rect["top"] + int(y * sy)
+
+    def lines_of(box, exact=False):
+        try:
+            return lines_in(sct, rect, box, exact=exact)
+        except Stopped:
+            raise
+        except Exception:
+            return []
+
+    def seen(box, word, tries=1, need=0.85):
+        for i in range(tries):
+            for exact in ((False, True) if READER["use"] == "fast" and i + 1 == tries else (False,)):
+                hit = logic.has_phrase(lines_of(box, exact), word, need)
+                if hit:
+                    a, b, c, d = hit[1]
+                    return (a + c) // 2, (b + d) // 2
+            if i + 1 < tries:
+                pause(0.25)
+        return None
+
+    def inventory_up(tries=1):
+        return seen(TEAM2["inventory"], "inventory", tries)
+
+    def rows_now():
+        """{row (1 to 5): ("load" | "equipped", screen point of the word)} as read on the right of the rows."""
+        got = {}
+        for exact in ((False, True) if READER["use"] == "fast" else (False,)):
+            for text, r in lines_of(TEAM2["rows"], exact):
+                norm = logic.normalize(text)
+                kind = ("equipped" if logic.phrase_score("equipped", norm) >= 0.8 else
+                        "load" if logic.phrase_score("load", norm) >= 0.8 else None)
+                if kind is None:
+                    continue
+                cy = ((r[1] + r[3]) / 2 - rect["top"]) / sy
+                k = int(round((cy - TEAM2["row1_y"]) / TEAM2["row_step"])) + 1
+                if 1 <= k <= TEAM_ROWS and abs(cy - (TEAM2["row1_y"] + (k - 1) * TEAM2["row_step"])) <= 30:
+                    got.setdefault(k, (kind, ((r[0] + r[2]) // 2, (r[1] + r[3]) // 2)))
+            if got:
+                break
+        return got
+
+    def panel_up(tries=1):
+        for i in range(tries):
+            if seen(TEAM2["title"], "teams") or rows_now():
+                return True
+            if i + 1 < tries:
+                pause(0.25)
+        return False
+
+    def close_all():
+        """The panel's X, then the Inventory's X, until "Inventory" is gone (C as the last try)."""
+        if panel_up():
+            click_at(*at(*TEAM2["panel_x"]))
+            pause(0.4)
+        for _ in range(3):
+            if not inventory_up():
+                return True
+            click_at(*at(*TEAM2["inventory_x"]))
+            pause(0.5)
+        if inventory_up():
+            play_timed([[0.0, "c", 0.08]])
+            pause(0.5)
+        return not inventory_up()
+
+    if not 1 <= int(team) <= TEAM_ROWS:
+        log(f"!! {who}: team swap: team {team}: only teams 1 to {TEAM_ROWS} can be switched to")
+        return None
+    if not focus(hwnd):
+        return None
+    if not inventory_up():
+        play_timed([[0.0, "c", 0.08]])
+        if not inventory_up(tries=4) and blocked is not None:
+            blocked()
+            play_timed([[0.0, "c", 0.08]])
+        if not inventory_up(tries=8):
+            log(f"!! {who}: team swap: the Inventory didn't open (C)")
+            close_all()
+            return None
+    if not panel_up():
+        click_at(*(seen(TEAM2["teams_button"], "teams", tries=3) or at(*TEAM2["teams_at"])))
+        if not panel_up(tries=12):
+            words = [str(t).strip() for t, _r in lines_of((0.3, 0.05, 0.7, 0.5)) if str(t).strip()]
+            log(f"!! {who}: team swap: the Teams panel didn't open after the click on the Inventory's Teams button."
+                + (" Read in the middle: " + " | ".join(words[:8])[:160] if words else ""))
+            close_all()
+            return None
+    pause(0.3)                                  # (the panel slides in: its rows read once it stands)
+    rows = rows_now()
+    on = [k for k, (kind, _pt) in rows.items() if kind == "equipped"]
+    if was is not None:
+        was["team"] = on[0] if len(on) == 1 else None
+    got = None
+    if on == [team]:
+        got = "same"
+    else:
+        for attempt in range(3):
+            pt = rows.get(team, (None, None))[1] or at(TEAM2["load_x"], TEAM2["row1_y"] + (team - 1) * TEAM2["row_step"])
+            click_at(*pt)
+            if note is not None:
+                note["clicked"] = True
+            t0 = mono()
+            while mono() - t0 < 2.5:
+                pause(0.3)
+                rows = rows_now()
+                if rows.get(team, ("", None))[0] == "equipped":
+                    got = "on"
+                    break
+            if got:
+                break
+            log(f"{who}: team swap: team {team}'s Load clicked at ({pt[0] - rect['left']}, {pt[1] - rect['top']}): "
+                "its row doesn't say Equipped yet" + (": again" if attempt < 2 else ""))
+    if not close_all():
+        log(f"!! {who}: team swap: the Inventory didn't close")
+        return None
+    if got is None:
+        log(f"!! {who}: team swap: clicking team {team}'s Load didn't put it on")
+    elif got == "on":
+        log(f"{who}: team swap: team {team} is on (Load, its row says Equipped)")
+    return got
+
+
+# v70: the new Teams panel at 1280x720 (her Watch only run of Dec 19 06:09): the Inventory's title "Inventory" at
+# (75-188, 99-133), its Teams button's word at (210-251, 651-661), its X at (1198, 123) (her click); the panel's title
+# "Teams" at (610-670, 54-69), its X at (858, 72); the rows' "Load" / "Equipped" at x 759-821, y 122 (row 1), then
+# every 109.3 px (230, 339, 449, 558).
+TEAM2 = {"inventory": (0.0, 0.1, 0.35, 0.22), "teams_button": (0.08, 0.86, 0.26, 0.96), "teams_at": (230, 656),
+         "title": (0.40, 0.04, 0.60, 0.13), "rows": (0.54, 0.12, 0.70, 0.84), "row1_y": 122.0, "row_step": 109.3,
+         "load_x": 790, "panel_x": (858, 72), "inventory_x": (1205, 121)}
+
+
+def team_switch_old(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None, note=None):
     """v42: puts team `team` (1 to 5) on: the Champions button of the left buttons, the Inventory's Teams button, the
     team's row, then the Inventory's X. "on" when the row was clicked and the Teams window closed by itself (in her
     clip the click on the row puts the team on and closes that window), "same" when that team was on already (its
@@ -6052,7 +6292,8 @@ def team_switch(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None, 
 HOLIDAY_WALK = [[0.0, "a", 7.87], [0.0, "s", 7.87], [8.66, "s", 0.365]]      # (A+S pressed and let go at the same moment)
 HOLIDAY_MAP = (0.3, 0.05, 1.0, 0.95)      # the Travel menu's map, right of its list of towns
 HOLIDAY_LIST = (0, 0.15, 0.3, 1.0)        # that list of towns
-HOLIDAY_ICONS = (0.5, 0.45, 0.95, 0.85)   # where the six icons show, next to the picked planet
+HOLIDAY_ICONS = (0.5, 0.3, 0.95, 0.85)    # where the icons show, next to the picked planet (v70, game v2.0: seven,
+#   Raids at the top right at y 289 of 720: the box began at 0.45 before)
 HOLIDAY_PLANET_DOWN = 60 / 720            # the planet's middle, under the middle of its name (of the window's height)
 HOLIDAY_ICON_UP = 24 / 720                # the Upgrades icon's middle, above the middle of its label
 HOLIDAY_TOWNS = ("blue planet", "pirate town", "land of ninjas", "curse city", "ant invasion")
@@ -6115,7 +6356,7 @@ def word_share(text, rect, phrase):
     return x0 + int(round(w * at / len(norm))), y0, x0 + int(round(w * (at + len(want)) / len(norm))), y1
 
 
-def holiday_icon_spot(lines, width):
+def holiday_icon_spot(lines, width, word="upgrades"):
     """Where the Upgrades label stands in the icons' piece of the window: the middle of the word itself, (x, y) in
     that piece, or None.
     v50 (a member's video, Dec 13: "f4 clicks on leaderboard instead of upgrades"; his log: "landed in the Upgrades
@@ -6124,18 +6365,28 @@ def holiday_icon_spot(lines, width):
     Upgrades and Leaderboards touch, his reader gave them as one piece without a space, and the click went to the
     middle of that piece: between the two icons. Now the word's own share of the piece is taken (word_share), and it
     is checked against the left column: the labels Tower and Summon stand right above it, so when Upgrades comes
-    out more than a few pixels away from their column, the column's place is taken."""
-    hit = logic.has_phrase(lines, "upgrades", 0.8)
+    out more than a few pixels away from their column, the column's place is taken.
+    v70 (game v2.0, Dec 18; her Watch only run of Dec 19 05:58): seven icons now: Summon, Raids / Tower, Defense /
+    Market, Upgrades / Leaderboards. Upgrades stands in the RIGHT column, under Raids and Defense: those are its column
+    when read (the old Tower / Summon column would have moved the click onto Market). `word` (v70): "raids" for the
+    raids' way in: it stands at the top of its column, nothing above it to check against."""
+    hit = logic.has_phrase(lines, word, 0.8)
     if not hit:
         return None
-    a, b, c, d = word_share(hit[0], hit[1], "upgrades")
+    a, b, c, d = word_share(hit[0], hit[1], word)
     x, y = (a + c) / 2.0, (b + d) / 2.0
-    column = []
-    for word in ("tower", "summon"):
-        got = logic.has_phrase(lines, word, 0.85)
-        if got and got[1][3] <= b:                  # (above the Upgrades label)
-            wa, _wb, wc, _wd = word_share(got[0], got[1], word)
-            column.append((wa + wc) / 2.0)
+    column, best = [], None
+    for words in {"upgrades": (("raids", "defense"), ("tower", "summon"))}.get(word, ()):
+        col = []
+        for other in words:
+            got = logic.has_phrase(lines, other, 0.85)
+            if got and got[1][3] <= b:              # (above the label)
+                wa, _wb, wc, _wd = word_share(got[0], got[1], other)
+                col.append((wa + wc) / 2.0)
+        if col:
+            off = abs(x - sum(col) / len(col))
+            if best is None or off < best:      # (the column the label stands nearest to: right in v2.0, left before)
+                best, column = off, col
     if column:
         cx = sorted(column)[len(column) // 2] if len(column) % 2 else sum(column) / len(column)
         if abs(x - cx) > HOLIDAY_COLUMN_OFF * width:
@@ -6146,26 +6397,26 @@ def holiday_icon_spot(lines, width):
 HOLIDAY_COLUMN_OFF = 10 / 1280      # Upgrades further than this from the Tower / Summon column: the column is taken
 
 
-def holiday_icon_look(sct, rect, exact=False):
+def holiday_icon_look(sct, rect, exact=False, word="upgrades"):
     """One look at the icons next to the picked planet: the Upgrades label's screen point, or None."""
     x0, y0, x1, y1 = HOLIDAY_ICONS
     box = {"left": rect["left"] + int(x0 * rect["width"]), "top": rect["top"] + int(y0 * rect["height"]),
            "width": int((x1 - x0) * rect["width"]), "height": int((y1 - y0) * rect["height"])}
-    spot = holiday_icon_spot((exact_lines if exact else read_lines)(grab(sct, box)), rect["width"])
+    spot = holiday_icon_spot((exact_lines if exact else read_lines)(grab(sct, box)), rect["width"], word)
     return None if spot is None else (box["left"] + spot[0], box["top"] + spot[1])
 
 
-def holiday_icon(sct, rect, wait=4.0):
+def holiday_icon(sct, rect, wait=4.0, word="upgrades"):
     """The Upgrades icon next to the picked Champion City planet: its screen point, once its label has stood at
     the same place in two looks in a row (the map zooms in on the planet for about a second, and the icons move
     with it). None when the label doesn't show within `wait` seconds."""
     t0, last, looks = mono(), None, 0
     while mono() - t0 < wait:
-        spot = holiday_icon_look(sct, rect)
+        spot = holiday_icon_look(sct, rect, word=word)
         looks += 1
         if not spot and looks % 4 == 0 and READER["use"] == "fast":
             try:
-                spot = holiday_icon_look(sct, rect, exact=True)     # (the Fast reader may not read it: the Standard one)
+                spot = holiday_icon_look(sct, rect, exact=True, word=word)     # (the Fast reader may not read it: the Standard one)
             except Stopped:
                 raise
             except Exception:
@@ -6177,14 +6428,15 @@ def holiday_icon(sct, rect, wait=4.0):
     return None
 
 
-def holiday_to_upgrades(sct, rect, who):
+def holiday_to_upgrades(sct, rect, who, word="upgrades", name="Upgrades", place="Champion City's Upgrades hall"):
     """From anywhere outside a raid: Travel, the Champion City planet, the Upgrades icon, and the landing in the
-    Upgrades hall. True when landed there."""
+    Upgrades hall. True when landed there. v70: word / name / place: another of the icons (the raids' way in:
+    "raids", "Raids", "Champion City's Raids landing")."""
     icon = None
     for attempt in range(3):
         if not holiday_travel_open(sct, rect, who):
             return False
-        icon = holiday_icon(sct, rect, 0.5) if attempt else None      # (a click before may have taken after all)
+        icon = holiday_icon(sct, rect, 0.5, word) if attempt else None      # (a click before may have taken after all)
         if icon:
             break
         lines = lines_in(sct, rect, HOLIDAY_MAP)
@@ -6200,24 +6452,25 @@ def holiday_to_upgrades(sct, rect, who):
             close_travel_menu(sct, rect)
             pause(1.5)
             continue
-        icon = holiday_icon(sct, rect)
+        icon = holiday_icon(sct, rect, word=word)
         if icon:
             break
         log(f"{who}: the icons next to Champion City (Summon, Raids, ... Upgrades) didn't show: clicking the planet again")
     if not icon:
-        log(f"!! {who}: the Upgrades icon next to Champion City never showed up in the Travel menu")
+        log(f"!! {who}: the {name} icon next to Champion City never showed up in the Travel menu")
         close_travel_menu(sct, rect)
         return False
     for attempt in range(2):
         click_quick(*icon)
-        if travel_wait(sct, rect, "Champion City's Upgrades hall", who):
+        if travel_wait(sct, rect, place, who):
             return True
         # (no loading screen: the click didn't take. The icon is looked for once more, where it stands now)
-        icon = holiday_icon(sct, rect, 2.0) if attempt == 0 and holiday_menu_seen(sct, rect) else None
+        icon = holiday_icon(sct, rect, 2.0, word) if attempt == 0 and holiday_menu_seen(sct, rect) else None
         if not icon:
             break
-        log(f"{who}: no loading screen after the click on Upgrades: clicking it again")
-    log(f"!! {who}: no loading screen after clicking Upgrades: didn't get to the Upgrades hall")
+        log(f"{who}: no loading screen after the click on {name}: clicking it again")
+    log(f"!! {who}: no loading screen after clicking {name}: didn't get to the {name} " +
+        ("hall" if word == "upgrades" else "landing"))
     close_travel_menu(sct, rect)
     return False
 
@@ -6956,12 +7209,18 @@ def holiday_bar(img):
     the counter and HOLIDAY_BAR_FAILS looks in a row gave none, the Standard reader reads the bar (read_hud, as the
     raid macro does on such a PC), every HOLIDAY_BAR_EVERY seconds; a number counts once two reads in a row say it.
     On her Watch runs of this raid the Standard reader read the counter on every picture with the bar, and the
-    skull on most. The parts start up to a second later that way than by the shapes."""
+    skull on most. The parts start up to a second later that way than by the shapes.
+    v70 (XinRosa's first Marines test, Dec 19 07:42, stuck 40 s after the card at "skull 14, room not told" while the
+    bar plainly showed 5/7): on her PC the shapes tell the counter only now and then (on her Watch pictures: 2 of 9).
+    Once they had told it ONCE (4/7), the Standard reader was never asked again, so room 5/7 was never seen. Now the
+    Standard reader takes over whenever the shapes miss the counter HOLIDAY_BAR_FAILS times in a row, also after
+    they told it before; and a counter told by the shapes is what the Standard reader's last reads count from."""
     skull, area = holiday_bar_shapes(img)
     if area is not None:
         HOLIDAY_BAR["shapes"], HOLIDAY_BAR["fails"] = True, 0
+        HOLIDAY_BAR["last"], HOLIDAY_BAR["agreed"] = (skull, area), (None, None)   # (never handed out stale)
         return skull, area
-    if HOLIDAY_BAR["shapes"] or img.shape[0] != FIXED_SIZE[1] or img.shape[1] != FIXED_SIZE[0]:
+    if img.shape[0] != FIXED_SIZE[1] or img.shape[1] != FIXED_SIZE[0]:
         return skull, area
     HOLIDAY_BAR["fails"] += 1
     if HOLIDAY_BAR["fails"] < HOLIDAY_BAR_FAILS:
@@ -6977,6 +7236,8 @@ def holiday_bar(img):
             hud = None
         got = ((hud.get("enemies") if isinstance(hud.get("enemies"), int) else None),
                (tuple(hud["area"]) if hud.get("area") else None)) if hud else (None, None)
+        if got[1] is None:
+            got = (got[0], pin_pill_area(img))
         was, agreed = HOLIDAY_BAR["last"], list(HOLIDAY_BAR["agreed"])
         for i in (0, 1):
             if got[i] is None:
@@ -6997,6 +7258,26 @@ def holiday_bar(img):
                 "the bar instead, about three times a second. The parts start a moment later than they would. Send me "
                 "this line.)")
     return HOLIDAY_BAR["agreed"]
+
+
+PIN_PILL = (0.545, 0.055, 0.61, 0.105)     # the pin pill ("5/7") alone, of the window (her video of Dec 19 07:42)
+
+
+def pin_pill_area(img):
+    """v70 (XinRosa's first Marines test, Dec 19 07:42, with a video: after the card the bar plainly showed 5/7, and the
+    macro waited 40 s for room 5/7 with the room "not told": the Standard reader's read of the whole bar (with the
+    card icons under it in segment 2) gave no counter). The pin pill alone, enlarged three times: (room, of) or None."""
+    try:
+        h, w = img.shape[:2]
+        x0, y0, x1, y1 = PIN_PILL
+        pill = img[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)]
+        big = cv2.resize(pill, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+        area = logic.parse_hud(standard_lines(big)).get("area")
+        return tuple(area) if area else None
+    except Stopped:
+        raise
+    except Exception:
+        return None
 
 
 def holiday_bar_shapes(img):
@@ -9508,7 +9789,7 @@ def holiday_after(sct, rect, who="Holiday Raid", results_button=False, lost=Fals
                 if not res and banner:
                     # (v58: the raid is over, so the Results button is there: neither its picture nor its word
                     #  found, it is clicked where it always is, as after the other raids)
-                    bx, by = int(0.036 * img.shape[1]), int(0.53 * img.shape[0])
+                    bx, by = int(logic.RESULTS_SPOT[0] * img.shape[1]), int(logic.RESULTS_SPOT[1] * img.shape[0])
                     res = (bx, by, bx, by)
                 if res:
                     asked = mono()
@@ -9745,6 +10026,217 @@ def holiday_parts_play(hwnd, rect, who="Holiday Raid"):
                 was, AUTO_VERIFY["at"] = AUTO_VERIFY.get("blue"), None
                 if not set_auto_attack(sct, rect, True, who, was=was) and n < 4:
                     AUTO_VERIFY["at"] = mono()
+    return True
+
+
+# --- v70: the regular raids in the game's new layout (game v2.0, Dec 18/19 2026) ---------------------------------
+# XinRosa, Dec 19: "every raid is like holiday raid now". The top bar says "Raid - Segment 1", its pin counts the rooms
+# 1/7 to 7/7 over the whole raid (her Watch only run of 05:58: 4/7 in segment 1), "Choose a card" after room 4 and after
+# room 7 (no Next Stage: segment 2 starts by itself), then the green "Fight Boss" button and "Raid - Boss" (1/1). So the
+# segments are played as the Holiday Raid's parts are (holiday_bar, holiday_card, holiday_fight_boss); the boss stage
+# and everything after it (the boss part, the chests, the Loot team, the results, Retry) by the raid macro, as before.
+# Marines, her recording "marine_7-7" (InformaalTask, Dec 19 07:13, Tier 14) and her words:
+#   "First part plays as soon raid starts, stops at "l". Second part plays when area is 2/7, it ends with the second
+#   "l" (there was a G before it, for mounting up). third part plays after 3/7 opens ... fourth part plays after 4/7
+#   opens ... now there's a card selection, then fifth part plays after 5/7 opens ... sixth ... 6/7 ... seventh ...
+#   7/7 ... then there's card selection, and after there's "Fight Boss". boss part stays same, untouched!"
+# Her L presses are her marks and aren't played, nor her T (auto attack: the way in sees to it), her clicks on the card
+# or the keys after the last L. Each part is timed from its own first key. G (the mount) is played as "mount": only
+# when the button at the bottom right says "Mount" (not "Dismount": already on it, a G would get off it).
+SEG_AREAS = 7          # the new raids count their rooms 1/7 to 7/7
+MARINES_SEG_PARTS = [
+    {"area": None, "skull": None,
+     "keys": [[0.0, "w", 2.615], [0.081, "q", 0.137], [0.901, "q", 0.111], [3.133, "a", 4.193], [7.381, "a", 0.112],
+              [7.746, "d", 0.403], [8.373, "d", 1.311], [8.383, "w", 2.695]]},
+    {"area": 2, "skull": None,
+     "keys": [[0.0, "a", 0.319], [0.473, "w", 1.732], [2.278, "d", 0.99], [3.4, "w", 0.573], [5.963, "mount", 0.089]]},
+    {"area": 3, "skull": None, "keys": [[0.0, "w", 0.35], [1.733, "a", 3.71]]},
+    {"area": 4, "skull": None,
+     "keys": [[0.0, "a", 0.407], [0.931, "w", 1.191], [2.311, "a", 0.099], [2.742, "w", 1.476], [4.462, "d", 0.737]]},
+    {"cards": True},
+    {"area": 5, "skull": None, "keys": [[0.0, "d", 1.763]]},
+    {"area": 6, "skull": None, "keys": [[0.0, "d", 1.836]]},
+    {"area": 7, "skull": None, "keys": [[0.0, "w", 3.02]]},
+    {"cards": True},
+    {"fight": True},
+]
+# Ant Hive, her recording "ant_raid_7-7" (InformaalTask, Dec 19 08:20) and her words: "same shit, first part plays at
+# beginning, turns auto attack on and mount from start this time. cards are same area as marines." So: part 1 at the
+# start (her G first: the mount, played only when not on it; her T is left out: the raid's start sees to auto attack,
+# its 1.4 s stay in the timing), parts 2 to 4 at rooms 2/7 to 4/7, a card, parts 5 to 7 at 5/7 to 7/7, a card, Fight Boss.
+# The boss part is the raid macro's, as before.
+ANT_SEG_PARTS = [
+    {"area": None, "skull": None, "keys": [[0.0, "mount", 0.106], [2.841, "w", 1.555]]},
+    {"area": 2, "skull": None,
+     "keys": [[0.0, "a", 0.206], [0.413, "w", 1.765], [2.335, "a", 0.353], [2.885, "w", 0.436]]},
+    {"area": 3, "skull": None, "keys": [[0.0, "w", 0.718], [0.836, "d", 0.203], [1.608, "w", 1.801]]},
+    {"area": 4, "skull": None,
+     "keys": [[0.0, "d", 0.471], [0.756, "w", 0.725], [1.577, "d", 0.201], [2.032, "w", 1.155], [3.358, "d", 0.272],
+              [3.767, "w", 0.892], [5.0, "d", 0.275]]},
+    {"cards": True},
+    {"area": 5, "skull": None,
+     "keys": [[0.0, "d", 1.646], [1.84, "w", 0.186], [2.163, "d", 1.006], [3.258, "w", 0.206], [3.583, "d", 0.963]]},
+    {"area": 6, "skull": None,
+     "keys": [[0.0, "w", 0.156], [0.682, "a", 0.787], [1.614, "w", 1.452], [3.194, "a", 0.276], [3.653, "w", 0.724],
+              [4.558, "a", 0.4], [5.082, "w", 0.599], [5.791, "a", 0.602], [6.523, "w", 0.535]]},
+    {"area": 7, "skull": None, "keys": [[0.0, "a", 0.266], [0.511, "w", 2.845], [3.466, "d", 0.525], [4.171, "w", 0.762]]},
+    {"cards": True},
+    {"fight": True},
+]
+SEG_PATHS = {"marines": MARINES_SEG_PARTS, "ant": ANT_SEG_PARTS}
+logic.SEG_RAIDS.update(SEG_PATHS)
+SEG_MOUNT_BOX = (0.84, 0.82, 1.0, 1.0)     # "Retreat R / Dash Q / Mount G" at the bottom right
+
+
+def seg_part_due(part, skull, area, total=SEG_AREAS):
+    """holiday_part_due for the new raids' 7 rooms."""
+    if not area or area[1] != total:
+        return None
+    if area[0] == part["area"]:
+        if part["skull"] is None:
+            return "play"
+        return "play" if skull is not None and skull <= part["skull"] else None
+    if area[0] > part["area"]:
+        return "play" if part["skull"] == 0 and area[0] == part["area"] + 1 else "late"
+    return None
+
+
+def mounted_now(sct, rect):
+    """The mount button at the bottom right: True when it says "Dismount" (on the mount), False when it says
+    "Mount", None when neither is read."""
+    for exact in ((False, True) if READER["use"] == "fast" else (False,)):
+        try:
+            lines = lines_in(sct, rect, SEG_MOUNT_BOX, exact=exact)
+        except Stopped:
+            raise
+        except Exception:
+            lines = []
+        words = [logic.normalize(t) for t, _r in lines]
+        if any("dismount" in w or "ismount" in w for w in words):
+            return True
+        if any(w.startswith("mount") or w == "mountg" for w in words):
+            return False
+    return None
+
+
+def seg_play(sct, rect, keys, who, what):
+    """A part's keys (holiday_play); a "mount" key is the G of her recording. XinRosa, Dec 19: "it presses it where
+    i exactly pressed it, not at the beginning". So the mount button is read BEFORE the part starts (a read takes
+    time: done at the G's moment it could make the G late), then the whole part plays as recorded, the G at its own
+    moment, or without it when the button says "Dismount" (already on the mount: a G would get off it)."""
+    if any(k[1] == "mount" for k in keys):
+        state = mounted_now(sct, rect)
+        if state:
+            log(f"{who}: {what}: already on the mount (the button says Dismount): no G in this part")
+            keys = [k for k in keys if k[1] != "mount"]
+        else:
+            keys = [[at, "g" if k == "mount" else k, held] for at, k, held in keys]
+            log(f"{who}: {what}: the G (mount) at {[at for at, k, _h in keys if k == 'g'][0]:.2f}s, as recorded"
+                + (" (the button couldn't be read)" if state is None else ""))
+    if keys:
+        holiday_play(keys, who, what)
+
+
+SEG_RUN = {"raids": 0, "forfeit": False, "left": False, "lefts": 0}
+SEG_LEFT_MOST = 3       # a queue's raid step: this many raids in a row left with Forfeit, then the gem farm until xx:00
+
+
+def seg_raid_run(hwnd, rect, raid, who="Raid macro"):
+    """v70: the new layout's segments of `raid` (SEG_PATHS), from the raid's start (the "Starting in" banner) to the
+    click on Fight Boss. True when Fight Boss was clicked (the boss stage loads: the raid macro takes over). False
+    when it stopped: lost (its results window: HOLIDAY_RUN["lost"]: the raid macro takes it from there),
+    disconnected, or a moment that never came / stuck: then it leaves the raid with Forfeit (it stands in Champion
+    City; the log says why)."""
+    parts = SEG_PATHS.get(raid)
+    name = logic.RAID_NAMES.get(raid, raid)
+    who = f"{who}: {name}"
+    if not parts:
+        log(f"!! {who}: no segment path for this raid")
+        return False
+    HOLIDAY_RUN.update(lost=False, look=0.0, seen=0, t0=mono(), no_chest=False, coin=False, late=[])
+    SEG_RUN["raids"] += 1
+    rect = client_rect(hwnd) or rect
+    with mss.MSS() as sct:
+        if AUTO_VERIFY["at"] is None:
+            # (XinRosa, Dec 19 07:38, the first test: "it didnt turn auto attack in the beginning": her T at the
+            # recording's start was left out, and a raid started by hand with F7 had nobody to press it. Now as at
+            # every raid's start: the Auto button is read, T if it is off, looked at again after part 1. After the
+            # first raid (Retry) it is on already: no T when the button can't be read.)
+            raid_in(sct, hwnd, rect, who, again=SEG_RUN["raids"] > 1)
+        ok = seg_parts_play(sct, rect, parts, who)
+        if ok or HOLIDAY_RUN["lost"]:
+            return ok
+        if screen_disconnect(sct, rect):
+            return False
+        log(f"{who}: leaving this raid (Forfeit)")
+        reset_to_champion(sct, hwnd, rect)
+        SEG_RUN["forfeit"] = True
+        return False
+
+
+def seg_parts_play(sct, rect, parts, who):
+    """The parts, cards and Fight Boss of a segment path (holiday_parts_play's way, with 7 rooms)."""
+    n = 0
+    for part in parts:
+        if part.get("cards"):
+            if not holiday_card(sct, rect, who):
+                return False
+            continue
+        if part.get("fight"):
+            if not holiday_fight_boss(sct, rect, who):
+                return False
+            continue
+        n += 1
+        want, at = part["area"], part["skull"]
+        if want is not None:
+            when = (f"the top bar shows room {want}/{SEG_AREAS}" if at is None else
+                    f"room {want}'s skull is at 0" if at == 0 else f"the skull in room {want} is down to {at}")
+            log(f"{who}: part {n} plays when {when}: watching the top bar")
+            t0, looked, said, seen, past, skull, area = mono(), mono(), mono(), 0, 0, None, None
+            moved, bar_was = mono(), None
+            while seen < HOLIDAY_SURE:
+                skull, area = holiday_bar(grab(sct, rect))
+                if (skull, area) != bar_was and skull is not None and area is not None:
+                    moved, bar_was = mono(), (skull, area)
+                if mono() - moved > HOLIDAY_STUCK:
+                    log(f"!! {who}: nothing has changed for {HOLIDAY_STUCK / 60:g} minutes while part {n} waits (the "
+                        f"bar: skull {skull}, room " + (f"{area[0]}/{area[1]}" if area else "not told") + ")")
+                    return False
+                due = seg_part_due(part, skull, area)
+                seen = seen + 1 if due == "play" else 0
+                past = past + 1 if due == "late" else 0
+                if past >= HOLIDAY_SURE:
+                    log(f"!! {who}: the top bar is at room {area[0]}/{SEG_AREAS} already (skull {skull}): part {n}'s "
+                        "moment has passed. This raid is left.")
+                    return False
+                if mono() - t0 > HOLIDAY_PART_WAIT:
+                    log(f"!! {who}: part {n}'s moment didn't come within {HOLIDAY_PART_WAIT / 60:g} minutes (the bar "
+                        f"now: skull {skull}, room {area}). This raid is left.")
+                    return False
+                if mono() - said > 15:
+                    said = mono()
+                    log(f"{who}: still waiting for part {n} (the bar now: skull {skull}, room "
+                        + (f"{area[0]}/{area[1]}" if area else "not told") + ")")
+                if holiday_lost_check(sct, rect, who):
+                    return False
+                if mono() - looked > 10:
+                    looked = mono()
+                    why = screen_disconnect(sct, rect)
+                    if why:
+                        log(f"!! {who}: disconnected ({why})")
+                        return False
+                if seen < HOLIDAY_SURE:
+                    pause(0.03)
+            log(f"{who}: the bar shows skull {skull}, room {area[0]}/{area[1]} after {mono() - t0:.1f}s: part {n}")
+        else:
+            log(f"{who}: part {n} (" + ("from the start" if n == 1 else f"right after part {n - 1}") + ")")
+        t_part = mono()
+        seg_play(sct, rect, part["keys"], who, f"part {n}")
+        log(f"{who}: part {n} played ({mono() - t_part:.1f}s)")
+        if n <= 4 and AUTO_VERIFY["at"] is not None:
+            was, AUTO_VERIFY["at"] = AUTO_VERIFY.get("blue"), None
+            if not set_auto_attack(sct, rect, True, who, was=was) and n < 4:
+                AUTO_VERIFY["at"] = mono()
     return True
 
 
@@ -10060,7 +10552,7 @@ def holiday_test(inside=False):
                              name="autoraid").start()
 
 
-def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, origin=None, skip=()):
+def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, origin=None, skip=(), game_auto=False):
     """Blue Planet > Champion City (resets the camera), turn to the Raids sign, warp, walk to the gate (W+D), E,
     the raid's card, your tier, Select Raid, Start; then T (auto attack) once the raid starts. True when in.
     others (v28): [(raid, tier), ...] in priority order: when `raid` isn't in the raid menu (the game rotates its
@@ -10069,8 +10561,29 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
     straight to E and the raid menu. origin = the raid asked for first, skip = the raids that kept the team out on
     this way in."""
     who = "Auto raid"
-    raid_name = logic.RAID_NAMES.get(raid, "Curse City")
     asked = origin or raid          # (v42: the raid this way in began with)
+    if raid != "holiday" and not game_auto:
+        # v70 (the review of Dec 19; XinRosa 10:29: "there is no path for fire clan or curse city as of right now"): a
+        # raid without a path for the game's new raid layout (SEG_PATHS) isn't gone into: the macro would stand in it
+        # for its 10 minutes, lose, click Retry, and again. The next raid of your priority list that has a path;
+        # none: no raid now (the gem farm until xx:00). With the game's Auto Raid on (game_auto) every raid is tried:
+        # a tier cleared solo needs no path.
+        others = [(r, t) for r, t in (others or []) if r in logic.SEG_RAIDS]
+        if raid not in logic.SEG_RAIDS:
+            gone = logic.RAID_NAMES.get(raid, raid)
+            if not others:
+                brain_ = SHARED.get("brain")
+                if brain_ is not None:
+                    brain_.raids_back = logic.next_hour()
+                log(f"!! {who}: {gone} has no path for the game's new raid layout yet, and no other raid of your "
+                    "priority list has one: no raid now, your gem farm until xx:00, then it looks again. (With "
+                    "\"Use the game's Auto Raid\" on, on Raids & Paths, a tier you cleared solo is auto raided "
+                    "without a path.)")
+                return "out"
+            (raid, tier), others = others[0], others[1:]
+            log(f"{who}: {gone} has no path for the game's new raid layout yet: {logic.RAID_NAMES[raid]} Tier "
+                f"{int(tier)} instead, the next one on your raid priority list that has one")
+    raid_name = logic.RAID_NAMES.get(raid, "Curse City")
     marks = [("", mono())]          # (v25: how long each step of the way in took, for one "Timing:" line in the log)
 
     def mark(label):
@@ -10129,7 +10642,7 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
             log(f"{who}: going into {logic.RAID_NAMES[r2]} Tier {int(t2)} instead, the next one on your raid "
                 "priority list (Raids & Paths)")
             return enter_raid(hwnd, rect, r2, int(t2), others=rest[1:], at_gate=True, origin=asked,
-                              skip=tuple(skip) + (raid,))
+                              skip=tuple(skip) + (raid,), game_auto=game_auto)
 
         def kept_out(rule):
             """v42: Start only brought the game's banner (No Vanguards): the team swap if one is picked and wasn't
@@ -10152,7 +10665,8 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
                     rule_tell(raid, ("team", team), f"\U0001f501 Switched to team {team} for {raid_name}",
                               f"**{raid_name}**: {RAID_RULE_WHY[rule]}.\nSwitched to **team {team}** (your "
                               "choice on Raids & Paths) and starting it again. The team stays on.", hwnd)
-                    return enter_raid(hwnd, rect, raid, tier, others=others, at_gate=True, origin=asked, skip=skip)
+                    return enter_raid(hwnd, rect, raid, tier, others=others, at_gate=True, origin=asked, skip=skip,
+                                      game_auto=game_auto)
                 if got == "same":
                     entry["sure"] = True
                     log(f"{who}: team swap: team {team} is the team that is on already, so it can't help here")
@@ -10209,123 +10723,31 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
                     return False
                 pause(1.5)
                 log(f"{who}: in Champion City (after Return), landed after {mono() - t0:.1f}s")
-            else:
-                TRAVEL_QUICK["on"] = True
-                try:
-                    if not town_travel(sct, rect, "Blue Planet", "blue", who=who):
-                        return False
-                    if not town_travel(sct, rect, "Champion City", "champion", who=who):
-                        return False
-                finally:
-                    TRAVEL_QUICK["on"] = False
+            # v70 (game v2.0, Dec 18; her Watch only run of Dec 19 05:58 and XinRosa 07:40: "you should just make it
+            # F4"): the raids have their own icon in the Travel menu now. Travel, the Champion City planet, Raids: it
+            # lands in front of the raids' portal; two dashes (Q, Q: hers came 1.3 s after the landing), then E. The
+            # old way (Blue Planet, Champion City, the turn to the Raids sign, the warp) is gone with the old map.
             if not focus(hwnd):
                 return False
-            mark("trips")
-            # turn left until the Raids sign shows (your recording: 4 short taps). Each view: the normal read; if
-            # that finds nothing, an enlarged read (small windows / low graphics: the label and "Click to warp" are
-            # tiny). A "Raids" label whose "Click to warp" still can't be read: clicked anyway (twice), and a warp is
-            # judged by the whole picture changing.
-            warped = False
-            guesses = [0]
-
-            def try_guess():
-                pt = RAIDS_GUESS["pt"]
-                if not pt or guesses[0] >= 4:        # (4 tries at most: then it only turns and reads)
-                    return False
-                guesses[0] += 1
-                log(f"{who}: a 'Raids' label is there but 'Click to warp' can't be read (small / blurry): clicking it")
-                for _ in range(2):
-                    before = scene_now(sct, rect)
-                    click_at(*pt)
-                    pause(0.15)
-                    click_at(*pt)
-                    pause(2.6)
-                    change = scene_change(sct, rect, before)
-                    if change > 50:
-                        log(f"{who}: warped (the picture changed {change:.0f})")
-                        return True
-                    log(f"{who}: no warp yet (change {change:.0f})")
+            if not holiday_to_upgrades(sct, rect, who, "raids", "Raids", "Champion City's Raids landing"):
                 return False
-
-            # v25: three taps to the left before the first look (after the trip the sign always needs 2 or 3, and it
-            # stays in view for many more: it can't be turned past)
-            # v32 (XinRosa: "it does 3 taps, try making it hold instead equal to those 3 taps"): the Left arrow held
-            # for as long as the three taps were down together (3 x 0.05 s): the same turn without the rests between
-            taps = 3
-            arrow_tap("left", 0.15)
-            pause(0.12)
-            # v33: first only around the place the sign had the last time (see raids_sign_near)
-            sign_was = spot_get("raids-sign", rect) if quick_ok("raids-sign", rect) else None
-            spot = quick_try(raids_sign_near, sct, rect, sign_was) if sign_was else None
-            quick_sign = spot is not None
-            if spot is None:
-                spot = find_raids_sign(sct, rect) or find_raids_sign(sct, rect, strong=True)
-            while spot is None and taps < 60:
-                if try_guess():
-                    warped = True
-                    break
-                if taps % 15 == 14 and dropped():
-                    return False
-                arrow_tap("left" if taps < 40 else "right", 0.05)
-                taps += 1
-                pause(0.18)                 # (v25: was 0.35)
-                # (v25: the enlarged reading, for small windows, takes twice as long: only every third view. The sign
-                #  stays in view for many taps, so it is still found there.)
-                spot = find_raids_sign(sct, rect) or (find_raids_sign(sct, rect, strong=True) if taps % 3 == 0 else None)
-            if spot is None and not warped:
-                log(f"!! {who}: couldn't find the Raids sign (Click to warp)")
+            mark("trip to the Raids landing")
+            if not focus(hwnd):
                 return False
-            if not warped:
-                # (v33: this line used to say "(3 taps)" although the turn is one hold since v32)
-                log(f"{who}: Raids sign found (" + ("at its usual place" if quick_sign else "after the turn" if taps == 3
-                                                   else f"after the turn and {taps - 3} more taps") + "), warping")
-                shot("city_raids_sign")
-                for attempt in range(4):
-                    before = scene_now(sct, rect)
-                    click_quick(*spot)
-                    pause(0.1)
-                    click_quick(*spot)              # (twice: a click on a slow PC can get lost)
-                    t_w, jumped = mono(), False
-                    while mono() - t_w < 2.6:       # (v25: on the moment the picture changes; it used to wait 2.6 s)
-                        pause(0.25)
-                        if scene_change(sct, rect, before) > 50:
-                            jumped = True
-                            break
-                    if jumped:
-                        # v32 (XinRosa: "it should dash faster instead of standing still"): the dashes 0.3 s after the
-                        # warp's loading screen is gone. If no loading screen is seen: as before (the warp takes about
-                        # 1.5 s before you can move: 1.7 s after the click).
-                        dark_seen = False
-                        while mono() - t_w < 6.0:
-                            if loading_now(sct, rect):
-                                dark_seen = True
-                            elif dark_seen or mono() - t_w >= 1.7:
-                                break
-                            pause(0.05)
-                        pause(0.3)
-                        if quick_ok("raids-sign", rect):
-                            spot_set("raids-sign", rect, spot)      # (v33: the warp worked: looked for here first next time)
-                            if quick_sign:
-                                quick_fine("raids-sign", rect)
-                        break                       # (the whole picture changed: warped)
-                    again = find_raids_sign(sct, rect) or find_raids_sign(sct, rect, strong=True)
-                    if quick_sign:                  # (v33: the old way from here on, whatever happened)
-                        quick_sign = False
-                        if again:                   # (the sign is still there: the click at its usual place didn't warp)
-                            spot_forget(rect, "raids-sign")
-                            quick_miss("raids-sign", rect, who, "the click on the Raids sign at its usual place didn't "
-                                                                "warp: found the long way instead")
-                    if not again:
-                        break                       # (still there: the click didn't take)
-                    log(f"{who}: still outside: clicking Raids again")
-                    spot = again
-                else:
-                    log(f"!! {who}: clicking the Raids sign doesn't warp")
-                    return False
-            # two dashes (Q, Q) to the gate, then E once "Raids / Play" shows (a small W+D step if not)
-            mark("sign and warp")
-            focus(hwnd)
+            pause(RAIDS_LAND_WAIT)
             play_timed(RAID_GATE_WALK)
+            # (XinRosa 07:53, her video of F4: "Missed twice ... it almost missed": the two dashes ended at the
+            # portal's left edge. Its "E Raids / Play" prompt is looked for right after them; when it isn't there,
+            # small W+D steps (up to 4) until it is, before the E's.)
+            pause(0.35)
+            for step in range(4):
+                if raids_prompt(sct, rect):
+                    if step:
+                        log(f"{who}: at the raids' portal after {step} small step(s)")
+                    break
+                log(f"{who}: no 'Raids / Play' after the dashes: one small step closer")
+                play_timed(RAID_GATE_STEP)
+                pause(0.3)
         # v46: the Holiday Raid's gate opens that raid's own window (tiers, Select Raid): no raid menu, no card
         if raid != "holiday":
             name = RAID_CARDS[raid]
@@ -10476,6 +10898,10 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
         # 0.3 s; it still ends after 0.3 s when the button isn't read (nothing is clicked here either way).
         # v46: the Holiday Raid's window keeps its own remembered places for Select Raid and Start: nothing learned in
         # the raid menu is clicked there without having been read there first (and the other way round)
+        if game_auto and raid != "holiday" and game_auto_tier(raid, tier) != int(tier):
+            log(f"{who}: {raid_name}: Tier {game_auto_tier(raid, tier)} instead of Tier {tier} (lost "
+                f"{GAME_AUTO_LOSSES} times in a row trying to clear it once for the game's Auto Raid)")
+            tier = game_auto_tier(raid, tier)
         k_sel, k_start = ("select-raid-holiday", "raid-start-holiday") if raid == "holiday" else ("select-raid", "raid-start")
         sel_was = spot_get(k_sel, rect) if quick_ok("tier-page", rect) else None
         sel_piece = quick_try(near_region, rect, sel_was, 0.12, 0.06) if sel_was else None
@@ -10575,6 +11001,29 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
         shot("tier_list")
         click_quick(*chosen)
         pause(0.25)
+        if game_auto and raid != "holiday":
+            # v70: "Auto Raid (the game's)" on Raids & Paths: its Auto Raid button instead of Select Raid, when this
+            # tier is cleared solo; otherwise this raid is played once the usual way (AUTO_GAME["clear"])
+            how = game_auto_start(sct, rect, who, raid, raid_name, tier)
+            if how == "on":
+                return "auto"
+            if how == "out":
+                return "out"
+            if how == "next":
+                # (XinRosa 09:06: "it goes to next selected raid in priority, auto raids the selected tier, if not
+                #  beaten itll beat it once then auto raids it"): the next raid of your priority list, from the gate
+                rest = [(r, t) for r, t in (others or []) if r not in (raid, asked) and r not in skip]
+                if rest:
+                    r2, t2 = rest[0]
+                    log(f"{who}: the next raid on your priority list: {logic.RAID_NAMES[r2]}")
+                    return enter_raid(hwnd, rect, r2, int(t2), others=rest[1:], at_gate=True, origin=asked,
+                                      skip=tuple(skip) + (raid,), game_auto=True)
+                game_auto_none(who)
+                return "out"
+            if how is None:
+                return False
+        elif raid != "holiday" and chests_out(sct, rect, who):
+            return "out"                # (v70: 1 Small Chest left today: the macro's own raids stop there too)
 
         def find_start(tries):
             for _ in range(tries):
@@ -10811,7 +11260,7 @@ def auto_raid_test():
             return
         raid, tier, raid_name = raid_choice()
         log(f"Auto raid: going into {raid_name} Tier {tier} (Blue Planet > Champion City > Raids). F4 stops it.")
-        ok = enter_raid(hwnd, rect, raid, tier, others=raid_fallbacks(raid))
+        ok = enter_raid(hwnd, rect, raid, tier, others=raid_fallbacks(raid)) is True     # (v70: "out" isn't in)
         if ok and not ENABLED:
             log("Auto raid: turning the raid macro on (like F7)")
             F7_PRESSED.set()
@@ -11806,7 +12255,7 @@ def step_name(step):
         return "Elemental Tower"
     if t == "gem":
         if step.get("until") == "hour":
-            return "Gem farm: until xx:00 (the raid wins are back)"
+            return "Gem farm: until xx:00 (then the raids are looked at again)"
         if step.get("until") == "free":
             return "Gem farm: until the queue has something to do"
         if "minutes" in step:
@@ -11814,7 +12263,7 @@ def step_name(step):
         return f"Gem farm: {GEM_KILLS_MINUTES} min"     # (an old "N kills" step: there are no camps to count any more)
     until = step.get("until", "geto")
     if until == "wins":
-        return f"Raid at xx:00: until the hour's {logic.RAID_WINS} wins are used"
+        return "Raid: until 1 Small Chest is left today"          # (v70: was "the hour's 15 wins")
     if until == "raids":
         return f"Raid: {int(step.get('n', 1) or 1)} raid(s)"
     if until == "minutes":
@@ -11886,6 +12335,340 @@ def queue_rejoin(reason, planned):
 
 
 RAID_GONE = {"raid": None, "t": -1e9}   # the raid that wasn't on the raid menu's list, and when that was seen
+
+
+# --- v70: the game's own Auto Raid (game v2.0, Dec 18) ---------------------------------------------------------
+# XinRosa, Dec 19 08:00: "So in the macro there's check "Auto Raid?" ... If unchecked, it keeps doing the raid manually
+# over and over. If checked, it will Auto Raid the selected tier, IF NOT finished manually, the macro will finish it
+# manually ONCE then return, then go to raid and select "Auto Raid" on the same selected raid after beating it once."
+# The raid menu (her Watch only run of Dec 19 05:58, 1280x720): under the tiers, the green "Select Raid" (704-813,
+# 549-565) and the "Auto Raid" button right of it (933-1026, 549-565); while the picked tier isn't cleared solo, a grey
+# line "Clear Tier 14 solo" stands under "Auto Raid" (920, 560). Its window: "AUTO RAID", "Your solo best",
+# "Marines Tier 14", "Small Chest every 2:37", "59 left today", Back / "Start Auto Raid" (672-837, 640-657). Running:
+# "Anti-AFK is active", "Next Small Chest", "0 cleared • 59 left today • 0:00 elapsed", red "Stop Auto Raid"
+# (561-720, 640-662). Stopped: "AUTO RAID RESULTS", "Back to Raids" (565-717, 638-657).
+AUTO_GAME = {"clear": None, "cleared": None, "left": None, "said": 0.0, "agains": 0, "on": None, "drop": {},
+             "losses": {}}
+# XinRosa, Dec 19 09:06: "if it loses 3 times in a row while trying to beat it manually to auto raid it, it can lower
+# the tier by 1 and tries again, and if still loses 3 times in a row, it lowers tier one more, hopefully it can finally
+# beat it and auto raid it". AUTO_GAME["drop"][raid]: tiers taken off the picked one (until the macro is restarted);
+# AUTO_GAME["losses"][raid]: clear-once raids lost in a row.
+GAME_AUTO_LOSSES = 3
+
+
+def game_auto_tier(raid, tier):
+    """The tier the game's Auto Raid goes for in this raid: the picked one, lowered after lost clear-once raids."""
+    return max(1, int(tier) - int(AUTO_GAME["drop"].get(raid, 0)))
+GAME_AUTO_BUTTONS = (0.5, 0.70, 0.95, 0.85)     # Select Raid / Auto Raid and the "Clear Tier N solo" line under it
+GAME_AUTO_WINDOW = (0.2, 0.0, 0.8, 1.0)         # the Auto Raid window, top to bottom
+GAME_AUTO_LOOK = 5.0                            # seconds between two looks at a running Auto Raid
+# XinRosa, Dec 19 08:08: "just make it stop auto raid at 1/60 until we update it later after we figured out what it
+# shows at 0/60": nobody has seen the game at 0 left yet. So with 1 (or 0) Small Chests left today the game's Auto
+# Raid isn't started, and a running one is stopped (Stop Auto Raid); the raids wait for the refill ("Refills in").
+GAME_AUTO_KEEP = logic.CHESTS_KEEP        # (1: the same for the macro's own raids, see logic.count_wins)
+GAME_AUTO_TOP = (0.05, 0.2, 0.95, 0.38)         # the raid menu's top line: "Small Chests left today 57/60 ... Refills in 3:07:08"
+
+
+def game_auto_refill(lines):
+    """Seconds until "Refills in 3:07:08" (or 7:08), or None when it isn't read."""
+    hit = logic.has_phrase(lines, "refills in", 0.8)
+    if not hit:
+        return None
+    _t, (x0, y0, x1, y1) = hit
+    mid = (y0 + y1) / 2
+    for text, r in [hit] + sorted(lines, key=lambda tr: tr[1][0]):
+        if text is not hit[0] and not (abs((r[1] + r[3]) / 2 - mid) <= max(10, y1 - y0) and r[0] >= x0):
+            continue
+        m = re.search(r"(?:(\d{1,2}):)?(\d{1,2}):(\d\d)\b", str(text))
+        if m:
+            return int(m.group(1) or 0) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+    return None
+
+
+def game_auto_none(who):
+    """No raid of your priority list can be cleared once or auto raided now: the gem farm until xx:00."""
+    brain = SHARED.get("brain")
+    if brain is not None:
+        brain.raids_back = logic.next_hour()
+    log(f"{who}: no raid of your priority list can be auto raided or cleared once by the macro right now: your gem "
+        "farm until " + time.strftime("%H:%M", time.localtime(logic.next_hour())) + ", then it looks again")
+
+
+def game_auto_rest(who, left, refill=None):
+    """No more of the game's Auto Raid today (GAME_AUTO_KEEP): the raids wait until the refill (when it was read),
+    else until the next xx:00, when the menu is looked at again."""
+    brain = SHARED.get("brain")
+    back = time.time() + refill + 60 if refill else logic.next_hour()
+    if brain is not None:
+        brain.raids_back = back
+    log(f"{who}: {left} Small Chest{'s' if left != 1 else ''} left today: the raids stop at "
+        f"{GAME_AUTO_KEEP} for now (what the game does at 0 isn't known yet). No raids until "
+        + time.strftime("%H:%M", time.localtime(back)) + (" (the refill)" if refill else " (looked at again then)"))
+
+
+def game_auto_on(cfg=None):
+    return bool((cfg if cfg is not None else (SHARED.get("cfg") or {})).get("auto_raid_game"))
+
+
+def game_auto_hold(cfg=None, auto=True):
+    """The queue holds on to its raid step (see queue_run): the game's Auto Raid is on, Auto raid (F4) or a queue
+    without a preset, Small Chests are left (not brain.raids_out), the raid is on today's list, nothing else due."""
+    brain = SHARED.get("brain")
+    if not game_auto_on(cfg) or QUEUE.get("label") or brain is None or brain.raids_out():
+        return False
+    if holiday_due(cfg) or tower_due(cfg) or STOP.is_set() or QUEUE.get("stop"):
+        return False
+    raid = raid_choice(cfg)[0]
+    if raid == "holiday" and not holiday_picked_auto(cfg):
+        return False            # (the Holiday Raid's own step: skipped while it has no wins, never held)
+    return not (RAID_GONE["raid"] == raid and mono() - RAID_GONE["t"] < 120)
+
+
+def game_auto_phrase(lines, word, need=0.8):
+    """logic.has_phrase, with "Start Auto Raid" / "Stop Auto Raid" told by their first word: the fuzzy match alone
+    takes either for the other, and "stop auto raid" for the raid menu's own "Auto Raid" button."""
+    first = word.split()[0].lower()
+    if first in ("start", "stop"):
+        lines = [(t, r) for t, r in lines if logic.normalize(t).startswith(first[:3])
+                 and not logic.normalize(t).startswith("stop" if first == "start" else "start")]
+    return logic.has_phrase(lines, word, need)
+
+
+def game_auto_find(sct, rect, word, region=GAME_AUTO_WINDOW, need=0.8, tries=1):
+    """The middle of `word` in that part of the window (screen point), or None. "Start Auto Raid" and "Stop Auto
+    Raid" are told apart by their first word (the fuzzy match alone takes one for the other)."""
+    for i in range(tries):
+        for exact in ((False, True) if READER["use"] == "fast" and i + 1 == tries else (False,)):
+            hit = game_auto_phrase(lines_in(sct, rect, region, exact=exact), word, need)
+            if hit:
+                a, b, c, d = hit[1]
+                return (a + c) // 2, (b + d) // 2
+        if i + 1 < tries:
+            pause(0.3)
+    return None
+
+
+def chests_out(sct, rect, who):
+    """The raid menu's top line says GAME_AUTO_KEEP Small Chests or fewer are left today: no raid is started (the
+    raids wait for the refill, game_auto_rest), the menu is closed. True then."""
+    top, daily = [], None
+    for exact in ((False, True) if READER["use"] == "fast" else (False,)):
+        top = lines_in(sct, rect, GAME_AUTO_TOP, exact=exact)
+        daily = logic.daily_left_in(top)
+        if daily is not None:
+            break
+    if daily is None or daily[0] > GAME_AUTO_KEEP:
+        return False
+    game_auto_rest(who, daily[0], game_auto_refill(top))
+    close_menu(sct, rect)
+    return True
+
+
+def game_auto_start(sct, rect, who, raid, raid_name, tier):
+    """In the raid menu, the tier picked: the game's Auto Raid, started. "on" = running ("Stop Auto Raid" is up);
+    "clear" = this tier isn't cleared solo yet (or no Auto Raid button was read): Select Raid as usual, the raid is
+    played once and left with Return (AUTO_GAME["clear"]); None = the Auto Raid window came but couldn't be started;
+    "out" = GAME_AUTO_KEEP Small Chests or fewer left today: nothing pressed, the menu closed (game_auto_rest)."""
+    if chests_out(sct, rect, who):
+        return "out"
+    lines = []
+    for exact in ((False, True) if READER["use"] == "fast" else (False,)):
+        lines = lines_in(sct, rect, GAME_AUTO_BUTTONS, exact=exact)
+        if logic.has_phrase(lines, "auto raid", 0.75):
+            break
+    button = logic.has_phrase(lines, "auto raid", 0.75)
+    if any("limitreached" in logic.normalize(t) or logic.phrase_score("dailylimitreached", logic.normalize(t)) >= 0.8
+           for t, _r in lines):
+        # (XinRosa's picture of Dec 19 10:31, the Holiday Raid's window at Wins left 0/25: the Auto Raid button is
+        #  grey with a lock and says "Daily limit reached" under it. Taken the same in the raid menu: nothing left)
+        game_auto_rest(who, 0, game_auto_refill(lines_in(sct, rect, GAME_AUTO_TOP)))
+        close_menu(sct, rect)
+        return "out"
+    locked = next((t for t, _r in lines if "clear" in logic.normalize(t) and "solo" in logic.normalize(t)), None)
+    if (locked or not button) and raid not in logic.SEG_RAIDS:
+        # XinRosa 08:16: "people even without path can auto raid it with macro, until i make a path for it": a tier
+        # cleared solo goes straight to Auto Raid in any raid; one that isn't can only be cleared with a path for the
+        # game's new raid layout (SEG_PATHS: Marines so far). None yet: no raid now, the gem farm until xx:00.
+        brain = SHARED.get("brain")
+        if brain is not None:
+            brain.raids_back = logic.next_hour()
+        log(f"{who}: {raid_name} Tier {tier} " + (f"isn't cleared solo yet (\"{locked.strip()}\")" if locked else
+            "has no Auto Raid button to be read") + f", and the macro has no path for {raid_name} in the game's new "
+            "raid layout yet to clear it once. (Clear it once yourself, or pick a tier you cleared solo, and the game's "
+            "Auto Raid works.)")
+        close_menu(sct, rect)
+        return "next"
+    if locked or not button:
+        AUTO_GAME["clear"] = (raid, int(tier))
+        log(f"{who}: {raid_name} Tier {tier} " + (f"isn't cleared solo yet (\"{locked.strip()}\")" if locked else
+            "has no Auto Raid button to be read") + ": the macro plays it once itself, then Return and the game's Auto Raid")
+        return "clear"
+    a, b, c, d = button[1]
+    for attempt in range(3):
+        click_quick((a + c) // 2, (b + d) // 2)
+        start = game_auto_find(sct, rect, "start auto raid", tries=8)
+        if start:
+            break
+        log(f"{who}: the Auto Raid window didn't open: clicking Auto Raid again")
+    else:
+        log(f"!! {who}: the game's Auto Raid window never opened")
+        return None
+    for attempt in range(3):
+        click_quick(*start)
+        if game_auto_find(sct, rect, "stop auto raid", tries=8) or game_auto_find(sct, rect, "anti-afk is active"):
+            AUTO_GAME.update(clear=None, cleared=None, left=None, said=mono(), on=(raid, int(tier)))
+            WEBHOOK["progress"] = mono()
+            log(f"{who}: {raid_name}: the game's Auto Raid is running (Start Auto Raid). The macro watches it.")
+            return "on"
+        log(f"{who}: Auto Raid didn't start yet: Start Auto Raid again")
+    log(f"!! {who}: the game's Auto Raid didn't start (Start Auto Raid did nothing)")
+    return None
+
+
+def game_auto_counts(lines):
+    """From the running window's line "3 cleared • 56 left today • 12:34 elapsed": (cleared, left), each or None."""
+    text = " ".join(t for t, _r in lines)
+    cleared = re.search(r"\b([\dOo]+)\s*(?:raids\s*)?cleared", text)
+    left = re.search(r"\b([\dOo]+)\s*left\s*tod", text, re.I)
+
+    def num(m):
+        return int(m.group(1).replace("O", "0").replace("o", "0")) if m else None
+    return num(cleared), num(left)      # (the reader gives a lone 0 as the letter O: "O cleared")
+
+
+def game_auto_watch(hwnd, rect, who="Auto raid", leave=None, raid=None, tier=None):
+    """The game's Auto Raid is running: looked at every GAME_AUTO_LOOK seconds until it ends. True when it ended
+    (its results: Back to Raids, the menu closed; when no Small Chests are left today the raids wait for the next
+    look at xx:00), False when the game disconnected, None when the macro was stopped. leave(): True = the macro has
+    something else to do now (the Holiday Raid, the Elemental Tower): Stop Auto Raid, Back to Raids.
+    v70 (XinRosa's Ant Hive test, Dec 19 08:29: 5 s after "the game's Auto Raid is running" the raid menu stood there
+    again (Tier 11 picked, the Auto Raid button blue), and 30 s later the macro went on to the gem farm, with a rejoin
+    to her private server): the raid menu back on the screen = Auto Raid isn't running: Auto Raid and Start Auto Raid
+    again, right there (3 times at most in a row). "again" = the window is gone and it isn't the raid menu either: the
+    raid step goes into the raid menu once more (queue_raid), not on to the gem farm."""
+    brain = SHARED.get("brain")
+    gone_since, restarts = None, 0
+    if AUTO_GAME.get("on"):
+        raid, tier = AUTO_GAME["on"]        # (the raid and tier it really started: a rotation or a lowered tier)
+    name = logic.RAID_NAMES.get(raid, "the raid") if raid else "the raid"
+    with mss.MSS() as sct:
+        while True:
+            if STOP.is_set() or QUEUE.get("stop"):
+                log(f"{who}: the macro stops: the game's Auto Raid keeps running in the game (Stop Auto Raid stops it)")
+                return None
+            rect = client_rect(hwnd) or rect
+            lines = lines_in(sct, rect, GAME_AUTO_WINDOW)
+            running = (game_auto_phrase(lines, "stop auto raid") or logic.has_phrase(lines, "anti-afk is active", 0.8)
+                       or logic.has_phrase(lines, "next small chest", 0.8))
+            done = logic.has_phrase(lines, "auto raid results", 0.8) or logic.has_phrase(lines, "back to raids", 0.8)
+            if running:
+                gone_since = None
+                WEBHOOK["progress"] = mono()        # (not "Macro stuck?": the game is raiding)
+                cleared, left = game_auto_counts(lines)
+                if cleared is not None and cleared != AUTO_GAME["cleared"]:
+                    if AUTO_GAME["cleared"] is not None:
+                        restarts, AUTO_GAME["agains"] = 0, 0       # (it clears raids: it runs fine)
+                        log(f"{who}: the game's Auto Raid: {cleared} cleared" +
+                            (f", {left} Small Chests left today" if left is not None else ""))
+                    AUTO_GAME.update(cleared=cleared, left=left if left is not None else AUTO_GAME["left"])
+                if left is not None and left <= GAME_AUTO_KEEP:
+                    stop = game_auto_phrase(lines, "stop auto raid")
+                    log(f"{who}: the game's Auto Raid: {left} Small Chest{'s' if left != 1 else ''} left today: "
+                        "Stop Auto Raid (it stops at " + str(GAME_AUTO_KEEP) + " for now)")
+                    AUTO_GAME["left"] = left
+                    if stop:
+                        a, b, c, d = stop[1]
+                        click_quick((a + c) // 2, (b + d) // 2)
+                        pause(1.5)
+                    qwait(1.0)
+                    continue
+                if leave is not None and leave():
+                    log(f"{who}: something else is due now: Stop Auto Raid")
+                    stop = game_auto_phrase(lines, "stop auto raid")
+                    if stop:
+                        a, b, c, d = stop[1]
+                        click_quick((a + c) // 2, (b + d) // 2)
+                        pause(1.5)
+                    continue
+            elif done:
+                left = game_auto_counts(lines)[1]
+                if left is None:
+                    left = AUTO_GAME["left"]
+                log(f"{who}: the game's Auto Raid has stopped (its results" +
+                    (f", {left} Small Chests left today" if left is not None else "") + "): Back to Raids")
+                back = logic.has_phrase(lines, "back to raids", 0.8)
+                if back:
+                    a, b, c, d = back[1]
+                    click_quick((a + c) // 2, (b + d) // 2)
+                    pause(1.0)
+                pause(1.0)
+                top = lines_in(sct, rect, GAME_AUTO_TOP)        # (Back to Raids: the raid menu, its top line)
+                daily = logic.daily_left_in(top)
+                if daily is not None:
+                    left = daily[0]
+                if left is not None and left <= GAME_AUTO_KEEP:
+                    close_menu(sct, rect)
+                    game_auto_rest(who, left, game_auto_refill(top))
+                    return True
+                if raid and restarts < 3 and not (leave is not None and leave()):
+                    # (XinRosa's test, Dec 19 08:55: she clicked Stop Auto Raid with 52 left, and the macro went on to
+                    #  the gem farm, with a rejoin. Small Chests are left: the menu is there, Auto Raid again)
+                    restarts += 1
+                    log(f"{who}: Small Chests are still left today: the game's Auto Raid again ({restarts}/3)")
+                    how = game_auto_start(sct, rect, who, raid, name, tier)
+                    if how == "on":
+                        gone_since = None
+                        qwait(GAME_AUTO_LOOK)
+                        continue
+                    if how == "out":
+                        return True
+                close_menu(sct, rect)
+                return True
+            else:
+                why = screen_disconnect(sct, rect)
+                if why:
+                    log(f"!! {who}: disconnected while the game's Auto Raid ran ({why})")
+                    return False
+                menu = logic.daily_left_in(lines) is not None or logic.has_phrase(lines, "select raid", 0.85)
+                if menu and raid and restarts < 3:
+                    restarts += 1
+                    log(f"{who}: the raid menu is on the screen: the game's Auto Raid isn't running. Auto Raid again "
+                        f"({restarts}/3)")
+                    how = game_auto_start(sct, rect, who, raid, name, tier)
+                    if how == "on":
+                        gone_since = None
+                        qwait(GAME_AUTO_LOOK)
+                        continue
+                    if how == "out":
+                        return True
+                    close_menu(sct, rect)
+                    return "again"
+                at_gate = (any(logic.normalize(t) == "play" for t, _r in lines)
+                           and logic.has_phrase(lines, "raids", 0.85))
+                if at_gate and gone_since is not None and mono() - gone_since >= 2.0:
+                    # (XinRosa's test, Dec 19 09:09: she closed the Auto Raid window: it stood at the portal, its
+                    #  "E Raids / Play" showing. From there E opens the raid menu: no 30 s wait, no trip)
+                    log(f"{who}: the Auto Raid window was closed (it stands at the raids' portal): E, the raid menu, "
+                        "Auto Raid again")
+                    AUTO_GAME["gate"] = True
+                    return "again"
+                if gone_since is None:
+                    gone_since = mono()
+                    try:
+                        name = time.strftime("auto_raid_unknown_%Y%m%d_%H%M%S")
+                        keep_shot(name, grab(sct, rect))
+                        words = [str(t).strip() for t, _r in lines if str(t).strip()]
+                        log(f"{who}: the game's Auto Raid window isn't on the screen (a picture, {name}, is kept when "
+                            "Save reference pictures is on). Read: "
+                            + " | ".join(words[:10])[:200])
+                    except Stopped:
+                        raise
+                    except Exception:
+                        pass
+                elif mono() - gone_since > 30:
+                    log(f"{who}: the game's Auto Raid window is gone (30 s): into the raid menu again")
+                    return "again"
+            qwait(GAME_AUTO_LOOK)
 
 
 def raid_menu_close(hwnd, rect, who="Queue"):
@@ -12299,7 +13082,8 @@ def tower_claim_find(sct, rect, who):
                 res = tower_word(whole, "results", (0.0, 0.40, 0.16, 0.75), rect)
                 if res is None and logic.has_phrase(whole, "run over", 0.8):
                     # (the run is over, so the button is there: its word not read, it is clicked where it always is)
-                    res = (rect["left"] + int(0.036 * rect["width"]), rect["top"] + int(0.53 * rect["height"]))
+                    res = (rect["left"] + int(logic.RESULTS_SPOT[0] * rect["width"]),
+                           rect["top"] + int(logic.RESULTS_SPOT[1] * rect["height"]))
                 if res is not None:
                     # The panel can open while the full screen is being read. Recheck just its labels and Claim.
                     fresh = lines_in(sct, rect, (0.14, 0.18, 0.70, 0.78))
@@ -12674,8 +13458,35 @@ def queue_raid(hwnd, rect, step):
     # was dropped, and its gem farm then ran "until xx:00": no raids for that whole hour. Now the way in is tried
     # up to 3 times (each a fresh landing in Champion City), and if it still fails the gem farm only fills
     # RAID_RETRY_MIN minutes before the raid is tried again.
+    game_auto = game_auto_on() and raid != "holiday"     # (v70: any raid: a cleared tier needs no path)
+    gate = bool(AUTO_GAME.pop("gate", False)) and game_auto      # (v70: standing at the raids' portal: E only)
     for attempt in range(1, RAID_TRIES + 1):
-        if enter_raid(hwnd, rect, raid, tier, others=raid_fallbacks(raid)):
+        got_in = enter_raid(hwnd, rect, raid, tier, others=raid_fallbacks(raid), game_auto=game_auto,
+                            at_gate=gate and attempt == 1)
+        if got_in == "out":
+            return True                 # (v70: GAME_AUTO_KEEP chests left: no raid until the refill)
+        if got_in == "auto":
+            # v70: the game's Auto Raid is running: watched until it ends (or something else is due)
+            t_auto, s_until, s_n = mono(), step.get("until", "geto"), float(step.get("n", 1) or 1)
+
+            def auto_leave():
+                """A queue step's own end, for the game's Auto Raid (as leave() below is for the macro's raids)."""
+                if holiday_due() or tower_due():
+                    return True
+                if s_until == "wins":
+                    return False
+                if s_until == "raids":
+                    return (AUTO_GAME.get("cleared") or 0) >= s_n
+                if s_until == "minutes":
+                    return mono() - t_auto >= s_n * 60
+                due = GETO_INFO["due"]
+                return due is None or mono() >= due - 45
+            got = game_auto_watch(hwnd, rect, "Auto raid" if QUEUE.get("auto") else "Queue",
+                                  leave=auto_leave, raid=raid, tier=tier)
+            if got == "again":
+                return True             # (queue_run holds on to this raid step: the way in once more, Auto Raid)
+            return got
+        if got_in:
             break
         if STOP.is_set() or QUEUE["stop"]:
             return False
@@ -12696,6 +13507,8 @@ def queue_raid(hwnd, rect, step):
     runs0, t0 = brain.runs, mono()
 
     def leave():
+        if AUTO_GAME["clear"] and game_auto_on() and brain.runs - runs0 >= 1:
+            return True                 # (v70: the tier is cleared once for the game's Auto Raid: Return, then Auto Raid)
         if holiday_due() or tower_due():
             return True                 # (v46, "Holiday Raid first": this raid is the last one before it: Return.
             #                              v64: the Elemental Tower, the same)
@@ -12725,6 +13538,40 @@ def queue_raid(hwnd, rect, step):
             qwait(1.0)
         log("Queue: raid step done")
         bot_mode(want_raid=False)
+        if SEG_RUN.get("left"):
+            # v70: this raid's path stopped and the raid was left with Forfeit (see the "segments" action): in again,
+            # SEG_LEFT_MOST times in a row at most; then no raid until xx:00 (the gem farm)
+            SEG_RUN["left"] = False
+            SEG_RUN["lefts"] = SEG_RUN["lefts"] + 1 if brain.runs == runs0 else 1
+            if SEG_RUN["lefts"] < SEG_LEFT_MOST:
+                log(f"Auto raid: the raid was left with Forfeit ({SEG_RUN['lefts']} in a row): into the raid again")
+                return queue_raid(hwnd, rect, step)
+            SEG_RUN["lefts"] = 0
+            brain.raids_back = logic.next_hour()
+            log(f"!! Auto raid: {SEG_LEFT_MOST} raids in a row were left with Forfeit (the lines above say why): no "
+                "raid until xx:00, the gem farm meanwhile. Send me the log.")
+            return True
+        if brain.runs > runs0:
+            SEG_RUN["lefts"] = 0
+        if AUTO_GAME["clear"] and game_auto_on() and brain.runs - runs0 >= 1:
+            # v70: the raid was played once to clear its tier solo: now the game's Auto Raid on it
+            c_raid, c_tier = AUTO_GAME["clear"]
+            AUTO_GAME["clear"] = None
+            if brain.last_result == "win":
+                AUTO_GAME["losses"][c_raid] = 0
+                log("Auto raid: the tier was cleared: into the raid menu again for the game's Auto Raid")
+            else:
+                lost = AUTO_GAME["losses"].get(c_raid, 0) + 1
+                AUTO_GAME["losses"][c_raid] = lost
+                if lost >= GAME_AUTO_LOSSES and c_tier > 1:
+                    AUTO_GAME["drop"][c_raid] = AUTO_GAME["drop"].get(c_raid, 0) + 1
+                    AUTO_GAME["losses"][c_raid] = 0
+                    log(f"Auto raid: {logic.RAID_NAMES.get(c_raid, c_raid)} Tier {c_tier} lost {lost} times in a row: "
+                        f"Tier {c_tier - 1} from now on (until the macro is restarted), to clear it once for the game's "
+                        "Auto Raid")
+                else:
+                    log(f"Auto raid: the tier wasn't cleared ({lost} lost in a row): once more")
+            return True             # (queue_run holds on to the raid step: in again)
         if getattr(brain, "stay_failed", False):
             # (v28, Stay and Retry: Retry never started a raid although the wins are back: the gem farm after this
             #  only fills a few minutes, then the raid is entered the usual way)
@@ -12740,7 +13587,7 @@ def step_idle(step):
     """Why this step of the queue can't do anything right now (a line for the log), or None when it can."""
     brain = SHARED.get("brain")
     if step.get("type") == "raid" and brain is not None and brain.raids_out():
-        return ("the hour's raid wins are used up (raids are back at "
+        return ("the raids are done for today, 1 Small Chest left (looked at again at "
                 + time.strftime("%H:%M", time.localtime(brain.raids_back)) + ")")
     if step.get("type") == "tower" and not tower_due(step=True):
         st = tower_today()
@@ -12786,8 +13633,8 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
     def trip(landed):
         # v26: this step follows a gem step that ended a moment ago (Geto in between was skipped): it still stands
         # at the boss, so no trip (it used to travel "to" Ant Invasion from Ant Invasion: about 50 s, every time)
-        if spot == "ant_boss" and mono() - GEM_STOOD["t"] < 20:
-            log("Queue: gem farm: still standing at the boss in Ant Invasion: no trip, farming on")
+        if spot in BOSS_SPOTS and mono() - GEM_STOOD["t"] < 20:
+            log(f"Queue: gem farm: still standing at the boss in {BOSS_FARMS[spot][0]}: no trip, farming on")
             # v63 (a member's log, Dec 15: the second gem step in a row "still standing at the boss" turned on "Farm
             # sway" (his F6 farm: A 1s, D 1s) instead of the Ant Invasion farm, and 10 minutes later the stuck alert
             # said "No camp done": the last gem step's end had put his F6 farm mode back, and only the trip
@@ -12892,7 +13739,7 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
             # v45: the Ant Invasion farm found the gems coming in far slower than before (moved away from the
             # boss, see MOVED): the trip again, from here, where the queue has the keyboard and mouse
             MOVED["due"] = False
-            if spot == "ant_boss" and not roof:
+            if spot in BOSS_SPOTS and not roof:
                 log("Queue: gem farm: the trip to the boss again")
                 MOVED["keep"] = True
                 bot_mode(want_farm=False)
@@ -12917,7 +13764,7 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
     except Exception as exc:
         log(f"!! Webhook (gem farm): {type(exc).__name__}: {exc}")
     bot_mode(want_farm=False)
-    if spot == "ant_boss" and not roof and not away:
+    if spot in BOSS_SPOTS and not roof and not away:
         GEM_STOOD["t"] = mono()
     return True
 
@@ -12936,9 +13783,12 @@ WINS_OUT_NAMES = {"gems": "Gem farm only", "geto": "Geto + Gem farm", "stay": "S
 def wins_out_text(cfg=None):
     """ "15 raids, then ..." for the log and the Discord panel."""
     want = wins_out(cfg)
+    # v70 (game v2.0: 60 Small Chests a day, no more 15 wins an hour; XinRosa 08:17: "fix 15 raids thing")
+    first = ("the game's Auto Raid until 1 Small Chest is left today" if game_auto_on(cfg) else
+             "raids until 1 Small Chest is left today")
     if want == "stay":
-        return f"{logic.RAID_WINS} raids, then it stays on the results screen until xx:00 and clicks Retry"
-    return f"{logic.RAID_WINS} raids, then {WINS_OUT_NAMES[want]} until xx:00"
+        return f"{first}, then it stays on the results screen until they refill and clicks Retry"
+    return f"{first}, then {WINS_OUT_NAMES[want]} until they refill"
 
 
 def stay_choice():
@@ -13172,6 +14022,25 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                             i -= 1          # (v60: it left for the tier picked on the panel: this raid step again)
                             log(("Auto raid" if auto else "Queue") + ": the tier was changed on the Discord panel: "
                                 "into the raid again with the new tier")
+                        elif (ok is not None and ok != "skipped" and step.get("until") == "wins"
+                              and game_auto_hold(cfg, auto)):
+                            # v70 (XinRosa, Dec 19 09:00: "it shud only move on from raid until its 1 attempt left,
+                            # even if disconnected or whatever"): with the game's Auto Raid on, the raid step is
+                            # done only when the Small Chests are down to GAME_AUTO_KEEP (brain.raids_out), the
+                            # raid isn't on today's list, or something else is due. Anything else: this step again
+                            # (a disconnect: the rejoin below, then this step again, as always).
+                            why = None
+                            if not ok:
+                                with mss.MSS() as sct:
+                                    why = screen_disconnect(sct, client_rect(find_roblox_window() or hwnd) or rect)
+                            if not why:             # (disconnected: the rejoin below, then this step again)
+                                i -= 1
+                                if not ok:
+                                    log(("Auto raid" if auto else "Queue") + ": the raid step didn't work out: the "
+                                        "game's Auto Raid is on, so the raids go on (Small Chests are left): trying "
+                                        "again in 30 s")
+                                    qwait(30)
+                                    ok = "held"
                         TIER_SWAP["on"] = False
                 if ok is None:
                     return
@@ -17296,8 +18165,12 @@ def discord_status_text():
     if brain is not None:
         w, l = brain.session.get("wins", 0), brain.session.get("losses", 0)
         lines.append(f"Raids this session: {brain.runs} ({w} won, {l} lost)")
-        left = brain.wins_now()
-        if left is not None:
+        chests = (getattr(brain, "chests_now", lambda: None)()
+                  or ((AUTO_GAME["left"], 60) if AUTO_GAME.get("left") is not None else None))
+        left = None if chests or getattr(brain, "daily_mode", False) else brain.wins_now()
+        if chests:
+            lines.append(f"Small Chests left today: {chests[0]}/{chests[1]}")     # (v70: the game's daily limit)
+        elif left is not None:
             lines.append(f"Wins left this hour: {'' if left[1] else 'about '}{left[0]}/{logic.RAID_WINS}")
     rate, gained = gems_display()
     if gained:
@@ -17422,9 +18295,9 @@ DISCORD_GATEWAY = "wss://gateway.discord.gg/?v=10&encoding=json"
 PANEL_MODES = (("queue", "Queue", "Your own steps from the Queue page"),
                ("gemtrip", "Gem farm only", "The farm picked on the Gem Farm page, non-stop"),
                ("geto_gem", "Geto and Gem farm", "Geto first, then the gem farm, back to Geto every time he is alive"),
-               ("raid_geto", "2 Raid and Geto", "Two raids, then Geto, and again. Gems when the hour's wins are used"),
-               ("autoraid", "15 Raids then gem farm until Raid reset",
-                "The hour's 15 raids, then the gem farm until xx:00, and again"))
+               ("raid_geto", "2 Raid and Geto", "Two raids, then Geto, and again. Gems when the Small Chests are used"),
+               ("autoraid", "Raids then gem farm until Raid reset",
+                "Raids until 1 Small Chest is left today, then the gem farm, and again"))
 # v33 (XinRosa, Dec 7: "have it where you can switch between Small chest and Both chests from the panel")
 PANEL_CHESTS = (("small", "Small chest", "After the boss: Results, then Retry. No chest is opened with E"),
                 ("both", "Both chests", "After the boss E opens the chests (the Big chest takes a raid key)"))
@@ -17632,7 +18505,7 @@ def panel_body(owner):
     # (Auto gem farm: the farm that is picked, by its name)
     farm_about = f"{GEM_SPOT_NAMES[gem_spot()]}: non-stop, a jump every {AFK_JUMP / 60:g} minutes"[:100]
     # (15 Raids then gem farm = F4: what it does until xx:00 is the choice on Raids & Paths)
-    auto_about = (f"15 raids, then {WINS_OUT_NAMES[wins_out()]}" + ("" if wins_out() == "stay" else " until xx:00")
+    auto_about = (f"Raids until 1 Small Chest is left, then {WINS_OUT_NAMES[wins_out()]}"
                   + " (set on Raids & Paths)")[:100]
     rows = [
         {"type": 1, "components": [button("start", "\u25b6 Start", 3), button("pause", "\u23f8 Pause / Resume", 1),
@@ -18360,8 +19233,13 @@ def webhook_send(cfg, title, colour, hwnd=None, text=None, force_shot=False, ima
     wins, losses, pct, rph, avg = wl_text(session)
     rows = [text] if text else []
     rows.append(f"✅ **{wins}** W · ❌ **{losses}** L · **{pct}**")
-    left = brain.wins_now() if brain is not None else None      # ("Wins left 14/15" on the results window)
-    if left is not None:
+    chests = getattr(brain, "chests_now", lambda: None)() if brain is not None else None   # (v70: "57/60 left today")
+    if chests is None and AUTO_GAME.get("left") is not None:
+        chests = (AUTO_GAME["left"], 60)
+    left = None if chests or brain is None or getattr(brain, "daily_mode", False) else brain.wins_now()
+    if chests:
+        rows.append(f"🎟 **{chests[0]}/{chests[1]}** Small Chests left today")
+    elif left is not None:
         rows.append(f"🎟 {'' if left[1] else 'about '}**{left[0]}/{logic.RAID_WINS}** wins left this hour")
     if holiday_left_now() is not None:         # (v46, XinRosa: "Candy emoji: 0/25 or how many ever is left")
         rows.append(f"🍬 **{holiday_left_now()}/{HOLIDAY_WINS}** Holiday Raid wins left today")
@@ -19242,6 +20120,26 @@ class Runner:
                     job["got"] = loot_switch(s9, rect, job["what"], "Raid macro", hwnd=self.hwnd)
                 if job["what"] == "loot" and not job["got"] and LOOT.get("untouched"):
                     job["untouched"] = True     # (v47: no row was clicked: the brain has nothing to put back)
+            elif kind == "segments":        # (v70: the new raid layout's segments; the brain goes on at the boss)
+                job = action[1]
+                try:
+                    job["got"] = seg_raid_run(self.hwnd, rect, job["raid"])
+                finally:
+                    brain_ = SHARED.get("brain")
+                    if brain_ is not None:
+                        brain_.seg_done(job, mono())
+                        if not job.get("got") and SEG_RUN.get("forfeit"):
+                            # v70 (the review of Dec 19): the path stopped and the raid was left with Forfeit: it
+                            # stands in Champion City. A queue's raid step (F4, F5) ends here and goes in again
+                            # (queue_raid); started by hand, the macro can only say so.
+                            SEG_RUN["forfeit"] = False
+                            if getattr(brain_, "leave_fn", None) is not None:
+                                SEG_RUN["left"] = True
+                                brain_.left_at = mono()
+                            else:
+                                log("!! Raid macro: the raid was left (Forfeit) and you are in Champion City: start a "
+                                    f"raid again, or use {keep(hotkey_name('autoraid'))} (Auto raid), which walks in "
+                                    "by itself")
             elif kind == "chests":          # (v63, Fire Clan: to the chests by sight; the brain reads job["ok"])
                 job = action[1]
                 with mss.MSS() as s9:
@@ -19741,9 +20639,18 @@ def lost_seen(sct, rect, lines):
     return list(lines) + [(word, (a + ox, b + oy, c + ox, d + oy)) for word, (a, b, c, d) in zip(("Return", "Retry"), buttons)]
 
 
+RESULTS_PICS_ON = False     # v70: see results_soon
+
+
 def results_soon(brain, size):
     """v32: Small chest: VICTORY was read and Retry isn't clicked yet. Nothing has to be read in
-    that time: the macro waits for two pictures, the Results button and then the results window (see look)."""
+    that time: the macro waits for two pictures, the Results button and then the results window (see look).
+    v70 (game v2.0, Dec 18: the Results button moved and changed, the results window too; XinRosa's Ant Hive test of
+    Dec 19 08:28: "(button pictures: the Results button is on the screen but its picture doesn't match on this PC
+    ... Send me this line.)", which every member would get after every raid): the pictures are of the old game.
+    Off until new ones are cut: the Results button and the window are read, as on a PC where they never matched."""
+    if not RESULTS_PICS_ON:
+        return False
     if PICS["off"] or tuple(size) != FIXED_SIZE:
         return False
     v = getattr(brain, "victory_at", None)
@@ -21212,7 +22119,7 @@ def main():
                     moved_window()
                 else:
                     moved_reset()
-                log("Ant Invasion farm is ON: standing at the boss with auto attack on (your champions fight what "
+                log(f"{farm_name()} is ON: standing at the boss with auto attack on (your champions fight what "
                     "comes in range). F6 turns it off.")
                 set_title()
                 return
@@ -21238,7 +22145,7 @@ def main():
                 gained = GEMS["last"] - GEMS["start"]
                 log(f"💎 Gems this farm: +{gained:,} in {mins:.0f}m (about {gained * 60 / max(mins, 0.1):,.0f}/h)")
             if was_afk:
-                log(f"Ant Invasion farm is OFF after {(mono() - farm.get('start_t', mono())) / 60:.0f} minutes.")
+                log(f"{farm_name()} is OFF after {(mono() - farm.get('start_t', mono())) / 60:.0f} minutes.")
             elif cfg.get("farm_mode", "sway") in ("camps3", "camps4", "points"):
                 log(f"{farm_name()} is OFF after {farm.get('n', 0)} camps.")
             else:
@@ -21571,7 +22478,7 @@ def main():
             return
         if what != "trip":
             return
-        if gem_spot() != "ant_boss" and not QUEUE["on"]:
+        if gem_spot() not in BOSS_SPOTS and not QUEUE["on"]:
             return                               # (another farm is picked on the Gem Farm page now: no trip from here)
         log(f"!! {farm_name()}: the gems come in much slower than before ({rate:,.0f} an hour now, about "
             f"{base:,.0f} before). It looks like you were moved away from the boss (a game update does that): "
@@ -22292,7 +23199,7 @@ def main():
                         back = time.strftime("%H:%M", time.localtime(brain.raids_back or logic.next_hour()))
                         first = ("the Holiday Raid until its wins are used (Holiday Raid first is on), then "
                                  if holiday_due(cfg) else "")       # (v46: Auto raid's loop starts with it)
-                        log(f"The hour's {logic.RAID_WINS} raid wins are used up: Return, then {first}the gem farm until "
+                        log("The raids are done for today (1 Small Chest left): Return, then " + f"{first}the gem farm until "
                             f"{back}, then raids again by itself (like Auto raid). F7 or F4 stops it.")
                         p, page = played_raid(brain), raid_choice()
                         if p and p[:2] != page[:2]:

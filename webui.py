@@ -30,7 +30,18 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what End and the queue's gem step do (more 
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {69: ["Elemental Tower: when the rewards window doesn't open by itself after a run, the macro now opens it with the Results button, then claims and returns."],
+NOTES = {70: ["Updated for the game's Update 2 (Desert Race).",
+             "Marines and Ant Hive: new paths for the new raid layout (7 rooms, cards, Fight Boss). Fire Clan and Curse City come when they are back in the rotation.",
+             "New switch on Raids & Paths: Auto Raid (the game's). With F4 or the Queue, the macro starts the game's Auto Raid on your tier. If that tier isn't cleared solo yet, the macro clears it once first (3 losses in a row: one tier lower).",
+             "Auto raid (F4) gets to the raids again on the new map: Travel > Champion City > Raids.",
+             "New gem farm: Desert Race - Boss camps. It is the farm from now on; Ant Invasion can still be picked on the Gem Farm page.",
+             "Team switches (Loot team, team swap) work with the new Teams window.",
+             "Raids now go by the daily Small Chests (60 a day) instead of the old 15 wins an hour. For now every raid stops at 1 Small Chest left.",
+             "Queue: the steps you can add are Geto, Tower, Raid (N raids, or until 1 Small Chest is left) and Gem farm minutes. \"Raid at xx:00\" and \"Gem until xx:00\" are gone from the list; steps you saved keep working.",
+             "A raid that has no new path yet is not gone into: the next raid on your priority list that has one is played, or the gem farm.",
+             "The Holiday Raid is not updated for the new game version yet.",
+             "After a raid, the macro no longer clicks where the old Results button was."],
+         69: ["Elemental Tower: when the rewards window doesn't open by itself after a run, the macro now opens it with the Results button, then claims and returns."],
          68: ["Slow PC? Try the new Fastest reader in Customize > Screen reader. In the middle of a fight the macro knows the screen by pictures and reads far less text, so the game gets more of your PC.",
               "Holiday Raid now recognizes more small chest colours so it can switch to your Loot team.",
               "For best results, turn off Automatic in Roblox graphics settings and set graphics quality to 1."],
@@ -477,6 +488,7 @@ def clean_cfg(cfg):
         "auto_raid": C.raid_choice(cfg)[0],
         "fast_cards": bool(cfg.get("fast_cards")),
         "holiday_first": bool(cfg.get("holiday_first")),        # (v46)
+        "auto_raid_game": bool(cfg.get("auto_raid_game")),      # (v70: the game's Auto Raid)
         "holiday_coin": bool(cfg.get("holiday_coin")),          # (v50: Coin Farm)
         "holiday_path": C.holiday_path(cfg),                    # (v51: Default / Default (2))
         "holiday_after": C.holiday_after_wins(cfg),                  # (v62: after its 25 wins: raids / gems)
@@ -549,7 +561,7 @@ def path_key(cfg):
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = ("queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "holiday_tier", "holiday_first", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
+PROFILE_KEYS = ("queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "holiday_tier", "holiday_first", "auto_raid_game", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_spot_picked", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -676,7 +688,7 @@ THANKS = {}
 # version -> (the very big lines, English then Portuguese; the link under them; its name in OPEN_LINKS). Shown at
 # the very top of "What's new", once, like the thank-you.
 NEW_SERVER = (["JOIN THE NEW SERVER", "ENTRE NO NOVO SERVIDOR"], "https://discord.gg/kCBY9p6Y9z", "server")
-JOIN = {43: NEW_SERVER, 44: NEW_SERVER, 45: NEW_SERVER, 46: NEW_SERVER, 47: NEW_SERVER, 48: NEW_SERVER, 49: NEW_SERVER, 50: NEW_SERVER, 51: NEW_SERVER, 52: NEW_SERVER, 53: NEW_SERVER, 54: NEW_SERVER, 55: NEW_SERVER, 56: NEW_SERVER, 57: NEW_SERVER, 58: NEW_SERVER, 59: NEW_SERVER, 60: NEW_SERVER, 61: NEW_SERVER, 62: NEW_SERVER, 63: NEW_SERVER, 64: NEW_SERVER, 65: NEW_SERVER, 66: NEW_SERVER, 67: NEW_SERVER, 68: NEW_SERVER, 69: NEW_SERVER}
+JOIN = {43: NEW_SERVER, 44: NEW_SERVER, 45: NEW_SERVER, 46: NEW_SERVER, 47: NEW_SERVER, 48: NEW_SERVER, 49: NEW_SERVER, 50: NEW_SERVER, 51: NEW_SERVER, 52: NEW_SERVER, 53: NEW_SERVER, 54: NEW_SERVER, 55: NEW_SERVER, 56: NEW_SERVER, 57: NEW_SERVER, 58: NEW_SERVER, 59: NEW_SERVER, 60: NEW_SERVER, 61: NEW_SERVER, 62: NEW_SERVER, 63: NEW_SERVER, 64: NEW_SERVER, 65: NEW_SERVER, 66: NEW_SERVER, 67: NEW_SERVER, 68: NEW_SERVER, 69: NEW_SERVER, 70: NEW_SERVER}
 # v44 (XinRosa, Dec 11: "I want the JOIN NEW SERVER ... for the next few updates. I'll tell you when to remove it. Not
 # everyone joined"): the big box is on EVERY "What's new" from now on, whatever the version, until she says to take it
 # off. To take it off: set this to None (the versions listed in JOIN above then decide again).
@@ -964,6 +976,12 @@ def save_group(name, v):
             say("Fast Cards Pick: " + ("on: once a stage's path is played, it clicks the right card's place and "
                                        "Next Stage's place very fast until the next stage loads (a random card)"
                                        if fast else "off: cards are picked from your list again"))
+        game_auto = bool(v.get("auto_raid_game", cfg.get("auto_raid_game")))
+        if game_auto != bool(cfg.get("auto_raid_game")):        # (v70)
+            changes["auto_raid_game"] = game_auto
+            say("Auto Raid (the game's): " + ("on: Auto raid and the Queue start the game's Auto Raid on your raid's tier "
+                                              "(played once first when that tier isn't cleared solo yet)"
+                                              if game_auto else "off: the macro plays your raids itself and clicks Retry"))
         first = bool(v.get("holiday_first", cfg.get("holiday_first")))
         if first != bool(cfg.get("holiday_first")):             # (v46)
             changes["holiday_first"] = first
@@ -1042,10 +1060,10 @@ def save_group(name, v):
     elif name == "gem_spot":
         if v.get("gem_spot") not in GEM_SPOTS:
             raise ValueError("unknown farm")
-        if v["gem_spot"] != C.gem_spot() or cfg.get("gem_spot") != v["gem_spot"]:
+        if v["gem_spot"] != C.gem_spot() or cfg.get("gem_spot") != v["gem_spot"] or not cfg.get("gem_spot_picked"):
             if C.running_now():
                 raise ValueError("stop the macro before changing the farm")
-            cfg_set({"gem_spot": v["gem_spot"]})
+            cfg_set({"gem_spot": v["gem_spot"], "gem_spot_picked": True})     # (v70: a choice: kept)
             say("Auto gem farm (End and the queue) now does: " + GEM_SPOTS[v["gem_spot"]])
     elif name == "gem_geto":
         cfg_set({"gem_geto": bool(v.get("gem_geto"))})

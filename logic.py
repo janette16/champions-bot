@@ -662,6 +662,34 @@ RAID_TIER_KEYS = {"curse": "auto_tier", "fire": "fire_tier", "ant": "ant_tier", 
 
 RAID_PATH_KEYS = {"curse": "path", "fire": "fire_path", "marines": "marines_path", "ant": "ant_path"}
 
+# v70 (game v2.0 of Dec 18/19: every regular raid is now one path of 7 rooms: "Raid - Segment 1" (rooms 1-4), a card,
+# "Raid - Segment 2" (rooms 5-7), a card, the "Fight Boss" button, "Raid - Boss"). The raids that have a path for that
+# layout (champions.SEG_PATHS): their segments are played by champions (the "segments" action), the boss stage and
+# everything after it by the brain, as before.
+SEG_RAIDS = set()
+# XinRosa, Dec 19 (08:08 "just make it stop auto raid at 1/60 until we update it later after we figured out what it
+# shows at 0/60"; 10:29, the Queue's raid step: "Raid until 1/60 is left"): nobody has seen the game at 0 Small Chests
+# yet, so every raid, the macro's own and the game's Auto Raid, stops with this many left today.
+CHESTS_KEEP = 1
+# v70: after a raid the left buttons are Items / Champions (top) and Mounts / Results (bottom): the Results button
+# stands at the right of the lower row now (her Run Over and Marines pictures of Dec 19: its name at 95-152, 417-431).
+# Until V69 its place was (0.036, 0.53): on game v2.0 that is another button (in Champion City: Index, Dec 18 22:18).
+RESULTS_SPOT = (0.097, 0.556)
+
+
+def results_spot(lines, size):
+    """Where to click the Results button: its word where it is read; else its place in the new left buttons, but only
+    when the screen is a raid's end (no Travel button: in Champion City that place is another button). None: no
+    click."""
+    res = has_phrase(lines, "results", 0.85)
+    if res:
+        return center(res[1])
+    if has_phrase(lines, "travel", 0.85) or not (has_phrase(lines, "mounts", 0.85) or has_phrase(lines, "champions", 0.8)
+                                                 or has_phrase(lines, "raid completed", 0.8)):
+        return None
+    w, h = size
+    return int(RESULTS_SPOT[0] * w), int(RESULTS_SPOT[1] * h)
+
 
 def raid_builtin_paths(raid):
     """The built-in paths of a raid with paths of its own: {key: (name, its section)}. (Curse City's are in
@@ -842,6 +870,26 @@ def wins_left_in(lines):
     return wins_value(text) if text else None
 
 
+def daily_left_in(lines):
+    """v70 (game v2.0: "Small Chests left today 57/60" on the raid menu and the results window; no hourly wins any
+    more): (left, of) or None when it isn't there / can't be read. The numbers can be in the same piece of text or
+    in one right of it on the same line."""
+    hit = has_phrase(lines, "small chests left today", 0.7) or has_phrase(lines, "left today", 0.8)
+    if not hit:
+        return None
+    _t, (x0, y0, x1, y1) = hit
+    mid = (y0 + y1) / 2
+    for text, r in [hit] + sorted(lines, key=lambda tr: tr[1][0]):
+        if text is not hit[0] and not (abs((r[1] + r[3]) / 2 - mid) <= max(10, y1 - y0) and r[0] >= x0):
+            continue
+        m = re.search(r"(\d{1,3})\s*[/|]\s*(\d{2,3})", str(text))
+        if m:
+            left, of = int(m.group(1)), int(m.group(2))
+            if 20 <= of <= 200 and 0 <= left <= of:
+                return left, of
+    return None
+
+
 def wins_decide(close, whole, boxes=None, expected=None, boxes_ok=False):
     """The wins left, from everything there is: `close` = the number read from the close-up, `whole` = from the
     whole screen (None = not read), `boxes` = how many of the small boxes next to it look lit (None = not counted),
@@ -880,6 +928,9 @@ def next_hour(now=None):
 
 # ---- the top bar ------------------------------------------------------------------------------------------------
 
+LOOKALIKE = {"S": 5, "s": 5, "Z": 2, "z": 2, "l": 1, "I": 1, "i": 1, "G": 6, "b": 6, "T": 7, "q": 4}
+
+
 def parse_hud(lines):
     """From the text lines of the top-centre band: {"title": ("stage", n) | ("boss",) | None,
     "area": (current, total) | None, "enemies": int | None, "timer": "4:53" | None}.
@@ -889,11 +940,15 @@ def parse_hud(lines):
     for text, rect in lines:
         norm = normalize(text)
         if hud["title"] is None and len(norm) <= 14:
-            if phrase_score("raidstage", norm) >= 0.78 and "boss" not in norm:
+            if phrase_score("raidstage", norm) >= 0.78 and "boss" not in norm and "segment" not in norm:
                 digits = re.findall(r"\d", text)
                 hud["title"] = ("stage", int(digits[-1])) if digits else ("stage", None)
             elif phrase_score("raidboss", norm) >= 0.78 or (norm.endswith("boss") and "raid" in norm):
                 hud["title"] = ("boss",)
+            elif "segment" in norm or phrase_score("raidsegment", re.sub(r"\d", "", norm)) >= 0.8:
+                # v70 (game v2.0, Dec 19): regular raids are "Raid - Segment 1", "Raid - Segment 2", then "Raid - Boss"
+                digits = re.findall(r"\d", text)
+                hud["title"] = ("segment", int(digits[-1]) if digits else None)
         m = re.search(r"(\d):(\d\d)", text)
         if m and hud["timer"] is None:
             hud["timer"] = f"{m.group(1)}:{m.group(2)}"
@@ -901,6 +956,17 @@ def parse_hud(lines):
         m = re.search(r"(\d)\s*[/\\|]\s*(\d)\b", text)
         if m and ":" not in text and hud["area"] is None:
             hud["area"] = (int(m.group(1)), int(m.group(2)))
+        if hud["area"] is None and ":" not in text:
+            # v70 (XinRosa's first Marines test, Dec 19 07:42: after the card the macro waited for room 5/7 and the
+            # bar's room was "not told" for 40 s: the reader gives the pill's 5 as the letter S, as it gave "Adds S
+            # minutes" on the Overtime card; her Watch only run read 4/7 as "q/7"). A lone letter that is a digit's
+            # look-alike before "/7" or "/9" is taken as that digit (q as 4 only before 7: a 9 could look like it too).
+            m = re.search(r"(?:^|[\s(])([SsZzlIiGbTq])\s*[/\\|]\s*([79])\b", text)
+            if m and len(text.strip()) <= 8:
+                total = int(m.group(2))
+                now = LOOKALIKE.get(m.group(1)) if m.group(1) != "q" or total == 7 else None
+                if now is not None and 1 <= now <= total:
+                    hud["area"] = (now, total)
     # the enemies pill: a short text that is just a number (the skull may read as a stray letter), left of the timer
     for text, rect in lines:
         if ":" in text or "/" in text:
@@ -1477,6 +1543,9 @@ class Brain:
             self.note("The chest's E prompt is up already: opening now")
         title = obs.hud.get("title")
         area = obs.hud.get("area")
+        seg = self.seg_check(obs, lines, title, area)
+        if seg is not None:
+            return seg
         if not title and self.stage is None and has_phrase(lines, "starting in", 0.8):
             # the "Curse City - Raid - Starting in 3" banner covers the top bar, but you can already move:
             # Speedrun Curse City starts its first part right away
@@ -1508,6 +1577,74 @@ class Brain:
         if self.stage == "boss" and self.victory_at is not None:
             return self.on_boss(obs)  # the top bar may be gone after VICTORY: the chest part goes on anyway
         return self.on_other(obs)
+
+    # -- v70: the new raid layout (game v2.0): the segments are played by champions --
+    def seg_raid(self, lines, size):
+        """Which raid this is, for the segment paths: the name on the screen, else the raid the macro went into,
+        else the one last read, else the one picked."""
+        named = raid_named(lines, size)
+        if named:
+            return named
+        entered = getattr(self, "raid_entered", None)
+        if entered in RAID_NAMES:
+            return entered
+        if self.raid_seen in RAID_NAMES:
+            return self.raid_seen
+        picked = str((self.cfg or {}).get("auto_raid", "curse"))
+        return picked if picked in RAID_NAMES else None
+
+    def seg_check(self, obs, lines, title, area):
+        """v70: a raid of the new layout is starting (its "Starting in" banner, or the "Raid - Segment 1" bar): the
+        segment path is played (the "segments" action); the brain takes over again at "Raid - Boss". None: not
+        such a moment (the brain goes on as before). [] : nothing to do now."""
+        if self.stage == "seg":
+            return []
+        banner = not title and self.stage is None and has_phrase(lines, "starting in", 0.8)
+        segt = bool(title and title[0] == "segment")
+        if not (banner or segt):
+            return None
+        if self.expect == "boss" and self.expect_since is not None and 0.0 <= obs.now - self.expect_since < 180:
+            # (Fight Boss was just clicked: the old segment bar for a moment, or the boss's own "Starting in"
+            # banner, which the brain handles as before: never the segments again)
+            return None if banner else []
+        if segt and self.stage is not None:
+            return []                       # (a segment bar while the brain is in another stage: not ours to play)
+        raid = self.seg_raid(lines, obs.size)
+        if raid not in SEG_RAIDS:
+            self._warn_once(f"seg-none-{raid}", f"{RAID_NAMES.get(raid, 'This raid')} has no path for the game's new "
+                            "raid layout (Segment 1 and 2, 7 rooms) yet: the macro doesn't move in it")
+            return []
+        if segt and area and area[0] >= 2 and not (self.entered_at is not None and 0.0 <= obs.now - self.entered_at < 120):
+            self._warn_once("seg-joined", f"{RAID_NAMES[raid]}: the raid is already in room {area[0]}/{area[1]}: the "
+                            "segment path can't be played from here (start the macro before the raid starts)")
+            return []
+        return self.seg_start(obs, raid)
+
+    def seg_start(self, obs, raid):
+        now = obs.now
+        if self.route_mode is not None and self.raid_kind != raid:
+            self.route_mode = None                  # (the path is taken again at the boss, for this raid)
+        self.stage, self.stage_since = "seg", now
+        self.expect = None
+        self.raid_seen, self.raid_seen_at = raid, now
+        self.raid_total = RAID_AREAS.get(raid)      # (the boss stage after it: that raid's boss part, as before)
+        if self.run_started is None:
+            self.run_started = now
+            self.full_run = True
+        self.entered_at = None
+        self.seg_job = {"raid": raid}
+        self.note(f"{RAID_NAMES[raid]}: the game's new raid layout: your segment path (7 rooms), then the boss as before")
+        return [("segments", self.seg_job, "segments")]
+
+    def seg_done(self, job, now):
+        """The segments are over (champions.seg_raid_run): job["got"] True = Fight Boss was clicked: the boss stage
+        is expected next. False: it stopped (a lost raid: its results window; else the log says why)."""
+        self.seg_job = None
+        self.stage = None
+        if job.get("got"):
+            self.expect, self.expect_since, self.expect_for = "boss", now, 60
+        else:
+            self.expect = None
 
     # -- results / retry --
     def leaving(self):
@@ -1585,6 +1722,10 @@ class Brain:
             self.raids_back = None
         return self.raids_back is not None
 
+    def chests_now(self):
+        """v70: "Small Chests left today" as last read on a results window: (left, of), or None."""
+        return getattr(self, "daily_left", None)
+
     def wins_now(self):
         """The raid wins left this hour, as far as it knows: (number, read from the screen?) or None when nothing
         was read or counted in this hour yet."""
@@ -1610,6 +1751,26 @@ class Brain:
             self.hour_wins = [hour, 0]
         if won:
             self.hour_wins[1] += 1
+        # v70 (game v2.0, Dec 18: "The hourly cap is gone! Regular raids and Auto Raid share a daily limit on repeat
+        # Small Chests"): the results window says "Small Chests left today 57/60". Where that is read, the hour's 15
+        # wins don't count any more: the raids go on until it says 0 (and never stop by the macro's own count).
+        daily = daily_left_in(lines) or daily_left_in((fine or {}).get("lines") or [])
+        if daily is not None or has_phrase(lines, "left today", 0.8):
+            self.daily_mode = True
+        if getattr(self, "daily_mode", False):
+            if daily is None:
+                return False
+            self.daily_left = tuple(daily)
+            if daily[0] != getattr(self, "daily_told", None):
+                self.daily_told = daily[0]
+                self.note(f"Small Chests left today: {daily[0]}/{daily[1]}")
+            if daily[0] > CHESTS_KEEP:
+                return False
+            self.raids_back = next_hour(now)
+            self.note(f"{daily[0]} Small Chest{'s' if daily[0] != 1 else ''} left today: the raids stop here for now "
+                      f"(they stop at {CHESTS_KEEP}: what the game does at 0 isn't known yet); looked at again after "
+                      "the hour")
+            return True
         fine = fine or {}
         whole = wins_left_in(lines)
         close = wins_left_in(fine.get("lines") or [])
@@ -1712,12 +1873,11 @@ class Brain:
                 # v51 (a member's log: the same click every 4 s for six minutes): it is not repeated for ever. Every
                 # third time, with no Results window up, the Results button (left) instead: from the big window
                 # Retry is found by its word or its colour.
-                res = has_phrase(lines, "results", 0.85)
-                w, h = obs.size
-                rspot = center(res[1]) if res else (int(0.036 * w), int(0.53 * h))
-                self.note(f"Retry did not take {self.retry_miss} times and the Results window is not open: clicking "
-                          "Results to open it, then Retry there")
-                return [("click", rspot, "Results")]
+                rspot = results_spot(lines, obs.size)
+                if rspot is not None:
+                    self.note(f"Retry did not take {self.retry_miss} times and the Results window is not open: clicking "
+                              "Results to open it, then Retry there")
+                    return [("click", rspot, "Results")]
             if guess:
                 self._warn_once("retry-guess", guess)
             if banner:
@@ -1742,11 +1902,10 @@ class Brain:
                 grace = 0.0 if self.no_keys is not None else 4.0
                 if now - self.res_open_at >= grace and self.res_clicks < 2 and self._cool("results-open", now, 3.0):
                     self.res_clicks += 1
-                    res = has_phrase(lines, "results", 0.85)
-                    w, h = obs.size
-                    rspot = center(res[1]) if res else (int(0.036 * w), int(0.53 * h))
-                    self.note("Results window didn't pop up: opening it (rewards) before Retry")
-                    return [("click", rspot, "Results")]
+                    rspot = results_spot(lines, obs.size)
+                    if rspot is not None:
+                        self.note("Results window didn't pop up: opening it (rewards) before Retry")
+                        return [("click", rspot, "Results")]
                 return []
             self._warn_once("results-window", "The Results window didn't open: clicking Retry on the banner instead")
         else:
@@ -2918,9 +3077,11 @@ class Brain:
             # no key: no more E (it only brings the Robux popup back). If the Raid Completed window doesn't show
             # by itself, the "Results" button (bottom-left) opens it, then Retry.
             if now - self.no_keys > 4 and self._cool("results", now, 8.0):
-                res = has_phrase(obs.lines, "results", 0.85)
-                w, h = obs.size
-                spot = center(res[1]) if res else (int(0.036 * w), int(0.53 * h))
+                spot = results_spot(obs.lines, obs.size)
+                if spot is None:
+                    self._warn_once("results-none", "The Results button isn't on the screen (no raid's end there?): "
+                                    "not clicking where it used to be")
+                    return actions
                 self.note(("Small chest: " if self.chests() == "small" else "No key: ")
                           + "opening the Results window to Retry")
                 return actions + [("click", spot, "Results")]
@@ -2941,11 +3102,10 @@ class Brain:
         if self.claims == 0 and now - boss_done_at > 45 and self._cool("results", now, 8.0):
             # still nothing opened long after the boss died: don't hang. The "Results" button (bottom-left) opens
             # the Raid Completed window, from where Retry works.
-            res = has_phrase(obs.lines, "results", 0.85)
-            w, h = obs.size
-            spot = center(res[1]) if res else (int(0.036 * w), int(0.53 * h))
-            self.note("No chest opened: opening the Results window to carry on (the chests are skipped this raid)")
-            return [("click", spot, "Results")]
+            spot = results_spot(obs.lines, obs.size)
+            if spot is not None:
+                self.note("No chest opened: opening the Results window to carry on (the chests are skipped this raid)")
+                return [("click", spot, "Results")]
         if now - self.last_e >= 0.8:
             if self.e_presses >= self.cfg.get("max_e", 60) * 2:
                 self._warn_once("e-max", "Pressed E many times and the chest never opened: check the position")

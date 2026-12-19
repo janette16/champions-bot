@@ -1285,8 +1285,8 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
           <h2>Start</h2>
           <div class="starts">
             <button class="go first" data-start="queue"><span>Queue</span><span class="mono" data-key="queue">F5</span></button>
-            <button class="go" data-start="raid" title="You start the raid yourself, the macro plays it and retries. When the hour's 15 wins are used: gem farm until xx:00, then raids again by itself."><span>Raid macro</span><span class="mono" data-key="raid">F7</span></button>
-            <button class="go" data-start="autoraid" title="From anywhere into a Curse City raid on your tier: the hour's 15 raids, then the gem farm until xx:00, and again."><span>Auto raid</span><span class="mono" data-key="autoraid">F4</span></button>
+            <button class="go" data-start="raid" title="You start the raid yourself, the macro plays it and retries. When the day's raids are done (1 Small Chest left): gem farm, then raids again by itself once they refill."><span>Raid macro</span><span class="mono" data-key="raid">F7</span></button>
+            <button class="go" data-start="autoraid" title="From anywhere into your raid on your tier: raids (or the game's Auto Raid) until 1 Small Chest is left today, then the gem farm, and again."><span>Auto raid</span><span class="mono" data-key="autoraid">F4</span></button>
             <button class="go" data-start="gemtrip" title="Travels to the farm picked on the Gem Farm page and farms there."><span>Auto gem farm</span><span class="mono" data-key="gem">End</span></button>
           </div>
           <p class="help">The keys work from any window. The macro uses your keyboard and mouse while it runs: leave the PC alone.</p>
@@ -1311,13 +1311,13 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
   <section class="page" id="p-queue" hidden>
     <h1>Queue</h1>
     <p class="lead"><span data-key="queue">F5</span> runs these steps from top to bottom, then starts again at step 1. It loops until you stop it.</p>
-    <div class="card" id="q-presets" data-search="presets preset ready made queue gem farm only geto and gem farm 1 raid and geto 15 raids then gem farm until raid reset beginner">
+    <div class="card" id="q-presets" data-search="presets preset ready made queue gem farm only geto and gem farm 1 raid and geto 15 raids then gem farm until raid reset small chests beginner">
       <div class="head"><h2>Presets <small>one click sets the steps up for you</small></h2></div>
       <div class="pbar">
         <button class="btn small" data-qpreset="gem">Gem farm only</button>
         <button class="btn small" data-qpreset="geto_gem">Geto and Gem farm</button>
         <button class="btn small" data-qpreset="raid_geto">2 Raid and Geto</button>
-        <button class="btn small" data-qpreset="raids_gem">15 Raids then gem farm until Raid reset</button>
+        <button class="btn small" data-qpreset="raids_gem">Raids then gem farm until Raid reset</button>
       </div>
       <p class="help" id="q-preset-about">Pick one and its steps appear below; you can still change them by hand. Nothing starts until you press <span data-key="queue">F5</span>.</p>
     </div>
@@ -1333,11 +1333,10 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
           <button class="btn small" data-qadd="geto">+ Geto</button><span class="lab">Kill Geto, claim his rewards</span>
           <button class="btn small" data-qadd="tower">+ Tower</button><span class="lab">Elemental Tower: your teams' runs while claims are left (its tab)</span>
           <button class="btn small" data-qadd="raid:raids">+ Raid</button><span class="lab"><input class="in num" id="q-raids" value="2" inputmode="numeric" aria-label="Number of raids"> raids</span>
-          <button class="btn small" data-qadd="raid:wins">+ Raid</button><span class="lab">at xx:00: until the hour's 15 wins are used</span>
-          <button class="btn small" data-qadd="gem_hour">+ Gem</button><span class="lab">until xx:00 (the raid wins are back then)</span>
+          <button class="btn small" data-qadd="raid:wins">+ Raid</button><span class="lab">until 1 Small Chest is left today (1/60)</span>
           <button class="btn small" data-qadd="gem_min">+ Gem</button><span class="lab"><input class="in num" id="q-gmin" value="10" inputmode="numeric" aria-label="Gem minutes (0 = non-stop)"> minutes of farming (set to 0 for non-stop)</span>
         </div>
-        <p class="help">A raid step never leaves in the middle of a raid: it decides on the results screen, Retry or Return. "At xx:00" raids until the hour's 15 wins are used; until the next full hour it is skipped. A step that can't do anything right now is skipped (raids with no wins left, Geto while he is dead), and when nothing in the queue can run, the gem farm fills the time by itself: so a queue of only Raid, or only Geto, works. Gem minutes count from when the farming starts, not the trip there.</p>
+        <p class="help">A raid step never leaves in the middle of a raid: it decides on the results screen, Retry or Return. "+ Raid until 1 Small Chest is left" raids (or runs the game's Auto Raid, with its switch on) until 1 of the day's 60 Small Chests is left; after that it is skipped until they refill. A step that can't do anything right now is skipped (raids with no wins left, Geto while he is dead), and when nothing in the queue can run, the gem farm fills the time by itself: so a queue of only Raid, or only Geto, works. Gem minutes count from when the farming starts, not the trip there.</p>
       </div>
     </div>
     <div class="card">
@@ -1378,7 +1377,7 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
         <div class="row" data-search="no vanguards vanguard rule team swap switch team teams next raid"><label for="team_swap">Then</label><select class="in" id="team_swap" data-g="team_swap" data-k="team_swap" style="flex:1 1 180px;min-width:0" aria-label="What to do when a raid doesn't allow your team"><option value="0">Play the next raid on the list above</option><option value="1">Switch to team 1, then start the raid again</option><option value="2">Switch to team 2, then start the raid again</option><option value="3">Switch to team 3, then start the raid again</option><option value="4">Switch to team 4, then start the raid again</option><option value="5">Switch to team 5, then start the raid again</option></select></div>
         <div class="note" data-note="team_swap"></div>
         <p class="help">A raid can carry a rule, written under its name in the raid menu. "No Vanguards" means no Vanguard champion may be in your team: with one in it, Start does nothing. The macro notices that and does what you pick here.<br>Team 1 to 5 are the rows of the game's Teams window (Champions, then Teams). The team stays on afterwards. If that team isn't allowed either, the next raid on the list is played.</p>
-        <h3 class="sub" data-search="wins used 15 xx:00 geto gem farm only stay retry results f4 f7 until next hour">When the hour's 15 wins are used, until xx:00</h3>
+        <h3 class="sub" data-search="wins used small chests daily xx:00 geto gem farm only stay retry results f4 f7 until refill">When the day's raids are done (1 Small Chest left)</h3>
         <label class="opt" data-search="wins used gem farm only f4 f7"><input type="radio" name="wins_out" value="gems" data-g="wins_out" data-k="wins_out"><span>Gem farm only</span></label>
         <label class="opt" data-search="wins used geto gem farm f4 f7"><input type="radio" name="wins_out" value="geto" data-g="wins_out" data-k="wins_out"><span>Geto + Gem farm</span></label>
         <label class="opt" data-search="wins used stay results screen retry timer no return rotated f4 f7"><input type="radio" name="wins_out" value="stay" data-g="wins_out" data-k="wins_out"><span>Stay and Retry<small>No Return: it waits on the results screen for the timer, then clicks Retry. Keeps your raid even after it has left the raid menu. No gems are farmed while it waits.</small></span></label>
@@ -1396,6 +1395,10 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
         <p class="help raid-curse">It applies from the next raid. The Default paths can't be changed: make a copy and it is yours to record, edit and share.</p>
         <p class="help raid-holiday">Holiday Raid: pick its path above: Default (11 parts), Default (2) (another way through, 9 parts) or Default (3) (a third way, 10 parts). It applies from the next Holiday Raid. The three built-in paths can't be changed, but New (copy) makes one of your own: below, under Parts, you can change every key press and the moment each part starts, record it again in the raid (press L where a part ends, K where a part ends and the cards come next), and Share it. The cards (picked from your Cards list), Fight Boss and the boss part are the same in all of them: the boss part is Default's and stays locked. Coin Farm plays the path picked here too, and leaves at the boss.</p>
         <p class="help raid-own"><span class="raid-fire">Fire Clan</span><span class="raid-marines">Marines</span><span class="raid-ant">Ant Hive</span> has its own paths: the built-in ones can't be changed, but New (copy) makes one of your own for this raid to record, edit and share. Each raid keeps its own pick; the path you picked for Curse City stays with Curse City.</p>
+      </div>
+      <div class="card" data-search="auto raid game afk small chest solo tier cleared f4">
+        <h2>Auto Raid <small>the game's</small></h2>
+        <div class="row" data-search="auto raid game afk small chest solo tier cleared marines f4"><label for="auto_raid_game">Use the game's Auto Raid<br><small class="unit">With Auto raid (<span data-key="autoraid">F4</span>) and the Queue: the macro opens your raid's tier and presses the game's <b>Auto Raid</b> button, then Start Auto Raid, and watches it until 1 Small Chest is left today. Auto Raid needs that tier cleared solo once: if it isn't yet, the macro plays it once itself (only in raids it has a path for: Marines and Ant Hive so far; in the others it does your gem farm instead), clicks Return, and then starts Auto Raid. Off: the macro plays the raid itself and clicks Retry, over and over.</small></label><span class="sw"><input type="checkbox" id="auto_raid_game" data-g="tier" data-k="auto_raid_game"><span></span></span></div>
       </div>
       <div class="card">
         <h2>Chests <small>after the boss</small></h2>
@@ -1461,10 +1464,10 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
     <div class="grid2">
       <div class="card">
         <h2>Auto gem farm <small>goes there by itself</small></h2>
-        <div class="row" data-search="auto gem farm which farm ant invasion boss"><label for="gem_spot">Farm</label><select class="in" id="gem_spot" data-g="gem_spot" data-k="gem_spot" aria-label="What the auto gem farm does"><option value="ant_boss">Ant Invasion - Boss camps</option></select></div>
+        <div class="row" data-search="auto gem farm which farm ant invasion desert race boss"><label for="gem_spot">Farm</label><select class="in" id="gem_spot" data-g="gem_spot" data-k="gem_spot" aria-label="What the auto gem farm does"><option value="desert_boss">Desert Race - Boss camps</option><option value="ant_boss">Ant Invasion - Boss camps</option></select></div>
         <div class="note" data-note="gem_spot"></div>
         <div class="row" data-search="gem farm key end change trip"><span class="lab">Key</span><span class="k mono chip" data-key="gem">End</span><button class="btn small" data-capture="gem">Change</button></div>
-        <p class="help">The farm picked here is what <span data-key="gem">End</span> and the queue's Gem farm steps do.<br>Ant Invasion - Boss camps: Travel &gt; Ant Invasion, a click on the Boss marker (it warps you in front of the boss), W + A for 1 second, auto attack on, and it stands there: your champions fight what comes in range. Nothing to set up. It jumps once every 9 minutes of standing, so Roblox doesn't see you as away.</p>
+        <p class="help">The farm picked here is what <span data-key="gem">End</span> and the queue's Gem farm steps do.<br>Desert Race - Boss camps (the default): Travel &gt; Desert Race, a click on the Boss marker (top right; it warps you to a rock arch), then a ride on your mount to the camps, auto attack on, and it stands there.<br>Ant Invasion - Boss camps: Travel &gt; Ant Invasion, a click on the Boss marker (it warps you in front of the boss), W + A for 1 second, auto attack on, and it stands there: your champions fight what comes in range. Nothing to set up. It jumps once every 9 minutes of standing, so Roblox doesn't see you as away.</p>
       </div>
       <div class="card">
         <h2>Gem farm here <small data-key="farm">F6</small></h2>
@@ -1738,8 +1741,8 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
     <div class="card">
       <ol class="guide">
         <li><span>Open Roblox and join Anime Champions X. In the game's Settings, under Interface: UI style <b>Normal</b> and Auto sprint <b>ON</b>. The game has to be in English.</span></li>
-        <li><span><b>Raid macro (<span data-key="raid">F7</span>):</b> start a raid yourself, then press <span data-key="raid">F7</span> or Start. The macro plays the raid, picks cards, opens the chests and retries. When the hour's 15 wins are used it farms gems until xx:00, then goes into a raid again by itself.</span></li>
-        <li><span><b>Auto raid (<span data-key="autoraid">F4</span>):</b> from anywhere, the macro goes into the raid picked on the Raids &amp; Paths page, on your tier, by itself and plays the hour's 15 raids, then it farms gems until xx:00, and again.</span></li>
+        <li><span><b>Raid macro (<span data-key="raid">F7</span>):</b> start a raid yourself, then press <span data-key="raid">F7</span> or Start. The macro plays the raid, picks cards, opens the chests and retries. When the day's raids are done (1 Small Chest left) it farms gems, then goes into a raid again by itself once they refill.</span></li>
+        <li><span><b>Auto raid (<span data-key="autoraid">F4</span>):</b> from anywhere, the macro goes into the raid picked on the Raids &amp; Paths page, on your tier, by itself and plays raids (or starts the game's Auto Raid) until 1 Small Chest is left today, then it farms gems until they refill, and again.</span></li>
         <li><span><b>Queue (<span data-key="queue">F5</span>):</b> your own loop of raid, Geto and gem farm steps. Set it up on the Queue page.</span></li>
         <li><span><b>Gem farm:</b> <span data-key="gem">End</span> travels to the farm picked on the Gem Farm page and farms there. <span data-key="farm">F6</span> farms where you stand.</span></li>
         <li><span><b>Auto clicker:</b> <span data-key="click">Ctrl+K</span> clicks where your mouse is, only in Roblox.</span></li>
@@ -2020,7 +2023,7 @@ function stepName(s) {
   if (s.type === "geto") return "Geto";
   if (s.type === "tower") return "Elemental Tower";
   if (s.type === "gem") return s.until === "hour" ? "Gem farm until xx:00" : s.minutes === 0 ? "Gem farm · non-stop" : "Gem farm · " + (s.minutes || 15) + " min";
-  if (s.until === "wins") return "Raid at xx:00 · until the 15 wins are used";
+  if (s.until === "wins") return "Raid · until 1 Small Chest is left today";
   if (s.until === "raids") return "Raid · " + (s.n || 1) + (s.n === 1 ? " raid" : " raids");
   if (s.until === "minutes") return "Raid · " + (s.n || 10) + " min";
   return "Raid until Geto is back";
@@ -2089,9 +2092,9 @@ const QPRESETS = {
   geto_gem: { name: "Geto and Gem farm", steps: [{ type: "geto" }, { type: "gem", minutes: 5 }], geto: true,
               about: "Geto and Gem farm: Geto first, then the gem farm, and back to Geto every time he is alive again, about every 5 minutes (the Geto switch in Options is on now)." },
   raid_geto: { name: "2 Raid and Geto", steps: [{ type: "raid", until: "raids", n: 2 }, { type: "geto" }],
-               about: "2 Raid and Geto: two raids, then Geto, again and again. When the hour's 15 wins are used up it farms gems until xx:00 and still goes to Geto." },
-  raids_gem: { name: "15 Raids then gem farm until Raid reset", steps: [{ type: "raid", until: "wins" }, { type: "gem", until: "hour" }], geto: false,
-               about: "15 Raids then gem farm until Raid reset: raids until the hour's 15 wins are used, then the gem farm until xx:00 when the wins are back, again and again (the same loop as F4). It never leaves for Geto (the Geto switch in Options is off now)." },
+               about: "2 Raid and Geto: two raids, then Geto, again and again. When the day's raids are done (1 Small Chest left) it farms gems and still goes to Geto." },
+  raids_gem: { name: "Raids then gem farm until Raid reset", steps: [{ type: "raid", until: "wins" }, { type: "gem", until: "hour" }], geto: false,
+               about: "Raids then gem farm until Raid reset: raids until 1 Small Chest is left today, then the gem farm until they refill, again and again (the same loop as F4). It never leaves for Geto (the Geto switch in Options is off now)." },
 };
 let qArmed = null, qArmTimer = 0;
 function qDisarm() { clearTimeout(qArmTimer); if (qArmed) { const b = $('[data-qpreset="' + qArmed + '"]'); b.textContent = QPRESETS[qArmed].name; b.classList.remove("armed"); } qArmed = null; }
@@ -2610,7 +2613,7 @@ const WL_T = {
   "s3_items": [
    "Open Roblox and join Anime Champions X.",
    "On the Raids & Paths page, pick your raid and your tier.",
-   "Press {autoraid} (Auto raid). From anywhere, the macro travels to the raids, goes into your raid and plays the hour's 15 raids. Then it farms gems until the next full hour, and starts again.",
+   "Press {autoraid} (Auto raid). From anywhere, the macro travels to the raids, goes into your raid and plays raids until 1 Small Chest is left today. Then it farms gems until they refill, and starts again.",
    "Or start a raid yourself and press {raid}: the macro plays that raid, picks the cards, opens the chest and retries.",
    "To stop: the same key again, or the Stop button."
   ],
@@ -2650,7 +2653,7 @@ const WL_T = {
   "s3_items": [
    "Abra o Roblox e entre no Anime Champions X.",
    "Na p\u00e1gina Raids & Paths, escolha sua raid e seu tier.",
-   "Aperte {autoraid} (Auto raid). De qualquer lugar, o macro viaja at\u00e9 as raids, entra na sua raid e joga as 15 raids da hora. Depois farma gemas at\u00e9 a pr\u00f3xima hora cheia, e come\u00e7a de novo.",
+   "Aperte {autoraid} (Auto raid). De qualquer lugar, o macro viaja at\u00e9 as raids, entra na sua raid e joga raids at\u00e9 acabarem os Small Chests do dia. Depois farma gemas at\u00e9 eles voltarem, e come\u00e7a de novo.",
    "Ou comece uma raid voc\u00ea mesmo e aperte {raid}: o macro joga essa raid, escolhe as cartas, abre o ba\u00fa e repete.",
    "Para parar: a mesma tecla de novo, ou o bot\u00e3o Stop."
   ],

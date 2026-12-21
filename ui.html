@@ -1553,6 +1553,23 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
         <div><span>Highest wave</span><b id="def-highest">0</b></div>
       </div>
     </div>
+    <div class="card" data-search="Defense path spawn wave 20 25 Auto Attack">
+      <div class="row"><label for="defense_path">Defense path<br>
+        <small class="unit">Possibly 25 keeps Auto Attack on at spawn after the hunts on Waves 20 and 25. The usual route resumes on Waves 21 and 26.</small></label>
+        <select class="in" style="flex:0 1 250px;min-width:0" id="defense_path" data-g="defense_path" data-k="defense_path">
+          <option value="default">Default Mode (Around 20)</option>
+          <option value="spawn25">Defense Mode (Possibly 25)</option>
+        </select>
+      </div>
+      <div class="note" data-note="defense_path"></div>
+      <div class="row"><label for="defense_priority_on">Use Defense card priority<br>
+        <small class="unit">Always pick Reinforcements first for Center. Turn this on to choose later cards in order. Off keeps the usual guard priority.</small></label>
+        <span class="sw"><input type="checkbox" id="defense_priority_on" data-g="defense_cards" data-k="defense_priority_on"><span></span></span>
+      </div>
+      <input type="hidden" id="defense_card_order" data-g="defense_cards" data-k="defense_card_order">
+      <div id="def-card-list" class="list" aria-label="Defense cards, highest priority first"></div>
+      <div class="note" data-note="defense_cards"></div>
+    </div>
     <div class="card" data-search="defense mode idle gem farm refill automatic queue">
       <div class="row"><label for="defense_idle">Play Defense Mode instead of gem farming when nothing is left to do<br>
         <small class="unit">Auto raid and Queue finish the current Defense run before returning to work that has refilled. Gem Farm steps you add to the Queue stay as set.</small></label>
@@ -1980,7 +1997,7 @@ function changed(i, now) {
 const pending = new Set();
 async function flushSaves() { for (const g of [...pending]) { clearTimeout(timers[g]); await saveGroup(g); } }   // (what was typed a moment ago is saved before a profile switch)
 document.addEventListener("input", e => { const i = e.target; if (i.dataset && i.dataset.g && i.type !== "radio" && i.type !== "checkbox") changed(i, false); });
-document.addEventListener("change", e => { const i = e.target; if (i.dataset && i.dataset.g) changed(i, i.type === "radio" || i.type === "checkbox" || i.id === "win_side"); });   // (v43: the window choice is saved the moment it is picked, so a start right after it already uses it)
+document.addEventListener("change", e => { const i = e.target; if (i.id === "defense_path") return changed(i,true); if (i.dataset && i.dataset.g) changed(i, i.type === "radio" || i.type === "checkbox" || i.id === "win_side"); });   // (v43: the window choice is saved the moment it is picked, so a start right after it already uses it)
 window.addEventListener("pagehide", () => { navigator.sendBeacon && navigator.sendBeacon("/api/bye?k=" + encodeURIComponent(KEY)); });
 
 let filled = false;
@@ -1999,6 +2016,7 @@ function fillSettings(cfg, all) {
     else i.value = v;
   }
   filled = true;
+  paintDefenseCards();
   towerMainName();
 }
 
@@ -2611,6 +2629,58 @@ function paintPaths(s) {
 
 /* ---- raid priority (Raids & Paths): the order of the raids, like the card list ---- */
 const RAID_LABELS = { curse: "Curse City", fire: "Fire Clan", marines: "Marines", ant: "Ant Hive" };
+const defenseEffects = {
+  Frenzy: "Basic attacks are 25% faster.",
+  Might: "Champions deal 15% more damage.",
+  Fortitude: "Champions gain 25% more maximum health.",
+  Finisher: "Deal 40% more damage to enemies below half health.",
+  Quickcast: "Abilities recharge 25% faster.",
+  Reinforcements: "Deploy one extra guard from reserves."
+};
+function defenseOrder() {
+  const order = $("#defense_card_order").value.split(","), names = Object.keys(defenseEffects);
+  return order.length === names.length && names.every(k => order.includes(k)) ? order : names;
+}
+function moveDefenseCard(a,b) {
+  const order = defenseOrder(), input = $("#defense_card_order");
+  if (![a,b].every(i => Number.isInteger(i) && i >= 0 && i < order.length) || a === b) return;
+  order.splice(b, 0, order.splice(a,1)[0]);
+  input.value = order.join(",");
+  paintDefenseCards();
+  changed(input,true);
+}
+function defenseRows(makeRow, refresh) {
+  const order = defenseOrder();
+  order.forEach((name,i) => {
+    const row = makeRow(name, defenseEffects[name], i + 1);
+    for (const step of [-1,1]) {
+      const b = el("button",refresh ? "" : "ib",step < 0 ? "↑" : "↓");
+      b.type = "button";
+      b.disabled = i+step < 0 || i+step >= order.length;
+      b.setAttribute("aria-label","Move " + name + (step < 0 ? " up" : " down"));
+      b.onclick = () => { moveDefenseCard(i,i+step); if (refresh) refresh(); };
+      row.append(b);
+    }
+  });
+}
+function paintDefenseCards() {
+  const list = $("#def-card-list"), enabled = $("#defense_priority_on").checked;
+  const sig = enabled ? defenseOrder().join(",") : "off";
+  if (list.dataset.order === sig) return;
+  list.dataset.order = sig;
+  list.replaceChildren();
+  if (!enabled) return;
+  defenseRows((name,help,n) => {
+    const r = el("div","item"), title = el("div","t",name);
+    title.style.whiteSpace = "normal";
+    title.append(el("br"),el("small","unit",help));
+    r.append(el("span","n",String(n).padStart(2,"0")),title);
+    list.append(r);
+    return r;
+  });
+}
+$("#defense_priority_on").addEventListener("change",paintDefenseCards);
+
 let rprio = null, rprioSig = "";
 function paintRaidPriority(s) {
   const want = (s.cfg.raid_priority || []).filter(r => RAID_LABELS[r]);
@@ -3523,7 +3593,7 @@ const edition = (() => {
     const running=S.enabled||S.farming||S.busy;
     const sig=JSON.stringify([page,mode,val("ui_style"),S.profile,S.keys,running,S.paused,S.ready,S.defense,looks,
       page==="cards"?cards?.chosen:0,page==="queue"?qsteps:0,page==="raid"?[raid,label(path),val("main_team"),val("loot_team"),radio("chests"),on("auto_raid_game"),on("holiday_first"),id(path).options.length]:0,
-      page==="defense"?[on("defense_idle"),key("raid")]:0,
+      page==="defense"?[on("defense_idle"),key("raid"),val("defense_path"),on("defense_priority_on"),val("defense_card_order")]:0,
       page==="tower"?[text("tw-left"),text("tw-main"),on("tower_on")]:0,
       page==="webhook"?[S.cfg.webhook_url_set,on("webhook_shot"),on("webhook_alerts"),on("discord_on")]:0,
       page==="rejoin"?[S.cfg.rejoin_link_set,on("rejoin_on")]:0]);
@@ -3663,6 +3733,9 @@ const edition = (() => {
       line("Equip Horse Race and turn on Auto Sprint","Set up Auto Rejoin to continue after a disconnect.",null,1);
       line((shortcut||"Start Defense")+" from the lobby","Travel to Endless and play solo. Press the same key again to stop.",null,2);
       line(key("raid")+" inside Endless","Take over your current run and keep playing. Press again to stop.",null,3);
+      line("Defense path","Possibly 25 keeps Auto Attack on at spawn after the hunts on Waves 20 and 25. The usual route resumes on Waves 21 and 26.",choose("defense_path","Defense path"));
+      line("Use Defense card priority","Reinforcements first for Center. Turn this on to choose later cards in order. Off keeps the usual guard priority.",toggle("defense_priority_on","Use Defense card priority"));
+      if(on("defense_priority_on"))defenseRows((name,help,n)=>line(name,help,null,n),()=>draw(true));
       line("Play Defense instead of gem farming when idle","Auto raid and Queue finish the run before returning to refills. Your own Gem Farm steps stay as set.",toggle("defense_idle","Play Defense instead of gem farming when idle"));
       line(S.defense?"Running":"Run status",text("def-step"),null).querySelector("small").dataset.stat="def-step";
     }else if(page==="tower"){

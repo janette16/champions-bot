@@ -462,6 +462,25 @@ DEFAULT_CONFIG["ability_off"] = []   # v44: unit slots (1 to 5) whose auto abili
 DEFAULT_CONFIG["keys_small"] = True     # v36: Both chests and out of raid keys: switch to Small chest by itself (see Brain.on_boss)
 DEFAULT_CONFIG["fast_cards"] = False     # "Fast Cards Pick" (Raids page): see Brain.fast_cards
 DEFAULT_CONFIG["defense_idle"] = False
+DEFENSE_CARDS = ("Frenzy", "Might", "Fortitude", "Finisher", "Quickcast", "Reinforcements")
+DEFAULT_CONFIG["defense_priority_on"] = False
+DEFAULT_CONFIG["defense_card_order"] = list(DEFENSE_CARDS)
+DEFAULT_CONFIG["defense_path"] = "default"
+
+
+def defense_card_order(cfg):
+    order = cfg.get("defense_card_order")
+    if isinstance(order, list) and len(order) == len(DEFENSE_CARDS) and all(name in order for name in DEFENSE_CARDS):
+        return list(order)
+    return list(DEFENSE_CARDS)
+
+
+def defense_options(cfg):
+    return {"defense_path": "spawn25" if cfg.get("defense_path") == "spawn25" else "default",
+            "defense_priority_on": cfg.get("defense_priority_on") is True,
+            "defense_card_order": defense_card_order(cfg)}
+
+
 DEFAULT_CONFIG["holiday_first"] = False  # v46 "Holiday Raid first" (Raids & Paths): see champions.holiday_due
 # v62 (XinRosa, Dec 14 23:36: "have an arrow when Holiday Raid is selected, and have two options After 25 wins are used:
 # Farm gems / Continue with raids in priority 15 wins > gems"): what Auto raid (F4) does with the Holiday Raid picked

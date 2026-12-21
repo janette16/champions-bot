@@ -30,7 +30,12 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what Auto gem farm (F6) and the queue's gem
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {74: ["Fixed Defense Mode stalls at spawn and after a chest reset on low graphics. Defense now rechecks guards and can reset your character to continue the same run."],
+NOTES = {75: ["Defense Mode has a new optional path, Possibly 25. After the Wave 20 and 25 chest hunts, it defends spawn with Auto Attack until the next wave.",
+              "Turn on Defense card priority to rank all six cards. Reinforcements still comes first for the Center guard. Your usual path and card choices stay the same until you change them.",
+              "F3 can now take over a run inside Defense. Improved recovery when Roblox loses focus or a reset fails on either Roblox menu.",
+              "Defense looks for free guards in any slot and closes Deploy if none are available. Improved nearby chest detection, Auto Attack checks and recovery after picking a card.",
+              "The log now shows how long each chest took and how soon movement resumed."],
+    74: ["Fixed Defense Mode stalls at spawn and after a chest reset on low graphics. Defense now rechecks guards and can reset your character to continue the same run."],
     73: ["Fixed a crash that left the character standing still when starting Defense Mode or taking over a run."],
     72: ["Defense Mode has its own tab in Classic, Anime and Anime Clean. Equip Horse Race and turn on Auto Sprint in the game.",
              "Press F3 in Champion City to enter Endless, or F7 inside Defense to take over a run. Press the same key again to stop.",
@@ -513,6 +518,7 @@ def clean_cfg(cfg):
         "auto_raid": C.raid_choice(cfg)[0],
         "fast_cards": bool(cfg.get("fast_cards")),
         "defense_idle": bool(cfg.get("defense_idle")),
+        **C.logic.defense_options(cfg),
         "holiday_first": bool(cfg.get("holiday_first")),        # (v46)
         "auto_raid_game": bool(cfg.get("auto_raid_game")),      # (v70: the game's Auto Raid)
         "holiday_coin": bool(cfg.get("holiday_coin")),          # (v50: Coin Farm)
@@ -581,7 +587,7 @@ def path_key(cfg):
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = ("defense_idle", "queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "holiday_tier", "holiday_first", "auto_raid_game", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_spot_picked", "gem_spot_v71", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
+PROFILE_KEYS = ("defense_path", "defense_priority_on", "defense_card_order", "defense_idle", "queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "holiday_tier", "holiday_first", "auto_raid_game", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_spot_picked", "gem_spot_v71", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -602,6 +608,13 @@ def profile_values(saved):
     vals.pop("heal_wait", None)  # A retired preference must never become active on a profile change.
     vals.setdefault("ability_off", [])
     vals.setdefault("defense_idle", False)
+    return vals
+
+
+def apply_profile_options(saved):
+    # A profile saved before these controls always starts with the original strategy.
+    vals = profile_values(saved)
+    vals.update(C.logic.defense_options(vals))
     return vals
 
 
@@ -649,7 +662,7 @@ def profile_do(what, name=None, new=None):
         if name not in all_:
             raise ValueError("no such profile")
         if name != cur:
-            cfg_set(dict(profile_values(all_[name]), profiles=all_, profile=name))
+            cfg_set(dict(apply_profile_options(all_[name]), profiles=all_, profile=name))
             old_farm()
             say(f"Profile: '{name}'.")
     elif what == "rename":
@@ -661,7 +674,7 @@ def profile_do(what, name=None, new=None):
             raise ValueError("this is the only profile")
         all_.pop(cur)
         nxt = next(iter(all_))
-        cfg_set(dict(profile_values(all_[nxt]), profiles=all_, profile=nxt))
+        cfg_set(dict(apply_profile_options(all_[nxt]), profiles=all_, profile=nxt))
         old_farm()
         say(f"Profile '{cur}' deleted. Now on '{nxt}'.")
     else:
@@ -709,7 +722,7 @@ THANKS = {}
 # version -> (the very big lines, English then Portuguese; the link under them; its name in OPEN_LINKS). Shown at
 # the very top of "What's new", once, like the thank-you.
 NEW_SERVER = (["JOIN THE NEW SERVER", "ENTRE NO NOVO SERVIDOR"], "https://discord.gg/kCBY9p6Y9z", "server")
-JOIN = {43: NEW_SERVER, 44: NEW_SERVER, 45: NEW_SERVER, 46: NEW_SERVER, 47: NEW_SERVER, 48: NEW_SERVER, 49: NEW_SERVER, 50: NEW_SERVER, 51: NEW_SERVER, 52: NEW_SERVER, 53: NEW_SERVER, 54: NEW_SERVER, 55: NEW_SERVER, 56: NEW_SERVER, 57: NEW_SERVER, 58: NEW_SERVER, 59: NEW_SERVER, 60: NEW_SERVER, 61: NEW_SERVER, 62: NEW_SERVER, 63: NEW_SERVER, 64: NEW_SERVER, 65: NEW_SERVER, 66: NEW_SERVER, 67: NEW_SERVER, 68: NEW_SERVER, 69: NEW_SERVER, 70: NEW_SERVER, 71: NEW_SERVER, 72: NEW_SERVER}
+JOIN = {43: NEW_SERVER, 44: NEW_SERVER, 45: NEW_SERVER, 46: NEW_SERVER, 47: NEW_SERVER, 48: NEW_SERVER, 49: NEW_SERVER, 50: NEW_SERVER, 51: NEW_SERVER, 52: NEW_SERVER, 53: NEW_SERVER, 54: NEW_SERVER, 55: NEW_SERVER, 56: NEW_SERVER, 57: NEW_SERVER, 58: NEW_SERVER, 59: NEW_SERVER, 60: NEW_SERVER, 61: NEW_SERVER, 62: NEW_SERVER, 63: NEW_SERVER, 64: NEW_SERVER, 65: NEW_SERVER, 66: NEW_SERVER, 67: NEW_SERVER, 68: NEW_SERVER, 69: NEW_SERVER, 70: NEW_SERVER, 71: NEW_SERVER, 72: NEW_SERVER, 75: NEW_SERVER}
 # v44 (XinRosa, Dec 11: "I want the JOIN NEW SERVER ... for the next few updates. I'll tell you when to remove it. Not
 # everyone joined"): the big box is on EVERY "What's new" from now on, whatever the version, until she says to take it
 # off. To take it off: set this to None (the versions listed in JOIN above then decide again).
@@ -994,6 +1007,19 @@ def loot_num(cfg, key):
 def save_group(name, v):
     """One group of settings from the page, checked like the old window's Apply did. Raises ValueError(reason)."""
     cfg = C.SHARED.get("cfg") or {}
+    if name == "defense_path":
+        if v.get("defense_path") not in ("default", "spawn25"):
+            raise ValueError("Choose a Defense path.")
+        cfg_set({"defense_path": v["defense_path"]})
+        return
+    if name == "defense_cards":
+        if isinstance(v.get("defense_card_order"), str):
+            v = dict(v, defense_card_order=v["defense_card_order"].split(","))
+        order = C.logic.defense_card_order(v)
+        if v.get("defense_card_order") != order or type(v.get("defense_priority_on")) is not bool:
+            raise ValueError("Use each Defense card once.")
+        cfg_set({"defense_priority_on": v["defense_priority_on"], "defense_card_order": order})
+        return
     if name == "defense":
         cfg_set({"defense_idle": v.get("defense_idle") is True})
         return

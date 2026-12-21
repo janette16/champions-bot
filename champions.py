@@ -30732,8 +30732,8 @@ def _defense_runtime():
                         if not wave or wave<expected:
                             wave=expected
                         self.hunt=Hunt(wave,now)
-                    if getattr(raw,"tracking",False):
-                        DEFENSE_STATS.start_hunt(self.hunt)
+                        if getattr(raw,"tracking",False):
+                            DEFENSE_STATS.start_hunt(self.hunt)
                         self.hunt.first=v
                         self.hunt.sky=next((pic for at,pic in reversed(self.sky_history)
                                             if .65<=now-at<=2.5),None)

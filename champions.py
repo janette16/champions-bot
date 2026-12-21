@@ -28906,6 +28906,24 @@ def _defense_events():
         return label,(x(choices[idx]),round(352*ratio))
 
 
+    def deploy_top(v, number):
+        score,_,top=v.match("deploy_"+str(number),482,190,787,290)
+        if score < .81 or v.match("digits_"+str(number),688,top-5,780,top+37)[0]<.78:
+            return None
+        y=top+15
+        if v.at("cross",912,y-9,9) >= .75:
+            return y
+
+    def guard_panel(v):
+        if v.wave_visible() or v.reset_menu() or v.respawn_dialog():
+            return None
+        if vacant_outpost(v):
+            return "outpost"
+        for n in (4,5,6):
+            if deploy_top(v,n) is not None:
+                return ("deploy",n)
+        return v.deploy()
+
     def extra_slot(v, number):
         # Number 3 uses the original six slots. Later Deploy menus omit
         # the reserve already assigned to the current outpost.
@@ -28918,18 +28936,18 @@ def _defense_events():
                 return None
             x=584
         elif number in (4,5,6):
-            score,_,top = v.match("deploy_"+str(number),482,190,787,290)
-            if score < .81 or v.match("digits_"+str(number),688,top-5,780,top+37)[0] < .78:
-                return None
-            y=top+15
-            if v.at("cross",912,y-9,9) < .75:
+            y=deploy_top(v,number)
+            if y is None:
                 return None
             x=(640,751,862)[number-4]
-            # Require Move from labels underneath each earlier reserve.
+            # Earlier deployed units can be fighting or reviving. Look for
+            # their status text even when a card effect darkens the label.
             for earlier in (419,530,640,751)[:number-2]:
                 strip=v.pic[y+134:y+166,earlier-47:earlier+48]
                 if (strip.max(axis=2)>142).sum()<85:
-                    return None
+                    word=strip[4:29].min(axis=2)
+                    if (word>92).sum()<65 or (word>92).any(axis=0).sum()<22:
+                        return None
         else:
             return None
         strip=v.pic[y+134:y+166,x-47:x+48]
@@ -28977,7 +28995,13 @@ def _defense_events():
         # half of the timer. Use the curved handle, lid and upper rim.
         score,x,y=v.match("lid",372,405,888,581)
         if score<.79:
-            return None
+            tag,tx,ty=v.match("bridge_tag",410,437,720,567)
+            cx,cy=tx+18,ty-32
+            if tag>=.60 and countdown(v,cx,cy):
+                return cx,cy+74
+            if score<.72:
+                return None
+
         handle=v.pic[y+2:y+22,x+32:x+65].astype(np.int16)
         b,g,r=cv.split(handle)
         if ((g-r>12)&(g-b>35)&(g>90)).sum()<38:
@@ -29068,6 +29092,7 @@ def _defense_events():
         vacant_outpost=vacant_outpost,
         far_gate=far_gate,
         lamp_chest=lamp_chest,
+        guard_panel=guard_panel,
         short_left=short_left,
         aim=aim,
     )
@@ -29121,8 +29146,20 @@ def _defense_runtime():
                     and self.at("hp", 488, 25, 12) > .78
                     and (self.gray[23:47, 609:672] > 209).sum() >= 48)
 
+        def mount_key(self):
+            if self.at("gkey",1235,677,5)>.74:
+                return True
+            hud=self.strokes(self.gray[662:715,1154:1278])
+            g=self.strokes(self.refs["gkey"])[6:23,9:24]
+            return cv.minMaxLoc(cv.matchTemplate(hud[17:42,86:109],g,cv.TM_CCOEFF_NORMED))[1]>=.88
+
+        @staticmethod
+        def strokes(im):
+            fine=cv.GaussianBlur(im.astype(np.float32),(3,3),.65)
+            return fine-cv.GaussianBlur(fine,(0,0),2)
+
         def game(self, first=False):
-            return self.wave_visible(first) and self.at("gkey", 1235, 677, 5) > .74
+            return self.wave_visible(first) and self.mount_key()
 
         def countdown(self):
             # Connecting has the logo too. Require Starting in and the live G key.
@@ -29150,10 +29187,10 @@ def _defense_runtime():
             return None
 
         def camera_status(self):
-            # Only for arrow turns at the lookout. Keep the walking and reset checks unchanged.
+            # Read the hotkey and the whole Dismount label, including its prefix.
             if not self.wave_visible():
                 return "game"
-            key = self.at("gkey", 1235, 677, 5) > .74
+            key = self.mount_key()
             riding = self.mounted()
             if key and riding is True:
                 return "ready"
@@ -29162,21 +29199,12 @@ def _defense_runtime():
 
             # Grass and moving effects behind the text can overwhelm a full-picture match.
             # Compare the letter strokes after removing slow changes in background brightness.
-            def strokes(im):
-                fine = cv.GaussianBlur(im.astype(np.float32), (3,3), .65)
-                return fine - cv.GaussianBlur(fine, (0,0), 2)
-
+            if not key:
+                return "game"
+            hud=self.strokes(self.gray[662:715,1154:1278])
+            label=self.strokes(self.refs["mounted"])[3:19,4:67]
             def match(area, tile):
                 return cv.minMaxLoc(cv.matchTemplate(area, tile, cv.TM_CCOEFF_NORMED))
-
-            hud = strokes(self.gray[662:715,1154:1278])
-            if not key:
-                g = strokes(self.refs["gkey"])[6:23,9:24]
-                if match(hud[17:42,86:109], g)[1] < .88:
-                    return "game"
-            if riding is True:
-                return "ready"
-            label = strokes(self.refs["mounted"])[3:19,4:67]
             area = hud[19:43,13:84]
             _, whole, _, (x,y) = match(area, label)
             # "Mount" has the same ending. Require "Dis" at the SAME offset.
@@ -29193,6 +29221,13 @@ def _defense_runtime():
                 tree = self.at("tree_"+tag, x-116, y-44, 16)
                 if max(house, tree) > .76 and min(house, tree) > .42:
                     return True
+                # Foliage varies. If the house matches, confirm the shield on
+                # the opposite bridge post at the same height and spacing.
+                if house > .76:
+                    shield = self.refs["gate_new"][11:43, 11:27]
+                    other = self.gray[y+7:y+47, x+126:x+154]
+                    if cv.minMaxLoc(cv.matchTemplate(other, shield, cv.TM_CCOEFF_NORMED))[1] > .82:
+                        return True
             return self.wide_spawn()
 
         def wide_spawn(self):
@@ -29205,21 +29240,34 @@ def _defense_runtime():
                 return False
             gate=self.match("wide_gate",542,143,733,262)[0]
             statue=self.match("wide_statue",300,61,510,278)[0]
-            return gate>.77 and statue>.54
+            if statue <= .54:
+                return False
+            if gate > .77:
+                return True
+            # At low graphics the distant wall behind the gate disappears.
+            # With the house and statue confirmed, look for both shields
+            # at the spacing seen from the zoomed-out spawn.
+            shield = cv.resize(self.refs["gate_new"], None, fx=.8, fy=.8,
+                               interpolation=cv.INTER_AREA)[9:34, 9:22]
+            left = self.gray[195:298, 552:636]
+            _, score, _, (dx, dy) = cv.minMaxLoc(cv.matchTemplate(left, shield, cv.TM_CCOEFF_NORMED))
+            if score < .82:
+                return False
+            x, y = 552 + dx + 99, 195 + dy
+            right = self.gray[y-4:y+29, x-6:x+19]
+            return cv.minMaxLoc(cv.matchTemplate(right, shield, cv.TM_CCOEFF_NORMED))[1] >= .82
 
         def spawn_mount(self):
             state=self.mounted()
-            if state is not None or not self.wide_spawn():
+            if state is not None:
                 return state
+            if not self.mount_key():
+                return None
             if self.camera_status()=="ready":
                 return True
-            # Positive proof of Mount on foot. Dismount shares the suffix,
-            # so require the initial capital M as well as the whole word.
-            def strokes(im):
-                fine=cv.GaussianBlur(im.astype(np.float32),(3,3),.65)
-                return fine-cv.GaussianBlur(fine,(0,0),2)
-            hud=strokes(self.gray[672:711,1150:1243])
-            text=strokes(self.refs["foot"])[3:19,4:-3]
+            # Mount and Dismount share a suffix. Check the initial M separately.
+            hud=self.strokes(self.gray[672:711,1150:1243])
+            text=self.strokes(self.refs["foot"])[3:19,4:-3]
             _,score,_,(x,y)=cv.minMaxLoc(cv.matchTemplate(hud,text,cv.TM_CCOEFF_NORMED))
             first=cv.matchTemplate(hud[y:y+16,x:x+21],text[:,:21],cv.TM_CCOEFF_NORMED)[0,0]
             if score>.84 and first>.79 and abs(x-34)<=4 and abs(y-13)<=4:
@@ -29247,7 +29295,15 @@ def _defense_runtime():
             scores=cv.matchTemplate(self.gray[630:677,941:969],blade,cv.TM_CCOEFF_NORMED)
             _,score,_,(dx,dy)=cv.minMaxLoc(scores)
             if score<.86:
-                return None
+                # Check blade edges against a changing background. The lit T,
+                # sword brightness and panel tint are still required below.
+                if not self.game():
+                    return None
+                inner=self.strokes(self.refs["sword"])[8:45,18:36]
+                zone=self.strokes(self.gray[625:682,937:975])[7:50,6:30]
+                _,edges,_,(dx,dy)=cv.minMaxLoc(cv.matchTemplate(zone,inner,cv.TM_CCOEFF_NORMED))
+                if edges<.87:
+                    return None
             x,y=941+dx,630+dy
             # The blue T badge stays lit in both states. Reject a dimmed menu.
             if self.pic[y:y+6,x-5:x,0].mean()<112:
@@ -29824,7 +29880,10 @@ def _defense_runtime():
 
 
     class Halt(Exception):
-        """End the run without attempting another action."""
+        """Release all controls before deciding whether this run can resume."""
+
+    class UnclearView(Halt):
+        """Only temporary in-run recognition failures can resume."""
 
 
     class Returned(Exception):
@@ -29838,7 +29897,7 @@ def _defense_runtime():
     def city_on_foot(v):
         if not city_hud(v):
             return False
-        stance = v.mounted()
+        stance = v.spawn_mount()
         # The pale stone behind Mount at this portal washes out the usual template.
         return stance is False or (stance is None and v.at("city_foot",1189,684,5) > .84)
 
@@ -29942,6 +30001,9 @@ def _defense_runtime():
                 raise Halt("Could not confirm the Defense landing.")
             # Wait for the Mount label, so the four dashes always start on foot.
             if not steady(raw, city_on_foot, 6):
+                if not attempt:
+                    raw.log("Mount label unclear. Checking the Defense landing again.")
+                    continue
                 raise Halt("Expected to land on foot at Defense.")
             raw.pause(.52)
             raw.log("Walking to the Defense portal.")
@@ -29963,8 +30025,50 @@ def _defense_runtime():
             raise Halt("Endless and the green Play Solo button were not confirmed.")
         raw.log("Starting Defense Endless solo.")
         raw.click(solo)
-        if not steady(raw, lambda v: v.opening_spawn() and v.spawn_mount() is False, 60, .20):
-            raise Halt("No fresh Defense spawn after Play Solo.")
+        clicked=raw.now()
+        seen = [0, 0, 0]
+        def fresh_spawn(v):
+            at_spawn = v.opening_spawn()
+            if at_spawn or v.game(True) or v.countdown():
+                seen[0] += 1
+            if at_spawn:
+                seen[1] += 1
+                if v.spawn_mount() is False:
+                    seen[2] += 1
+                    return True
+            # Being inside is distinct from being ready to move. A verified
+            # Wave 1 HUD can enter recovery even if a landmark is obscured.
+            return raw.now()-clicked>=5 and v.game(True) and not events.retry(v)
+        if not steady(raw, fresh_spawn, 60, .20):
+            raw.log(f"Entry checks. Wave 1 or countdown {seen[0]}, spawn view {seen[1]}, on foot {seen[2]}.")
+            raise LateSpawn("Still loading Defense after Play Solo.")
+
+    class LateSpawn(Halt):
+        """A confirmed start took longer than the normal loading window."""
+
+    def await_screen(raw):
+        raw.release()
+        raw.log("Waiting for Defense or Run Over. No movement sent.")
+        previous=None
+        checked=raw.now()
+        while True:
+            raw.pause(.4)
+            v=raw.look()
+            if events.retry(v):
+                state="results"
+            elif v.opening_spawn() or v.game(True):
+                state="opening"
+            elif v.game():
+                state="running"
+            else:
+                state=None
+            if state and state==previous:
+                return state
+            previous=state
+            if raw.now()-checked>=5 and (SHARED.get("cfg") or {}).get("rejoin_on"):
+                checked=raw.now()
+                if disconnect_in(read_lines(v.pic[144:576,256:1024])):
+                    raise Halt("Roblox connection lost.")
 
 
     def return_to_city(raw, point):
@@ -30006,9 +30110,13 @@ def _defense_runtime():
             self.next_clicked = False
             self.auto_clicked = False
             self.skip_verified = False
+            self.mount_pending = False
             self.closed_cards = 0
+            self.home_frame = None
+            self.opening_started = False
+            self.waiting_respawn = False
 
-        def wait(self, read, seconds, why, gap=.115, failure=Halt, *, spawn_check=False):
+        def wait(self, read, seconds, why, gap=.115, failure=UnclearView, *, spawn_check=False):
             # Require two matching positive observations. No stale decision across a missing frame.
             deadline = self.io.now() + seconds
             previous = None
@@ -30030,15 +30138,47 @@ def _defense_runtime():
                 self.io.pause(gap)
             raise failure(why)
 
-        def ready(self, first=False, on_foot=False):
+        def home_view(self, v):
+            if not v.game():
+                return False
+            if v.spawn():
+                return True
+            return self.same_view(v, self.home_frame)
+
+        @staticmethod
+        def same_view(v, before):
+            if before is None:
+                return False
+            # Two distant parts of this run's verified road have to move together.
+            offsets = []
+            for x in (245, 938):
+                tile = before[158:262, x:x+100]
+                if tile.std() < 12:
+                    return False
+                area = v.gray[138:282, x-6:x+106]
+                _, score, _, (dx, dy) = cv.minMaxLoc(cv.matchTemplate(area, tile, cv.TM_CCOEFF_NORMED))
+                if score < .85:
+                    return False
+                offsets.append((dx, dy))
+            return all(abs(a-b) <= 4 for a,b in zip(*offsets))
+
+        def ready(self, first=False, on_foot=False, capture=None):
+            last = []
             def check(v):
-                if (v.opening_spawn() if first else v.game() and v.spawn()):
+                if (v.opening_spawn() if first else self.home_view(v)):
                     mount = v.spawn_mount()
                     if mount is not None and (not on_foot or not mount):
+                        last[:] = [v]
+                        if capture is not None:
+                            capture[:] = [v.gray] if not mount else []
                         return "mounted" if mount else "foot"
-            return self.wait(check, 6 if first else 15,
-                             "No clear Wave 1 spawn. Start at home facing the middle bridge." if first
-                             else "Could not confirm a return to spawn on foot.", .18 if first else .065, spawn_check=True)
+            state = self.wait(check, 6 if first else 15,
+                              "No clear Wave 1 spawn. Start at home facing the middle bridge." if first
+                              else "Could not confirm a return to spawn on foot.", .18 if first else .065, spawn_check=True)
+            if state=="foot" and last and (first or last[0].spawn()):
+                self.home_frame=last[0].gray
+            self.waiting_respawn=False
+            return state
 
         def check_wave_controls(self):
             if self.skip_verified:
@@ -30071,7 +30211,7 @@ def _defense_runtime():
             self.ready(first)
             self.check_wave_controls()
             def home(v):
-                return v.opening_spawn() if first else v.game() and v.spawn()
+                return v.opening_spawn() if first else self.home_view(v)
             def sword(v):
                 if home(v):
                     status = v.sword()
@@ -30080,13 +30220,20 @@ def _defense_runtime():
                 self.io.tap("t")
                 self.wait(lambda v: sword(v) == "on", 3, "Auto Attack did not come on.")
                 self.io.log("Auto Attack confirmed.")
-            if self.ready(first) == "foot":
+            before = []
+            if self.ready(first, capture=before if first else None) == "foot":
+                self.mount_pending=True
                 self.io.tap("g")
                 self.io.log("Mount requested.")
                 self.wait(lambda v: (v.game() or (first and v.countdown())) and v.spawn_mount() is True, 4, "Could not confirm Dismount after G.")
+                self.mount_pending=False
             self.io.pause(.55)
-            self.wait(lambda v: home(v) and v.spawn_mount() is True, 3,
-                      "Mount or facing direction unclear. No movement sent.")
+            def lined_up(v):
+                if home(v) and v.spawn_mount() is True:
+                    return True
+                return (bool(before) and (v.game() or v.countdown()) and v.spawn_mount() is True
+                        and self.same_view(v,before[0]))
+            self.wait(lined_up, 3, "Mount or facing direction unclear. No movement sent.")
 
         @staticmethod
         def prompt(v, lane):
@@ -30110,7 +30257,7 @@ def _defense_runtime():
                         reason = "Outpost visible but Dismount unconfirmed"
                     else:
                         reason = "Outpost visible but no two stable readings"
-                return Halt(reason + " at " + lane + ". E was not sent.")
+                return UnclearView(reason + " at " + lane + ". E was not sent.")
 
             self.wait(check, seconds, "", failure=stopped)
 
@@ -30120,12 +30267,10 @@ def _defense_runtime():
             self.io.hold((ride.side,), ride.straight)
             self.io.pause(ride.gap)
             v = self.io.look()
-            if lane=="left" and not v.game():
-                # The wave HUD fades in briefly between the countdown and Wave 1.
-                self.wait(lambda p: (p.game() or p.countdown()) and p.mounted() is True,
-                          .85, "Lost sight of the game or mount during the ride.", .05)
-            elif not v.game() or v.mounted() is not True:
-                raise Halt("Lost sight of the game or mount during the ride.")
+            def riding(p):
+                return (p.game() or (lane=="left" and p.countdown())) and p.spawn_mount() is True
+            if not riding(v):
+                self.wait(riding,.95,"Lost sight of the game or mount during the ride.",.05)
             self.io.hold((ride.side, "w"), ride.diagonal)
             self.wait_post(lane, 3.5)
             self.check_wave_controls()
@@ -30148,7 +30293,7 @@ def _defense_runtime():
             try:
                 point = self.wait(observe, 4, timeout)
                 if observe(self.io.look()) != point:
-                    raise Halt(changed)
+                    raise UnclearView(changed)
                 return point
             except Halt as error:
                 if counts:
@@ -30157,7 +30302,7 @@ def _defense_runtime():
                         self.io.log(f"  {count} x {reason} ({details[reason]})")
                     if selecting and last == "unexpected lane or count" and str(error) == timeout:
                         expected = "0/2" if lane == "left" else "1/2"
-                        raise Halt(f"Wrong lane or count. Expected {lane} {expected}. No reserve clicked.") from error
+                        raise UnclearView(f"Wrong lane or count. Expected {lane} {expected}. No reserve clicked.") from error
                 raise
 
         def assign(self, lane):
@@ -30173,7 +30318,7 @@ def _defense_runtime():
             fresh = self.io.look()
             if fresh.safe_reserve(lane, pointed=target) != target:
                 self.io.log(fresh.deploy_reason + " (" + fresh.deploy_detail + ")")
-                raise Halt("The Deploy window changed. No reserve clicked.")
+                raise UnclearView("The Deploy window changed. No reserve clicked.")
             self.io.click_hovered(target, guard=True)
             self.io.log("Clicked reserve " + ("1" if lane == "left" else "2") + " at " + lane + ".")
             self.wait(lambda v: self.prompt(v, lane), 4, "The game did not return to the outpost.")
@@ -30187,6 +30332,7 @@ def _defense_runtime():
             self.io.tap("r")
             self.wait(lambda v: v.respawn_dialog(), 4, "Could not confirm the Respawn question.")
             self.io.click((523,367))
+            self.waiting_respawn=True
             self.io.log("Waiting for spawn on foot.")
             self.io.pause(.6)
             self.ready(on_foot=True)
@@ -30196,6 +30342,7 @@ def _defense_runtime():
             try:
                 for lane in ("left", "right"):
                     self.prepare(first=lane=="left")
+                    self.opening_started=True
                     self.approach(lane)
                     self.assign(lane)
                     self.reset(lane)
@@ -30540,7 +30687,7 @@ def _defense_runtime():
                 return d.observe(v)
 
             if d.side_pick and now-d.last_offer>5:
-                raise Halt("Could not verify that the card menu closed.")
+                raise UnclearView("Could not verify that the card menu closed.")
             title=v.match("buff_header",500,94,780,160)[0]>.56
             if title:
                 self.last_title=now
@@ -30555,7 +30702,7 @@ def _defense_runtime():
             if d.side_pick:
                 return v
             if now-self.covered>5:
-                raise Halt("No stable card choice during the ride.")
+                raise UnclearView("No stable card choice during the ride.")
             if now-d.last_offer<=10 or d.card_wave==d.hunt.wave:
                 return v
 
@@ -30605,6 +30752,8 @@ def _defense_runtime():
             self.checked_wave15 = False
             self.on_route = False
             self.post_deferred = False
+            self.opening_done = False
+            self.recoveries = []
 
         def active(self):
             return self.hunt is not None and self.hunt.active(self.io.now())
@@ -30639,18 +30788,19 @@ def _defense_runtime():
             raw.click_hovered(point)
             raw.log("Run Over. Clicked Retry. Waiting for a fresh Wave 1.")
             raw.pause(1.)
-            until = raw.now()+45
+            until = raw.now()+90
             seen = 0
             while raw.now()<until:
                 v=raw.look()
-                if v.opening_spawn() and v.spawn_mount() is False and not events.retry(v):
+                if (not events.retry(v) and ((v.opening_spawn() and v.spawn_mount() is False)
+                        or (until-raw.now()<85 and v.game(True)))):
                     seen+=1
                     if seen>=2:
                         raise Restart()
                 else:
                     seen=0
                 raw.pause(.25)
-            raise Halt("No fresh Wave 1 after Retry. Did not click twice.")
+            raise LateSpawn("No fresh Wave 1 after Retry. Did not click twice.")
 
         def choose(self, pick, middle_end=None):
             raw = self.raw
@@ -30708,7 +30858,7 @@ def _defense_runtime():
                     if middle_end is not None:
                         self.accept_retry(retry)
                     return
-            raise Halt("Could not verify that the card menu closed.")
+            raise UnclearView("Could not verify that the card menu closed.")
 
         def observe(self,v,middle_end=None):
             raw=self.raw
@@ -30761,7 +30911,7 @@ def _defense_runtime():
                         raw.release()
             elif self.side_pick:
                 if now-self.last_offer>5:
-                    raise Halt("Could not verify that the card menu closed.")
+                    raise UnclearView("Could not verify that the card menu closed.")
             elif now-self.last_offer>10:
                 choice=events.card(v)
                 # A missed glitter message must not prevent a later card pick.
@@ -30778,7 +30928,7 @@ def _defense_runtime():
                 if disconnect_in(read_lines(v.pic[144:576,256:1024])):
                     raise Halt("Roblox connection lost.")
             if raw.now()-self.last_active>55:
-                raise Halt("No readable Defense screen for 55 seconds.")
+                raise UnclearView("No readable Defense screen for 55 seconds.")
             return v
 
         def protected(self):
@@ -30802,12 +30952,14 @@ def _defense_runtime():
             if enabled and trip is not None and (self.hunt is not trip or
                     not self.active() or trip.remaining!=remaining):
                 return False
+            if not enabled and trip is not None and (self.hunt is not trip or not self.protected()):
+                return False
             wanted="on" if enabled else "off"
             if current!=wanted:
                 io.tap("t")
                 # A missed picture is different from a confirmed unchanged
                 # switch. Do not toggle twice or send Retreat on an unknown.
-                class Unconfirmed(Halt):
+                class Unconfirmed(UnclearView):
                     pass
                 last=None
                 def confirmed(v):
@@ -30819,7 +30971,7 @@ def _defense_runtime():
                 except Unconfirmed:
                     if last==current:
                         raise
-                    raise Halt("Could not confirm Auto Attack "+wanted+" after T. No second T sent.") from None
+                    raise UnclearView("Could not confirm Auto Attack "+wanted+" after T. No second T sent.") from None
             io.log("Auto Attack "+wanted+".")
             return True
 
@@ -30862,6 +31014,7 @@ def _defense_runtime():
             self.io.tap("r")
             self.wait(lambda v: v.respawn_dialog(),4,"Respawn confirmation missing.")
             self.io.click((523,367))
+            self.waiting_respawn=True
             self.io.log("Resetting to spawn.")
             self.io.pause(.6)
             self.ready(on_foot=True)
@@ -30873,9 +31026,11 @@ def _defense_runtime():
             # mount together on two current frames instead of fixed delays.
             self.check_wave_controls()
             def controls(v):
-                if v.game() and v.spawn():
+                if self.home_view(v):
                     mount,sword=v.spawn_mount(),v.sword()
                     if mount is not None and sword is not None:
+                        if not mount and v.spawn():
+                            self.home_frame=v.gray
                         return mount,sword
             mounted,attack=self.wait(controls,6,"Spawn, mount or Auto Attack unclear.",.045,spawn_check=True)
             h=self.hunt
@@ -30890,10 +31045,12 @@ def _defense_runtime():
                 mounted,_=self.wait(adjusted,3,"Cannot verify Auto Attack at spawn.",.08,spawn_check=True)
                 self.io.log("Auto Attack confirmed." if wanted else "Auto Attack off at spawn.")
             if not mounted:
+                self.mount_pending=True
                 self.io.tap("g")
                 self.io.log("Mount requested.")
                 self.wait(lambda v: controls(v)==(True,wanted),4,
                           "Mount or facing direction unclear. No movement sent.",.055,spawn_check=True)
+                self.mount_pending=False
 
         def prompt(self,v,lane):
             if self.assigned<3:
@@ -30955,18 +31112,33 @@ def _defense_runtime():
                 self.reset_here()
                 return
             self.open_post(lane)
+            class Pending(Halt):
+                pass
             if n>=4:
                 target=self.wait(events.vacant_outpost,4,"No open Deploy slot. Swap untouched.")
                 self.io.hover(target)
                 if events.vacant_outpost(self.io.look())!=target:
-                    raise Halt("Outpost changed. No slot clicked.")
+                    raise UnclearView("Outpost changed. No slot clicked.")
                 self.io.click_hovered(target)
                 self.io.log(f"Clicked Deploy at {lane}.")
             free=lambda v:events.extra_slot(v,n)
-            target=self.wait(free,4,"Could not confirm the next open reserve.")
-            self.io.hover(target)
-            if free(self.io.look())!=target:
-                raise Halt("Reserve changed before selection.")
+            for attempt in range(2):
+                try:
+                    target=self.wait(free,4,"Reserve still busy or unclear.",failure=Pending)
+                    self.io.hover(target)
+                    if free(self.io.look())==target:
+                        break
+                    self.io.park()
+                except Pending:
+                    pass
+                if not attempt:
+                    self.io.log(f"Guard {n} not ready. Checking again without moving a guard.")
+            else:
+                self.io.log(f"Guard {n} deferred. No free reserve confirmed at {lane}.")
+                self.post_deferred=True
+                self.close_post()
+                self.reset_here()
+                return
             self.io.click_hovered(target,guard=True)
             self.io.log(f"Clicked card {n if n==3 else n-1} for guard {n}.")
             self.wait(lambda v:self.prompt(v,lane),4,"Did not return to the outpost.")
@@ -31257,7 +31429,7 @@ def _defense_runtime():
 
             # Don't take an enabled sword into the next leg of a late hunt.
             if attacking and self.protected():
-                self.set_attack(False)
+                self.set_attack(False,trip)
 
         def drive(self, route, hunting=False, watch_break=None):
             io=self.io
@@ -31281,6 +31453,7 @@ def _defense_runtime():
             skip_yard=False
             yard_waited=False
             yard_seen=None
+            right_ahead=False
             borrowed=0.
             # The previous key must not remain down during a screen read at
             # a turn. Make the first read before starting the movement clock.
@@ -31325,6 +31498,16 @@ def _defense_runtime():
             try:
                 for i,(keys,seconds) in enumerate(route):
                     if finished():
+                        return
+                    # After a single Right sighting, check the yard, bridge and first
+                    # market turn. Reserve time for Left instead of riding back down
+                    # an empty road. A second sighting keeps the full Right route.
+                    if (hunting and trip.wave==15 and route==ROUTES["right"] and i==21
+                            and trip.remaining==1 and trip.cleared.get("right")==1
+                            and trip.sides.get("right",0)<=1 and not right_ahead
+                            and not trip.bridge_after_near and not trip.right_pair_due
+                            and trip.end-io.now()<32 and side.covered is None and not self.side_pick):
+                        io.log("No second Right marker. Checking Left before the timer runs out.")
                         return
                     # Both routes start with the same ride from spawn. Only
                     # join the diagonals after the near chest actually paid.
@@ -31454,7 +31637,7 @@ def _defense_runtime():
                                     continue
                                 io.release()
                                 if io.now()-self.last_active>2:
-                                    raise Halt("Lost the Defense screen during a ride.")
+                                    raise UnclearView("Lost the Defense screen during a ride.")
                                 before=io.now()
                                 io.pause(.1)
                                 end+=io.now()-before
@@ -31487,12 +31670,23 @@ def _defense_runtime():
                                 if lamps:
                                     lid=events.lamp_chest(v)
                                     if lid and (lid[0]-640)**2+(lid[1]-360)**2<=255**2:
-                                        io.pause(min(.045,max(0,trip.end-io.now())))
-                                        check=ride_look()
-                                        if finished():
-                                            return
-                                        again=events.lamp_chest(check) if check.wave_visible() else None
-                                        if again and max(abs(a-b) for a,b in zip(lid,again))<25:
+                                        # The blue total can hide the lid for a few frames
+                                        # just as the tagged timer comes into view. Keep
+                                        # the horse still for this check only.
+                                        until=min(trip.end,io.now()+.24)
+                                        matched=False
+                                        while io.now()<until:
+                                            io.pause(min(.045,max(0,until-io.now())))
+                                            check=ride_look()
+                                            if finished():
+                                                return
+                                            if not check.wave_visible():
+                                                break
+                                            again=events.lamp_chest(check)
+                                            if again and max(abs(a-b) for a,b in zip(lid,again))<25:
+                                                matched=True
+                                                break
+                                        if matched:
                                             io.log("Chest by the lamps. Holding the recorded stop.")
                                             before=io.now()
                                             self.attack_pause(trip,6.5,confirmed=True)
@@ -31527,6 +31721,9 @@ def _defense_runtime():
                                                       for x,y in points)
                                 if marker and not points:
                                     points=[marker]
+                                if (route==ROUTES["right"] and trip.wave==15 and i>=6
+                                        and (timers or marker or (i==9 and events.right_yard_hit(v)))):
+                                    right_ahead=True
                                 point=min(points,key=lambda p:(p[0]-640)**2+(p[1]-360)**2) if points else None
                                 steady=(point and last_timer and abs(last_timer[0]-point[0])<117
                                         and abs(last_timer[1]-point[1])<117)
@@ -31823,7 +32020,7 @@ def _defense_runtime():
             while True:
                 self.prepare()
                 self.check_wave_controls()
-                self.wait(lambda v:v.game() and v.spawn() and v.spawn_mount() is True,3,
+                self.wait(lambda v:self.home_view(v) and v.spawn_mount() is True,3,
                           "Middle start unclear.",spawn_check=True)
                 # Only the first ride after both Wave 15 pickups can stop here.
                 # The second pass always starts at spawn and uses the full route.
@@ -31926,7 +32123,7 @@ def _defense_runtime():
                     break
                 io.hover(target)
                 if io.look().safe_reserve(lane,pointed=target)!=target:
-                    raise Halt("Guard choice changed. No reserve clicked.")
+                    raise UnclearView("Guard choice changed. No reserve clicked.")
                 io.click_hovered(target,guard=True)
                 self.assigned+=1
                 self.reset_here()
@@ -31936,6 +32133,7 @@ def _defense_runtime():
 
 
         def take_over(self):
+            self.opening_done=True
             raw=self.raw
             # Read the current wave instead of assuming the next glitter is Wave 5.
             # When already at the lookout, keep the camera and watch from there.
@@ -32017,6 +32215,7 @@ def _defense_runtime():
                 self.io.release()
 
         def after_guards(self):
+            self.opening_done=True
             io=self.io
             io.log("Two resets complete. Preparing Middle-Extended.")
             while True:
@@ -32024,6 +32223,147 @@ def _defense_runtime():
                     return self.cycle()
                 except Retreat:
                     self.evade()
+
+        def close_post(self):
+            # Only dismiss a positively identified guard menu. Never click
+            # a reserve, Swap or an unknown screen as part of recovery.
+            menu=steady(self.raw,events.guard_panel,.7)
+            if menu and events.guard_panel(self.raw.look())==menu:
+                self.raw.click((1015,518))
+                self.raw.pause(.25)
+
+        def recovery_point(self, reason):
+            raw=self.raw
+            raw.release()
+            raw.log(f"Defense check interrupted. {reason} Looking for a safe place to resume.")
+            failures=self.recoveries
+            failures[:]=[t for t in failures if raw.now()-t<60]
+            failures.append(raw.now())
+            passive=len(failures)>2
+            retry_at=failures[-3]+60 if passive else 0.
+            start=raw.now()
+            warned=False
+            unknown=raw.now()
+            checked=unknown
+            previous=None
+            dismissed=False
+            announced=False
+            seen_card=False
+            menu_closed=False
+            while True:
+                raw.pause(.45 if passive else .20)
+                v=raw.look()
+                now=raw.now()
+                if passive and now>=retry_at:
+                    passive=False
+                    previous=None
+                    start=now
+                    raw.log("Checking Defense again after cooldown.")
+                point=events.retry(v)
+                if point:
+                    self.accept_retry(point)
+                    previous=None
+                    unknown=now
+                    continue
+                if not v.wave_visible() and not v.countdown():
+                    previous=None
+                    if not passive and not menu_closed and (v.reset_menu() or v.respawn_dialog()):
+                        # Cancel an interrupted reset only while its menu is still present.
+                        read=lambda f:"dialog" if f.respawn_dialog() else "menu" if f.reset_menu() else None
+                        if steady(raw,read,.65):
+                            menu_closed=True
+                            raw.tap("esc")
+                            raw.pause(.45)
+                        continue
+                    if not passive and not seen_card and not self.side_pick and now-self.last_offer>10:
+                        choice=events.card(v)
+                        if choice and (not self.active() or self.card_wave!=self.hunt.wave):
+                            seen_card=True
+                            try:
+                                self.choose(choice)
+                            except UnclearView:
+                                raw.log("Waiting for the current card to clear.")
+                            continue
+                    if not passive and not dismissed and events.guard_panel(v):
+                        dismissed=True
+                        self.close_post()
+                        continue
+                    if now-checked>=5 and (SHARED.get("cfg") or {}).get("rejoin_on"):
+                        checked=now
+                        if disconnect_in(read_lines(v.pic[144:576,256:1024])):
+                            raise Halt("Roblox connection lost.")
+                    if now-unknown>55 and not warned:
+                        raw.log("Still watching for Defense or Run Over. No movement sent.")
+                        warned=True
+                    continue
+                unknown=self.last_active=now
+                if passive:
+                    if not announced:
+                        raw.log("Repeated checks failed. Watching for Run Over without moving.")
+                        announced=True
+                    continue
+                # A road, mount label or sword may stay hidden while the live
+                # Defense HUD is clear. Two stable readings allow a reset only.
+                # Movement still requires a fresh spawn, heading and mount.
+                live=(v.wave_visible() and not v.reset_menu() and not v.respawn_dialog()
+                      and (v.mount_key() or v.sword() is not None))
+                if not live and not v.countdown():
+                    previous=None
+                    continue
+                mount=v.spawn_mount()
+                sword=v.sword()
+                home=self.home_view(v) or v.opening_spawn()
+                aligned=(home and mount is not None and sword is not None
+                         and (not self.waiting_respawn or not mount)
+                         and (not self.mount_pending or mount))
+                if aligned:
+                    current=("home",mount,sword)
+                elif live and now-start>=3.:
+                    current=("reset",)
+                else:
+                    previous=None
+                    continue
+                if previous!=current:
+                    previous=current
+                    continue
+                self.mount_pending=self.waiting_respawn=False
+                if not aligned:
+                    raw.log("Defense HUD confirmed. Resetting the character to recover this run.")
+                    return "reset"
+                if not self.opening_started and not self.opening_done and v.opening_spawn():
+                    return "opening"
+                return "home"
+
+        def play(self, takeover):
+            # Stay with the same controller, chest clock, payouts and guard count
+            # until a verified Retry starts a new run.
+            action="takeover" if takeover else "opening"
+            while True:
+                try:
+                    if action=="opening":
+                        return self.run()
+                    if action=="takeover":
+                        return self.resume_run()
+                    self.raw.log("Defense view confirmed. Resuming this run.")
+                    self.at_lookout=self.aligned=self.resume_lookout=False
+                    self.sky_history.clear()
+                    try:
+                        if action=="reset":
+                            self.reset_here()
+                    except Retreat:
+                        self.evade()
+                    if not self.opening_done:
+                        if not self.opening_started and self.raw.look().opening_spawn():
+                            action="opening"
+                            continue
+                        # The first guard might already be assigned. Check the
+                        # current count instead of assuming both posts are empty.
+                        self.sync_guards=True
+                    return self.after_guards()
+                except UnclearView as exc:
+                    action=self.recovery_point(exc)
+                finally:
+                    self.raw.release()
 
         def cycle(self):
             io=self.io
@@ -32185,7 +32525,7 @@ def _defense_runtime():
             elif events.card(v):
                 return False
             raw.pause(.10)
-        raise Halt("Could not confirm the current Defense run.")
+        return await_screen(raw)=="opening"
 
 
     def guard_menu(v):
@@ -32203,13 +32543,19 @@ def _defense_runtime():
         takeover = getattr(raw,"takeover",False)
         while True:
             try:
-                if not takeover or open_run(raw):
-                    Defense(raw).run()
-                else:
-                    Defense(raw).resume_run()
+                resume=takeover and not open_run(raw)
+                Defense(raw).play(resume)
                 return
             except Returned:
                 return True
+            except LateSpawn:
+                state=await_screen(raw)
+                # The previous results were already counted. A persistent
+                # Run Over must pass the full Retry check again after 90 s.
+                if state!="results" and hasattr(raw,"tracking"):
+                    DEFENSE_STATS.start(DEFENSE_STATS.window,False)
+                    raw.tracking=True
+                takeover=state!="opening"
             except Restart:
                 if hasattr(raw, "tracking"):
                     DEFENSE_STATS.start(DEFENSE_STATS.window, False)
@@ -32218,6 +32564,7 @@ def _defense_runtime():
                 raw.log("Fresh Defense spawn. Starting the two guards again.")
 
     return SimpleNamespace(Game=Game, references=references, enter_endless=enter_endless, run_endless=run_endless, Halt=Halt,
+                           LateSpawn=LateSpawn, await_screen=await_screen,
                            View=View, Defense=Defense, Hunt=Hunt, events=events, inside=inside)
 
 
@@ -32318,7 +32665,7 @@ class DefenseStats:
     def start_hunt(self, hunt):
         # Diagnostics only. A spawn can never add gems or increment a chest total.
         self.close_hunt()
-        self.hunt_note = (hunt.wave, hunt.expected, self.chests, time.monotonic()+63.)
+        self.hunt_note = (hunt.wave, hunt.expected, self.chests, time.monotonic()+72.)
 
     def close_hunt(self):
         if self.hunt_note is None:
@@ -32527,7 +32874,10 @@ def defense_session(mode, hwnd, inside=False, resume=None, still_idle=None):
                     game.log("Taking over the current Defense run.")
                     game.takeover = True
                 else:
-                    mode.enter_endless(game)
+                    try:
+                        mode.enter_endless(game)
+                    except mode.LateSpawn:
+                        game.takeover=mode.await_screen(game)!="opening"
                 DEFENSE_STATS.start(hwnd, inside)
                 game.tracking = True
                 try:

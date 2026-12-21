@@ -30,7 +30,8 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what Auto gem farm (F6) and the queue's gem
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {73: ["Fixed a crash that left the character standing still when starting Defense Mode or taking over a run."],
+NOTES = {74: ["Fixed Defense Mode stalls at spawn and after a chest reset on low graphics. Defense now rechecks guards and can reset your character to continue the same run."],
+    73: ["Fixed a crash that left the character standing still when starting Defense Mode or taking over a run."],
     72: ["Defense Mode has its own tab in Classic, Anime and Anime Clean. Equip Horse Race and turn on Auto Sprint in the game.",
              "Press F3 in Champion City to enter Endless, or F7 inside Defense to take over a run. Press the same key again to stop.",
              "Defense places guards, looks for Gem Chests every fifth wave and picks Reinforcements when offered. It retries after a loss. Turn on Auto Rejoin to resume after a disconnect.",

@@ -30,7 +30,15 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what Auto gem farm (F6) and the queue's gem
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {71: ["Fire Clan works on the new raid layout (7 rooms, cards, Fight Boss): path Default (7/7).",
+NOTES = {72: ["Defense Mode has its own tab in Classic, Anime and Anime Clean. Equip Horse Race and turn on Auto Sprint in the game.",
+             "Press F3 in Champion City to enter Endless, or F7 inside Defense to take over a run. Press the same key again to stop.",
+             "Defense places guards, looks for Gem Chests every fifth wave and picks Reinforcements when offered. It retries after a loss. Turn on Auto Rejoin to resume after a disconnect.",
+             "The Defense tab tracks runs, Gem Chests, gems earned, gems per hour and highest wave. Chest counts use actual gem gains. With Discord alerts on, you get a summary at Run Over.",
+             "You can choose Defense instead of gem farming when idle. When work refills, the macro finishes the current Defense run first. This option starts off.",
+             "Holiday Raid now supports the game's Auto Raid. It keeps one Holiday win, then follows your usual order. Loot team and Coin Farm are unavailable for Holiday with this option on.",
+             "Curse City now uses Default (7/7) for all seven rooms, both card picks and Fight Boss. Old paths stay saved and hidden in seven-room raids. Holiday keeps its own paths.",
+             "If Auto Raid needs a solo clear in Holiday or Curse City, the macro plays the tier, clicks Return after a win and tries Auto Raid again on that tier."],
+         71: ["Fire Clan works on the new raid layout (7 rooms, cards, Fight Boss): path Default (7/7).",
              "Fire Clan: Small chest with your Loot team works in the new boss room. The macro walks to the small chest and presses E only when the game's prompt says Chest, never on the Big Chest.",
              "Teams 1 to 10 can be picked everywhere: Loot team, Main team, Tower teams and the team swap.",
              "Hotkeys: F6 is now Auto gem farm (Desert Race) and End is Gem farm here. They switched places.",
@@ -276,7 +284,7 @@ NOTES = {71: ["Fire Clan works on the new raid layout (7 rooms, cards, Fight Bos
     "The Fast reader is the default now. Once, the first time you open V40, the macro switches to it, whatever you had before. It is Windows' own text reader and much lighter than Standard. To go back: Customize > Screen reader > Undo (or pick Standard there); the macro won't switch you again.",
     "On a PC where Windows has no English reading pack (the Fast reader needs it), the macro asks whether to install it every time it is opened, until the pack is there. Install does it all (Windows asks for permission once), and Fast is switched on as soon as it is ready. Until then the macro uses Standard. If Windows can't install the pack on that PC, the macro stops asking and the Customize page says why.",
     "After a won raid, the log's warning \"Retry button not found by text or colour\" was written every time the RAID COMPLETED banner showed, although the macro went on to open Results and click the real Retry there. It is written only when the macro really clicks the place where Retry normally is.",
-    "Curse City has a second built-in path: Path for Slow PC/Laptop. It is Default with another part 4 (two dashes, then W and D held together), made for PCs that stutter and miss part 4's short key taps. Parts 1 to 3, the boss and everything else are Default's. Pick it on Raids & Paths; New (copy) makes your own from it.",
+    "Curse City gained an alternate route for the original layout. Since V72, saved picks for that retired route use Default (7/7).",
     "A lost raid on the Fast reader: the macro stood on the \"Out of Time\" (or defeat) window and never clicked Retry, until the \"Nothing happened for 10 min\" warning. A lost raid's window was only known by the words on its two buttons, and Windows' reader can't read the white \"Retry\" on yellow (won raids were fine: they are known by their title). Now it is known without reading, by its red Return and yellow Retry buttons side by side (in the macro's 1280x720 window), and in any window size by the window's headings (Obtained Rewards, Your Stats...). Retry is clicked about a second after the window comes up, and the raid is counted as lost. The queue's Return, trips and Reset Character know that window too. This was in V38 and V39 as well, for anyone on Fast.",
     "Discord raid update on the Fast reader: the title showed a wrong tier (\"Curse City Tier 8\" over a picture of Tier 14, \"Tier 6\" over Tier 13). Windows' reader doesn't read the word Tier on the raid's line, so the number was taken from the green \"Next Tier >\" button under it, its arrow read as a digit. The same wrong tier is the one the raid macro (F7) would have gone back into after the hour's wins. Now that button never counts, and the raid's line is read by the Standard reader (a small piece of the window, once per raid). If it can't be read, the tier read before is kept, or none is shown.",
     "Marines on the Fast reader: in every stage the macro stood about 20 seconds at area 2 (\"can't see area 2 opening: going on\"), and the boss stage started up to half a minute late. Marines is the one raid with four areas, and the Fast reader's way of telling the top bar doesn't know its x/4 counter or its boss bar yet. Until it does, the top bar is read by the Standard reader in Marines, as it was before V38. Everything else there is still read by Fast.",
@@ -454,6 +462,8 @@ def status():
     brain = C.SHARED.get("brain")
     if not C.SHARED.get("ready"):
         return "loading", "Loading the screen reader"
+    if C.DEFENSE["on"]:
+        return "run", "Defense Endless"
     if C.PAUSE["on"]:
         return "paused", "Paused"
     if C.REJOINING["on"]:
@@ -500,6 +510,7 @@ def clean_cfg(cfg):
         "raid_priority": C.logic.raid_priority(cfg),
         "auto_raid": C.raid_choice(cfg)[0],
         "fast_cards": bool(cfg.get("fast_cards")),
+        "defense_idle": bool(cfg.get("defense_idle")),
         "holiday_first": bool(cfg.get("holiday_first")),        # (v46)
         "auto_raid_game": bool(cfg.get("auto_raid_game")),      # (v70: the game's Auto Raid)
         "holiday_coin": bool(cfg.get("holiday_coin")),          # (v50: Coin Farm)
@@ -563,18 +574,12 @@ def clean_cfg(cfg):
 
 
 def path_key(cfg):
-    """The path in use: the built-in one's key ("1") or "my:<name>" (one of your own, if it still
-    exists); anything else: the default path. (v28: "fixed" used to come out as "new", so the window showed
-    Default (Fast) picked while Default (Stage 3 fixed) was played.)"""
-    key = str(cfg.get("path", C.DEFAULT_PATH))
-    if key.startswith("my:") and C.path_get(key, "curse") is not None:     # (v30: and it is a Curse City path)
-        return key
-    return key if key in C.BUILTIN_PATHS else C.DEFAULT_PATH
+    return C.logic.raid_path_pick(cfg, "curse")
 
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = ("queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "holiday_tier", "holiday_first", "auto_raid_game", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_spot_picked", "gem_spot_v71", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
+PROFILE_KEYS = ("defense_idle", "queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "holiday_tier", "holiday_first", "auto_raid_game", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_spot_picked", "gem_spot_v71", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -594,6 +599,7 @@ def profile_values(saved):
     vals = json.loads(json.dumps(saved))
     vals.pop("heal_wait", None)  # A retired preference must never become active on a profile change.
     vals.setdefault("ability_off", [])
+    vals.setdefault("defense_idle", False)
     return vals
 
 
@@ -701,7 +707,7 @@ THANKS = {}
 # version -> (the very big lines, English then Portuguese; the link under them; its name in OPEN_LINKS). Shown at
 # the very top of "What's new", once, like the thank-you.
 NEW_SERVER = (["JOIN THE NEW SERVER", "ENTRE NO NOVO SERVIDOR"], "https://discord.gg/kCBY9p6Y9z", "server")
-JOIN = {43: NEW_SERVER, 44: NEW_SERVER, 45: NEW_SERVER, 46: NEW_SERVER, 47: NEW_SERVER, 48: NEW_SERVER, 49: NEW_SERVER, 50: NEW_SERVER, 51: NEW_SERVER, 52: NEW_SERVER, 53: NEW_SERVER, 54: NEW_SERVER, 55: NEW_SERVER, 56: NEW_SERVER, 57: NEW_SERVER, 58: NEW_SERVER, 59: NEW_SERVER, 60: NEW_SERVER, 61: NEW_SERVER, 62: NEW_SERVER, 63: NEW_SERVER, 64: NEW_SERVER, 65: NEW_SERVER, 66: NEW_SERVER, 67: NEW_SERVER, 68: NEW_SERVER, 69: NEW_SERVER, 70: NEW_SERVER, 71: NEW_SERVER}
+JOIN = {43: NEW_SERVER, 44: NEW_SERVER, 45: NEW_SERVER, 46: NEW_SERVER, 47: NEW_SERVER, 48: NEW_SERVER, 49: NEW_SERVER, 50: NEW_SERVER, 51: NEW_SERVER, 52: NEW_SERVER, 53: NEW_SERVER, 54: NEW_SERVER, 55: NEW_SERVER, 56: NEW_SERVER, 57: NEW_SERVER, 58: NEW_SERVER, 59: NEW_SERVER, 60: NEW_SERVER, 61: NEW_SERVER, 62: NEW_SERVER, 63: NEW_SERVER, 64: NEW_SERVER, 65: NEW_SERVER, 66: NEW_SERVER, 67: NEW_SERVER, 68: NEW_SERVER, 69: NEW_SERVER, 70: NEW_SERVER, 71: NEW_SERVER, 72: NEW_SERVER}
 # v44 (XinRosa, Dec 11: "I want the JOIN NEW SERVER ... for the next few updates. I'll tell you when to remove it. Not
 # everyone joined"): the big box is on EVERY "What's new" from now on, whatever the version, until she says to take it
 # off. To take it off: set this to None (the versions listed in JOIN above then decide again).
@@ -748,7 +754,7 @@ def history(brain):
 
 def playing(brain, cfg, stage):
     """Curse City, for the dashboard: the path in use and where its parts are (read only, nothing is changed)."""
-    key = str(cfg.get("path") or C.DEFAULT_PATH)
+    key = path_key(cfg)
     name = key[3:] if key.startswith("my:") else (C.BUILTIN_PATHS.get(key) or C.BUILTIN_PATHS[C.DEFAULT_PATH])[0]
     if getattr(brain, "raid_kind", "curse") in C.logic.RAID_SECTIONS:
         # (a raid with paths of its own: the Curse City choice doesn't apply)
@@ -782,7 +788,9 @@ def snapshot(since):
     kind, text = status()
     out = {
         "v": version(), "ready": bool(C.SHARED.get("ready")), "enabled": on, "farming": bool(C.FARMING),
-        "busy": bool(C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"] or C.AUTORAID["on"] or C.GOTO["on"]
+        "defense": bool(C.DEFENSE["on"]), "defense_step": C.DEFENSE["step"],
+        "defense_stats": C.DEFENSE_STATS.snapshot(),
+        "busy": bool(C.DEFENSE["on"] or C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"] or C.AUTORAID["on"] or C.GOTO["on"]
                      or C.RESET["on"]),
         "status": kind, "status_text": text,
         "queue": {"on": bool(C.QUEUE["on"]), "i": C.QUEUE.get("i"),
@@ -803,16 +811,12 @@ def snapshot(since):
         "ant_paths": [{"key": k, "name": v[0]} for k, v in C.logic.ANT_PATHS.items()],
         # (v30: every raid's list: its built-in paths, then your own made for that raid)
         "raid_paths": {r: [{"key": k, "name": v[0], "mine": False} for k, v in C.logic.raid_builtin_paths(r).items()]
-                          + [{"key": "my:" + n, "name": n, "mine": True} for n, p in C.my_paths().items()
-                             if isinstance(p, dict) and p.get("raid", "curse") == r]
                        for r in C.logic.RAID_SECTIONS},
         # (v55: the Holiday Raid's list: its three built-in paths, then your own made for it)
         "holiday_paths": [{"key": k, "name": v[0], "mine": False} for k, v in C.HOLIDAY_PATHS.items()]
                          + [{"key": "my:" + n, "name": n, "mine": True} for n, p in C.my_paths().items()
                             if isinstance(p, dict) and p.get("raid") == "holiday"],
-        "paths": [{"key": k, "name": v[0], "mine": False} for k, v in C.BUILTIN_PATHS.items()]
-                 + [{"key": "my:" + n, "name": n, "mine": True} for n, p in C.my_paths().items()
-                    if not isinstance(p, dict) or p.get("raid", "curse") == "curse"],
+        "paths": [{"key": k, "name": v[0], "mine": False} for k, v in C.BUILTIN_PATHS.items()],
         "rec": {"armed": list(C.REC["armed"]) if C.REC["armed"] else None, "on": bool(C.REC["on"]),
                 "secs": round(time.perf_counter() - C.REC["t0"], 1) if C.REC["on"] else 0, "count": C.REC["count"],
                 "last": C.REC["last"]},
@@ -895,6 +899,11 @@ def num(value, lo, hi, what, kind=int):
 
 def stop_all():
     """The Stop button: whatever runs (like its own key would)."""
+    if C.DEFENSE["on"]:
+        if C.DEFENSE.get("queued"):
+            C.QUEUE["stop"] = True
+        C.STOP.set()
+        return
     if C.RESET["on"]:
         C.RESET["cancel"] = True             # (also while Reset Character still waits for the macro to let go)
     if C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"]:
@@ -917,7 +926,7 @@ def stop_all():
 
 def later(fn, secs=0.3):
     """(a moment after the click, so the mouse is off the button and the window isn't mid-click)"""
-    threading.Timer(secs, fn).start()
+    threading.Timer(secs, lambda: None if C.DEFENSE["on"] else fn()).start()
 
 
 def roblox_front():
@@ -938,6 +947,11 @@ def act_start(what):
         raise ValueError("still loading the screen reader")
     if C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"] or C.AUTORAID["on"] or C.GOTO["on"]:
         raise ValueError("something is running: press Stop first")
+    if C.DEFENSE["on"]:
+        raise ValueError("Stop Defense first.")
+    if what == "defense":
+        C.start_defense()
+        return
     if what in ("raid", "autoraid") and not C.ENABLED and C.reader_question_open():
         # (v46: as F7 / F4 themselves: not while the question about Windows' English reading pack is open)
         raise ValueError("answer the question about Windows' English reading pack first (Install, or Not now)")
@@ -978,6 +992,9 @@ def loot_num(cfg, key):
 def save_group(name, v):
     """One group of settings from the page, checked like the old window's Apply did. Raises ValueError(reason)."""
     cfg = C.SHARED.get("cfg") or {}
+    if name == "defense":
+        cfg_set({"defense_idle": v.get("defense_idle") is True})
+        return
     if name == "tier":
         raid = v.get("auto_raid", cfg.get("auto_raid", "curse"))
         if raid not in C.logic.RAID_NAMES:
@@ -1241,13 +1258,13 @@ def save_group(name, v):
     elif name == "path" and v.get("raid") in C.logic.RAID_SECTIONS:
         # (v30: Fire Clan / Marines / Ant Hive each keep their own pick: a built-in path or one of your own)
         raid, key = v["raid"], str(v.get("path"))
-        if C.path_get(key, raid) is None:
+        if key not in C.logic.raid_builtin_paths(raid):
             raise ValueError("no such path")
         cfg_set({C.logic.RAID_PATH_KEYS[raid]: key})
         say(C.logic.RAID_NAMES[raid] + ": " + C.path_label(key, raid) + (": from the next raid" if C.ENABLED else ""))
     elif name == "path":
         key = str(v.get("path"))
-        if key not in C.BUILTIN_PATHS and C.path_get(key, "curse") is None:
+        if key not in C.BUILTIN_PATHS:
             raise ValueError("no such path")
         cfg_set({"path": key})
         say("Curse City: " + (C.BUILTIN_PATHS[key][0] if key in C.BUILTIN_PATHS else key[3:])
@@ -1552,6 +1569,15 @@ def path_raid(req):
 def do(req):
     """One action from the page. Returns a dict for the page; raises ValueError(reason) when it can't."""
     a = req.get("a")
+    if a in ("path_new", "path_export") and path_raid(req) in C.SEG_PATHS:
+        raise ValueError("Seven-room raids use Default (7/7).")
+    if a in ("path_save", "path_delete", "path_rename", "rec_arm"):
+        path = C.my_paths().get(str(req.get("name")))
+        if path and path.get("raid") != "holiday":
+            raise ValueError("This saved path belongs to an old layout.")
+    if C.DEFENSE["on"] and a in ("pause", "tower_now", "watch_start", "ability_test", "path_test",
+                                 "points_setup", "rec_arm", "free_rec_start", "camp_setup", "capture"):
+        raise ValueError("Stop Defense first.")
     if a == "start":
         act_start(req.get("what"))
     elif a == "stop":
@@ -1581,9 +1607,13 @@ def do(req):
     elif a == "path_get":
         key = str(req.get("key"))
         raid = path_raid(req)   # (a raid with one path of its own)
+        if raid in C.SEG_PATHS and key != C.logic.raid_path_pick({}, raid):
+            raise ValueError("This raid uses Default (7/7).")
         path = C.path_get(key, raid)
         if path is None:
             raise ValueError("no such path")
+        if raid in C.SEG_PATHS:
+            path["stages"] = {"segments": C.room_slots(raid)}
         return {"key": key, "path": path, "mine": key.startswith("my:"), "raid": raid,
                 "name": (key[3:] if key.startswith("my:") else
                          C.path_label(key, raid) + ", " + C.logic.RAID_NAMES[raid] if raid != "curse" else
@@ -1642,7 +1672,8 @@ def do(req):
             raise ValueError("still loading the screen reader")
         C.ability_test()
     elif a == "path_test":
-        C.path_test(req.get("keys"), str(req.get("what") or "the part")[:60], float(req.get("start") or 0))
+        C.path_test(req.get("keys"), str(req.get("what") or "the part")[:60], float(req.get("start") or 0),
+                    curse_part=req.get("curse_part"), raid=path_raid(req))
     elif a == "key_clear":
         if C.running_now():
             raise ValueError("stop the macro before changing a key")

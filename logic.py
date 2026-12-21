@@ -317,23 +317,8 @@ DEFAULT_CONFIG["speedrun"]["curse_path1"] = dict(
                   {"gate": 3, "by": "skull", "gap": 0, "keys": copy.deepcopy(_X2_P4)}]
               for n in ("1", "2", "3")})
 
-# PATH FOR SLOW PC/LAPTOP, v40 (XinRosa, Dec 10 02:22: "same pathes and everything as default, only difference is the
-# part 4. Because in default laggy people have trouble with part 4, so here's a good part 4 for laggy people";
-# "Name this path: Path for Slow PC/Laptop"). Curse City's second built-in path: Default's parts 1, 2 and 3, its
-# boss and its settings; part 4 is her recording "part 4 curse for laggy ppl" of 02:20 (two dashes, a short W,
-# then W and D held together for 3.2 s: no single key taps to miss on a PC that stutters), brought in by the
-# macro's own importer (champions.recording_keys). It waits for area 2's enemies to be cleared, as Default's does.
-_SLOW_P4 = [[0.0, "q", 0.143], [0.642, "q", 0.146], [1.76, "w", 0.54], [2.788, "w", 3.168], [2.793, "d", 3.181]]
-DEFAULT_CONFIG["speedrun"]["curse_slow"] = dict(
-    copy.deepcopy(DEFAULT_CONFIG["speedrun"]["curse_path1"]),
-    timeline={n: [{"gate": None, "gap": 0, "keys": copy.deepcopy(_NEW_P1)},
-                  {"gate": None, "gap": 0, "keys": copy.deepcopy(_X2_P2)},
-                  {"gate": 2, "by": "skull", "gap": 0, "keys": copy.deepcopy(_X2_P3)},
-                  {"gate": 3, "by": "skull", "gap": 0, "keys": copy.deepcopy(_SLOW_P4)}]
-              for n in ("1", "2", "3")})
-# Curse City's built-in paths: the key saved as "path" -> (its name, its section in "speedrun"). In this order in
-# the window's list. (champions.BUILTIN_PATHS is this.)
-CURSE_PATHS = {"1": ("Default", "curse_path1"), "slow": ("Path for Slow PC/Laptop", "curse_slow")}
+CURSE_PATHS = {"1": ("Default (7/7)", "curse_path1")}
+
 
 # FIRE CLAN (a second raid, v24; its one built-in path, "Default").
 # v33 (XinRosa, Dec 7 17:12): her "Fire camp entire raid excluding boss" recording replaces the path of Dec 5 (W
@@ -437,7 +422,7 @@ ANT_PATHS = {"new": ("Default (7/7)", "ant")}    # key: (name, its section)
 # confused"): on the game's new raid layout the 7 rooms always play the built-in 7/7 path (champions.SEG_PATHS);
 # of the picked path only the boss part is played (the same in both of Ant Hive's old paths). "Default - Untested"
 # ("ant_old") is gone from the list: a saved pick of it plays "new" (raid_path_pick).
-NEW_LAYOUT_PATH_NAMES = {"ant": "Default (7/7)", "marines": "Default (7/7)", "fire": "Default (7/7)"}
+NEW_LAYOUT_PATH_NAMES = {"curse": CURSE_PATHS["1"][0], "ant": "Default (7/7)", "marines": "Default (7/7)", "fire": "Default (7/7)"}
 DEFAULT_CONFIG["ant_path"] = "new"
 DEFAULT_CONFIG["holiday_path"] = "1"     # v51: the Holiday Raid's built-in path: "1" Default, "2" Default (2), "3" Default (3) (champions.HOLIDAY_PATHS)
 DEFAULT_CONFIG["speedrun"]["marines_tl"] = dict(      # ("marines" is the old castle-click route of November: retired)
@@ -476,6 +461,7 @@ DEFAULT_CONFIG["team_swap"] = 0      # v42: the team (1 to 5) to switch to when 
 DEFAULT_CONFIG["ability_off"] = []   # v44: unit slots (1 to 5) whose auto ability the macro turns off after its own team switch
 DEFAULT_CONFIG["keys_small"] = True     # v36: Both chests and out of raid keys: switch to Small chest by itself (see Brain.on_boss)
 DEFAULT_CONFIG["fast_cards"] = False     # "Fast Cards Pick" (Raids page): see Brain.fast_cards
+DEFAULT_CONFIG["defense_idle"] = False
 DEFAULT_CONFIG["holiday_first"] = False  # v46 "Holiday Raid first" (Raids & Paths): see champions.holiday_due
 # v62 (XinRosa, Dec 14 23:36: "have an arrow when Holiday Raid is selected, and have two options After 25 wins are used:
 # Farm gems / Continue with raids in priority 15 wins > gems"): what Auto raid (F4) does with the Holiday Raid picked
@@ -530,7 +516,7 @@ LOOT_TRIES = 3          # tries at putting the Main team back on, per results sc
 # switch back, then retry (the usual loot team switch, works same as both chests)." ... "Only Curse Raid Small chest +
 # Loot team works. Other raids remains the same, until I make chest part for them."
 # Her recording, from its first key: S 0.163 s, then D 0.267 s starting 0.926 s after S went down. It starts where
-# Curse City's built-in boss part ends (Default and the Slow PC path share that boss part; one of your own paths
+# Curse City's built-in boss part ends (one of your own paths
 # with its own boss recording ends somewhere else: there it stays Results > Retry, as before).
 # E opens the chest that is nearest, and the big one takes a raid key at once (seen Dec 12): so E is pressed ONE at
 # a time, and never again once a chest has opened (its Items Obtained window). That window comes about 2 s after
@@ -709,15 +695,8 @@ def raid_builtin_paths(raid):
 
 
 def raid_path_pick(cfg, raid):
-    """The path picked for that raid (Fire Clan / Marines / Ant Hive): a built-in one's key, or "my:<name>" when
-    that path of your own exists and belongs to this raid; anything else: the raid's Default ("new")."""
-    key = str((cfg or {}).get(RAID_PATH_KEYS.get(raid, ""), "new") or "new")
-    if key.startswith("my:"):
-        mine = ((cfg or {}).get("my_paths") or {}).get(key[3:])
-        if isinstance(mine, dict) and mine.get("raid", "curse") == raid and isinstance(mine.get("stages"), dict):
-            return key
-        return "new"
-    return key if key in raid_builtin_paths(raid) else "new"
+    """Resolve only current built-ins. Preserve saved selections for the old layout."""
+    return "1" if raid == "curse" else "new"
 
 
 def raid_priority(cfg):
@@ -1197,7 +1176,7 @@ class Brain:
         switching while a raid runs only changes the next raid."""
         if self.route_mode is None:
             self.route_mode = "speedrun"          # (always now: the Consistent routes aren't used any more)
-            self.path_mode = str(self.cfg.get("path", "1"))
+            self.path_mode = raid_path_pick(self.cfg, "curse")
             # which raid: what the screen said last (a results window, a "Starting in" banner), else the raid
             # picked for Auto raid. Curse City and Fire Clan both have 3 areas a stage: the counter can't tell.
             picked = page = str(self.cfg.get("auto_raid", "curse"))
@@ -1240,31 +1219,14 @@ class Brain:
                 # Fire Clan / Ant Hive / Marines: the path picked for that raid, in Curse City's place: a built-in
                 # one, or (v30) one of your own made for that raid: the raid's Default with your parts and boss
                 pick = raid_path_pick(self.cfg, self.raid_kind)
-                if pick.startswith("my:"):
-                    mine = self.cfg["my_paths"][pick[3:]]
-                    base = sp.get(own) or {}
-                    return dict(base, stuck=mine.get("stuck"),
-                                timeline={st: [p for p in parts if p.get("keys")]
-                                          for st, parts in mine["stages"].items()},
-                                boss_timeline=mine.get("boss") or base.get("boss_timeline"))
                 own = raid_builtin_paths(self.raid_kind)[pick][1]
                 if sp.get(own):
                     return sp[own]
             if name == "curse" and self.path_mode in CURSE_PATHS:
-                # a built-in path: Default, or (v40) Path for Slow PC/Laptop
+                # Default
                 built = CURSE_PATHS[self.path_mode][1]
                 if sp.get(built) or DEFAULT_CONFIG["speedrun"].get(built):
                     return sp.get(built) or DEFAULT_CONFIG["speedrun"][built]
-            if name == "curse" and self.path_mode.startswith("my:"):
-                # one of your own paths (Paths page): Default (New)'s settings with your parts and boss recording
-                mine = (self.cfg.get("my_paths") or {}).get(self.path_mode[3:])
-                base = sp.get("curse_new") or sp.get("curse") or {}
-                if (isinstance(mine, dict) and isinstance(mine.get("stages"), dict)
-                        and mine.get("raid", "curse") == "curse"):      # (v30: a path made for another raid: no)
-                    return dict(base, stuck=mine.get("stuck"),
-                                timeline={st: [p for p in parts if p.get("keys")]      # (a cleared part: skipped)
-                                          for st, parts in mine["stages"].items()},
-                                boss_timeline=mine.get("boss") or base.get("boss_timeline"))
             if name == "curse" and (sp.get("curse_path1") or sp.get("curse_new")):
                 # (any old, removed path choice plays the default path, Default. v39: also "new" = Default (Fast - if
                 # it works it works) and "fixed" = Default (Stairs Stage 3), which were removed.)
@@ -1997,7 +1959,7 @@ class Brain:
         if tier is None and raid == self.last_raid:
             tier = self.last_tier   # (not read this time: same raid, most likely the same tier)
         self.last_raid, self.last_tier = raid, tier
-        path = self.path_mode if self.route_mode is not None else str(self.cfg.get("path", "1"))
+        path = raid_path_pick(self.cfg, "curse")
         self.last_path = (path[3:] if path.startswith("my:") else CURSE_PATHS.get(path, CURSE_PATHS["1"])[0]
                           ) if total == 3 and not own_path else (
             self.raid_path_name(named or self.raid_kind) if total else None)

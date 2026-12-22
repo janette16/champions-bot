@@ -30,7 +30,12 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what Auto gem farm (F6) and the queue's gem
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {75: ["Defense Mode has a new optional path, Possibly 25. After the Wave 20 and 25 chest hunts, it defends spawn with Auto Attack until the next wave.",
+NOTES = {76: ["Defense Mode checks the timer, name and blue smoke to find Middle chests. It keeps checking for nearby chests while riding and on the way back.",
+              "On Waves 20 and 25, Defense checks Auto Attack when it stops at a chest and tries again if it is off.",
+              "On the Possibly 25 path, after the Wave 20 hunt you now ride back for four seconds, reset and defend spawn until Wave 21. Wave 25 stays the same.",
+              "Curse City takes a longer first step in Part 8. If Room 7 stalls for 20 seconds, it tries one short move forward.",
+              "If Forfeit fails three times, the macro tries Reset Character and rejoins your server. Auto Raid and Queue keep retrying after repeated failures. Set your server link in Rejoin and a Discord webhook for alerts."],
+    75: ["Defense Mode has a new optional path, Possibly 25. After the Wave 20 and 25 chest hunts, it defends spawn with Auto Attack until the next wave.",
               "Turn on Defense card priority to rank all six cards. Reinforcements still comes first for the Center guard. Your usual path and card choices stay the same until you change them.",
               "F3 can now take over a run inside Defense. Improved recovery when Roblox loses focus or a reset fails on either Roblox menu.",
               "Defense looks for free guards in any slot and closes Deploy if none are available. Improved nearby chest detection, Auto Attack checks and recovery after picking a card.",
@@ -722,7 +727,7 @@ THANKS = {}
 # version -> (the very big lines, English then Portuguese; the link under them; its name in OPEN_LINKS). Shown at
 # the very top of "What's new", once, like the thank-you.
 NEW_SERVER = (["JOIN THE NEW SERVER", "ENTRE NO NOVO SERVIDOR"], "https://discord.gg/kCBY9p6Y9z", "server")
-JOIN = {43: NEW_SERVER, 44: NEW_SERVER, 45: NEW_SERVER, 46: NEW_SERVER, 47: NEW_SERVER, 48: NEW_SERVER, 49: NEW_SERVER, 50: NEW_SERVER, 51: NEW_SERVER, 52: NEW_SERVER, 53: NEW_SERVER, 54: NEW_SERVER, 55: NEW_SERVER, 56: NEW_SERVER, 57: NEW_SERVER, 58: NEW_SERVER, 59: NEW_SERVER, 60: NEW_SERVER, 61: NEW_SERVER, 62: NEW_SERVER, 63: NEW_SERVER, 64: NEW_SERVER, 65: NEW_SERVER, 66: NEW_SERVER, 67: NEW_SERVER, 68: NEW_SERVER, 69: NEW_SERVER, 70: NEW_SERVER, 71: NEW_SERVER, 72: NEW_SERVER, 75: NEW_SERVER}
+JOIN = {43: NEW_SERVER, 44: NEW_SERVER, 45: NEW_SERVER, 46: NEW_SERVER, 47: NEW_SERVER, 48: NEW_SERVER, 49: NEW_SERVER, 50: NEW_SERVER, 51: NEW_SERVER, 52: NEW_SERVER, 53: NEW_SERVER, 54: NEW_SERVER, 55: NEW_SERVER, 56: NEW_SERVER, 57: NEW_SERVER, 58: NEW_SERVER, 59: NEW_SERVER, 60: NEW_SERVER, 61: NEW_SERVER, 62: NEW_SERVER, 63: NEW_SERVER, 64: NEW_SERVER, 65: NEW_SERVER, 66: NEW_SERVER, 67: NEW_SERVER, 68: NEW_SERVER, 69: NEW_SERVER, 70: NEW_SERVER, 71: NEW_SERVER, 72: NEW_SERVER, 75: NEW_SERVER, 76: NEW_SERVER}
 # v44 (XinRosa, Dec 11: "I want the JOIN NEW SERVER ... for the next few updates. I'll tell you when to remove it. Not
 # everyone joined"): the big box is on EVERY "What's new" from now on, whatever the version, until she says to take it
 # off. To take it off: set this to None (the versions listed in JOIN above then decide again).

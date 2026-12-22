@@ -4396,6 +4396,45 @@ def leave_confirm(sct, rect):
     return None
 
 
+def raid_forfeit_confirm(sct, hwnd, rect, point, who):
+    """Click only a freshly located left action and its right confirmation."""
+    box = (0.5, 0.52, 0.98, 0.82)
+    for attempt in range(1, 4):
+        check_stop()
+        if not focus(hwnd) or (attempt > 1 and client_rect(hwnd) != rect):
+            log(f"!! {who}: window changed while leaving the raid.")
+            return False
+        # A late confirmation may already cover the left button.
+        conf = (goto_find(sct, rect, ["forfeit"], box)
+                if attempt > 1 or point[0] >= rect["left"] + rect["width"] * .25 else None)
+        if attempt > 1 and not conf:
+            point = goto_find(sct, rect, ["forfeit"], TRAVEL_LEFT) or fast_missed(
+                sct, rect, ["forfeit"], TRAVEL_LEFT)
+        if not conf and point and point[0] < rect["left"] + rect["width"] * .25:
+            check_stop()
+            if not focus(hwnd):
+                return False
+            click_at(*point)
+        for _ in range(10):
+            if conf:
+                break
+            pause(.3)
+            conf = goto_find(sct, rect, ["forfeit"], box)
+        if not conf:
+            conf = fast_missed(sct, rect, ["forfeit"], box)
+        if conf:
+            check_stop()
+            if not focus(hwnd) or (attempt > 1 and client_rect(hwnd) != rect):
+                return False
+            click_at(*conf)
+            return True
+        log(f"!! {who}: the Forfeit confirm button didn't show up (attempt {attempt}/3).")
+        if screen_disconnect(sct, rect):
+            return False
+    SEG_RUN["confirm_missed"] = True
+    return False
+
+
 def reset_to_champion(sct, hwnd, rect):
     """Get the character to Champion City from wherever it is, by reading the screen (it only ever clicks a button
     it can actually read): on a results screen it clicks Return; in a raid it clicks Forfeit; with the results not
@@ -4444,22 +4483,10 @@ def reset_to_champion(sct, hwnd, rect):
         if forfeit:
             a, b, c, d = forfeit[1]
             log(f"{who}: in a raid: Forfeit, then to Champion City")
-            click_at((a + c) // 2, (b + d) // 2)              # the Forfeit button in the left menu
-            # the "Forfeit Match?" box comes up: Stay on the left, a green Forfeit on the right. Click that Forfeit
-            # (the word "Forfeit", on the right half, below the title: never Stay). It takes a moment to show.
-            conf = None
-            for _ in range(10):
-                if STOP.is_set():
-                    raise Stopped()
-                conf = goto_find(sct, rect, ["forfeit"], (0.5, 0.52, 0.98, 0.82))
-                if conf:
-                    break
-                pause(0.3)
-            if not conf:
-                log(f"!! {who}: the Forfeit confirm button didn't show up")
+            point = ((a + c) // 2, (b + d) // 2)
+            if not raid_forfeit_confirm(sct, hwnd, rect, point, who):
                 return False
-            click_at(*conf)
-            if wait_champion(sct, rect):                       # Forfeit takes you straight back to Champion City
+            if wait_champion(sct, rect):
                 pause(1.5)
                 log(f"{who}: in Champion City. Done.")
                 return True
@@ -7557,7 +7584,77 @@ def holiday_part_due(part, skull, area):
     return None
 
 
-def holiday_card(sct, rect, who="Holiday Raid"):
+class CurseLastRoom:
+    """One short continuation along the final W, only on the built-in route."""
+    def __init__(self):
+        self.progress = self.next = mono()
+        self.standard_at = self.next
+        self.low = self.standard = None
+        self.seen = 0
+        self.tried = False
+
+    def sample(self, image, who):
+        self.next = mono() + 1.
+        skull, area = holiday_bar(image)
+        if area != (7, 7):
+            self.seen = 0
+            self.standard = None
+            return False
+        self.seen += 1
+        # The usual bar fallback only runs when the area is missing.
+        # A readable 7/7 can still have an unreadable enemy counter.
+        if skull is None and mono() >= self.standard_at:
+            self.standard_at = mono() + 2.
+            try:
+                hud, _ = read_hud(image, read=standard_lines, fast=False)
+                number = hud.get("enemies")
+                if type(number) is not int or not 0 <= number <= 99:
+                    number = None
+                if number is not None and self.standard == number:
+                    skull = number
+                self.standard = number
+                if number == 0 and skull is None:
+                    return False
+            except Stopped:
+                raise
+            except Exception as exc:
+                self.standard = None
+                self.standard_at = mono() + 8.
+                log(f"{who}: Room 7 backup read failed ({type(exc).__name__}). Watching the bar.")
+        elif skull is not None:
+            self.standard = None
+        if skull is not None and (self.low is None or skull < self.low):
+            if self.low is not None:
+                self.progress = mono()
+            self.low = skull
+            log(f"{who}: Room 7 skull {skull}.")
+        return (self.seen >= 2 and self.low != 0 and self.standard != 0
+                and not self.tried and mono() - self.progress >= 20.)
+
+    def check(self, sct, rect, image, who):
+        if self.tried or self.low == 0 or mono() < self.next or not self.sample(image, who):
+            return
+        # Re-read immediately before moving. A card or results overlay can
+        # appear between the slow read above and the next movement.
+        hwnd = foreground_roblox()
+        if not hwnd or client_rect(hwnd) != rect or screen_disconnect(sct, rect):
+            return
+        fresh = grab(sct, rect)
+        lines = read_lines(fresh)
+        if any(logic.has_phrase(lines, word, .75) for word in
+               ("choose a card", "fight boss", "victory", "defeat", "retry", "return", "forfeit match",
+                "respawn", "leave run", "disconnected")):
+            return
+        if not self.sample(fresh, who) or foreground_roblox() != hwnd:
+            return
+        check_stop()
+        self.tried = True
+        log(f"{who}: Room 7 stalled for {mono()-self.progress:.0f}s after part 8 "
+            f"(lowest skull {self.low}). Moving forward for 0.35s once.")
+        hold_key("w", .35)
+
+
+def holiday_card(sct, rect, who="Holiday Raid", last_room=None):
     """The Holiday Raid's "Choose a card" screen: waits for it, picks from the Cards list as the raid macro does
     (the first card of the list that is offered; none of them: a random one) and clicks it CARD_CLICKS times.
     This raid has no Next Stage button: the screen goes away by itself once a card is taken (in her Watch only
@@ -7569,7 +7666,8 @@ def holiday_card(sct, rect, who="Holiday Raid"):
     t0, said, looked, first, clicks, last, gone, ranked = mono(), mono(), mono(), None, 0, -1e9, 0, []
     moved, bar_was = mono(), None
     while True:
-        lines = read_lines(grab(sct, rect))
+        image = grab(sct, rect)
+        lines = read_lines(image)
         up = bool(logic.has_phrase(lines, "choose a card", 0.75))
         if not up:
             gone = gone + 1 if clicks else 0
@@ -7577,6 +7675,12 @@ def holiday_card(sct, rect, who="Holiday Raid"):
                 log(f"{who}: the card is taken (the card screen is gone after {mono() - last:.1f}s). No Next Stage in "
                     "this raid: the next segment starts by itself.")
                 return True
+            if last_room and first is None and not clicks:
+                try:
+                    last_room.check(sct, rect, image, who)
+                except Exception as exc:
+                    last_room.next = mono() + 2.
+                    log(f"{who}: Room 7 check failed ({type(exc).__name__}). Watching for cards.")
             if mono() - t0 > HOLIDAY_PART_WAIT and not clicks:
                 skull, area = holiday_bar(grab(sct, rect))
                 log(f"!! {who}: the card screen didn't come within {HOLIDAY_PART_WAIT / 60:g} minutes (the bar now: "
@@ -11165,7 +11269,7 @@ CURSE_SEG_PARTS = [
      "keys": [[0.0, "w", 1.523], [1.962, "d", 1.023], [3.277, "w", 0.936],
               [4.438, "a", 0.5], [5.156, "w", 0.428]]},
     {"area": 6, "skull": 0,
-     "keys": [[0.0, "w", 2.19], [2.299, "d", 0.258], [3.02, "w", 1.711]]},
+     "keys": [[0.0, "w", 2.600], [2.709, "d", 0.258], [3.430, "w", 1.711]]},
     {"cards": True},
     {"fight": True},
 ]
@@ -11255,6 +11359,7 @@ def seg_raid_run(hwnd, rect, raid, who="Raid macro"):
         log(f"!! {who}: no segment path for this raid")
         return False
     HOLIDAY_RUN.update(lost=False, look=0.0, seen=0, t0=mono(), no_chest=False, coin=False, late=[])
+    SEG_RUN.update(forfeit=False, exit_failed=False, confirm_missed=False)
     SEG_RUN["raids"] += 1
     rect = client_rect(hwnd) or rect
     with mss.MSS() as sct:
@@ -11270,8 +11375,26 @@ def seg_raid_run(hwnd, rect, raid, who="Raid macro"):
         if screen_disconnect(sct, rect):
             return False
         log(f"{who}: leaving this raid (Forfeit)")
-        reset_to_champion(sct, hwnd, rect)
-        SEG_RUN["forfeit"] = True
+        try:
+            landed = reset_to_champion(sct, hwnd, rect)
+        except Exception as exc:
+            log(f"!! {who}: raid exit failed ({type(exc).__name__}).")
+            landed = False
+        if landed:
+            SEG_RUN["forfeit"] = True
+        else:
+            # The raid worker must yield to the queue before it can rejoin.
+            SEG_RUN["exit_failed"] = True
+            log(f"!! {who}: raid exit unconfirmed. Reset Character, then rejoin.")
+            try:
+                if (focus(hwnd) and client_rect(hwnd) == rect and not screen_disconnect(sct, rect)
+                        and (SEG_RUN.get("confirm_missed") or goto_find(sct, rect, ["forfeit"], TRAVEL_LEFT))
+                        and foreground_roblox() == hwnd):
+                    reset_character()
+                else:
+                    log(f"{who}: no clear raid window for Respawn. Going straight to rejoin.")
+            except Exception as exc:
+                log(f"!! {who}: Respawn failed ({type(exc).__name__}). Going to rejoin.")
         return False
 
 
@@ -11288,7 +11411,11 @@ def seg_parts_play(sct, rect, parts, who):
     last_area = (1, SEG_AREAS)          # (v71: the room last told by the bar: the raid starts in room 1)
     for part in parts:
         if part.get("cards"):
-            if not holiday_card(sct, rect, who):
+            if parts is CURSE_SEG_PARTS and n == 8:
+                HOLIDAY_BAR.update(at=-1e9, last=(None, None), agreed=(None, None))
+                if not holiday_card(sct, rect, who, CurseLastRoom()):
+                    return False
+            elif not holiday_card(sct, rect, who):
                 return False
             continue
         if part.get("fight"):
@@ -13517,13 +13644,67 @@ def queue_rejoin(reason, planned):
     cfg = SHARED.get("cfg") or {}
     if not (cfg.get("rejoin_link") and (planned or cfg.get("rejoin_on"))):
         return False
-    REJOIN["pending"] = (reason, "planned" if planned else "queue")
-    t0 = mono()
-    while REJOIN.get("pending") and mono() - t0 < 30:
-        qwait(0.3)
-    while REJOINING["on"] and mono() - t0 < 720:
-        qwait(0.5)
-    return REJOIN.get("last_ok", False)
+    # Wait for this request, even if the rejoin takes longer than 12 minutes.
+    # A previous successful login cannot satisfy the next request.
+    while REJOIN.get("pending") or REJOINING["on"]:
+        qwait(.3)
+    if QUEUE["stop"]:
+        raise Stopped()
+    receipt = {"done": False, "ok": False}
+    request = (reason, "planned" if planned else "queue", receipt)
+    REJOIN["pending"] = request
+    try:
+        while not receipt["done"]:
+            qwait(.3)
+            if (not receipt["done"] and REJOIN.get("pending") is not request
+                    and not REJOINING["on"]):
+                # Allow the main loop to finish handing off the request.
+                qwait(.3)
+                if not receipt["done"] and not REJOINING["on"]:
+                    return False
+        return receipt["ok"]
+    finally:
+        if REJOIN.get("pending") is request:
+            REJOIN.pop("pending", None)
+
+
+class QueueRecovery:
+    """One retry history per running queue. Skipped steps are not progress."""
+    def __init__(self):
+        self.streak = 0
+
+    def rejoin(self, reason):
+        while True:
+            if QUEUE["stop"]:
+                raise Stopped()
+            self.streak += 1
+            cfg = SHARED.get("cfg") or {}
+            delay = 0 if self.streak == 1 else min(300, 15 * 2 ** min(5, self.streak - 2))
+            linked = bool(rejoin_uri(cfg.get("rejoin_link")))
+            if not linked:
+                delay = max(delay, 30)
+            status = (f"Rejoining in {delay}s." if linked else
+                      f"No usable server link in Tune. Retrying in place in {delay}s.")
+            msg = f"{reason}. Recovery {self.streak}. {status} The queue stays on."
+            log("Queue: " + msg)
+            if self.streak == 2 or self.streak % 5 == 0 or (not linked and self.streak == 1):
+                try:
+                    rejoin_webhook(cfg, "Queue recovery", msg, 0xFFB020)
+                except Exception as exc:
+                    log(f"Queue: recovery alert unavailable ({type(exc).__name__}).")
+            if delay:
+                qwait(delay)
+            if not linked:
+                return False
+            try:
+                if queue_rejoin(reason, True):
+                    HEALTH["queue_rescues"] += 1
+                    log("Queue: rejoined your server. Retrying the current step.")
+                    return True
+            except Stopped:
+                raise
+            except Exception as exc:
+                log(f"Queue: rejoin failed ({type(exc).__name__}). Retrying.")
 
 
 RAID_GONE = {"raid": None, "t": -1e9}   # the raid that wasn't on the raid menu's list, and when that was seen
@@ -14807,15 +14988,20 @@ def queue_raid(hwnd, rect, step):
     TIER_SWAP["on"] = False
     brain.leave_fn = leave
     try:
-        bot_mode(want_raid=True)
         brain.left_at = None
+        bot_mode(want_raid=True)
         while getattr(brain, "left_at", None) is None:
             if not ENABLED and not REJOINING["on"] and not REJOIN.get("pending"):
-                log("!! Queue: the raid macro went off: stopping the queue")
-                return None
+                if QUEUE["stop"] or STOP.is_set():
+                    raise Stopped()
+                log("!! Queue: the raid macro went off unexpectedly. Counting a failed step.")
+                return False
             qwait(1.0)
-        log("Queue: raid step done")
         bot_mode(want_raid=False)
+        if SEG_RUN.get("left") == "rejoin":
+            SEG_RUN.update(left=False, lefts=0)
+            return "rejoin"
+        log("Queue: raid step done")
         if SEG_RUN.get("left"):
             # v70: this raid's path stopped and the raid was left with Forfeit (see the "segments" action): in again,
             # SEG_LEFT_MOST times in a row at most; then no raid until xx:00 (the gem farm)
@@ -15059,8 +15245,10 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
             log(f"Queue: {roof_min:g} minutes on the rooftop done")
             break
         if not FARMING and not REJOINING["on"] and not REJOIN.get("pending"):
-            log("!! Queue: the gem farm went off: stopping the queue")
-            return None
+            if QUEUE["stop"] or STOP.is_set():
+                raise Stopped()
+            log("!! Queue: the gem farm went off unexpectedly. Counting a failed step.")
+            return False
         if (gem_geto_on() and FARMING and not REJOINING["on"] and geto_due()
                 and mono() - geto_at > 120 and geto_ok()):
             # "During the gem farm, go to Geto when he is back": he takes over, then the farm again
@@ -15232,10 +15420,14 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
              f"Auto raid: the Holiday Raid is the picked raid: it is played whenever it has wins; while it has none, ") +
             f"your hourly raids ({logic.RAID_NAMES[h_raid]} Tier {h_tier}, the first on your priority list) and the gem farm.")
     fails, i, prev = 0, 0, ("raid" if after_raid else None)
-    rescued = -1e9                   # (when the queue last rejoined for a fresh start)
-    skipped = 0                      # (steps skipped in a row because they can't do anything right now)
-    try:
+    recovery = QueueRecovery()
+    skipped = 0
+
+    def run_steps():
+        nonlocal fails, i, prev, skipped
         while True:
+            if QUEUE["stop"]:
+                raise Stopped()
             step = steps[i % len(steps)]
             if tower_due(cfg) and not once and (tower_first(cfg) == "tower" or not holiday_due(cfg)):
                 # v64 (XinRosa, Dec 16: "at 11 am it finishes what its doing with the raid or walking to geto, or
@@ -15254,8 +15446,7 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                     if why:
                         log(f"Queue: disconnected ({why}): rejoining, then the Elemental Tower again")
                         if not queue_rejoin(why, False):
-                            log("!! Queue: disconnected and couldn't rejoin (Auto rejoin on in Tune?): stopping")
-                            return
+                            recovery.rejoin("Disconnected during a queue step")
                     else:
                         tower_put_off("the game didn't come back after it")
                 prev = "raid"
@@ -15282,8 +15473,7 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                     if why:
                         log(f"Queue: disconnected ({why}): rejoining, then the Holiday Raid again")
                         if not queue_rejoin(why, False):
-                            log("!! Queue: disconnected and couldn't rejoin (Auto rejoin on in Tune?): stopping")
-                            return
+                            recovery.rejoin("Disconnected during a queue step")
                     else:
                         holiday_put_off("the game didn't come back to Champion City after it")
                 prev = "raid"
@@ -15315,13 +15505,14 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                         return
                     skipped = 0
                     if ok:
+                        recovery.streak = 0
                         fails, prev = 0, "gem"
                     else:
                         fails += 1
                         if fails >= 3:
-                            log("!! Queue: couldn't get to the gem farm 3 times in a row: stopping the queue (send "
-                                "me the log)")
-                            return
+                            recovery.rejoin("Three idle steps failed in a row")
+                            fails, prev = 0, None
+                            continue
                         qwait(10)
                     continue
                 log(f"Queue: step {i % len(steps) + 1}/{len(steps)}: {step_name(step)}: skipped, {idle}")
@@ -15369,6 +15560,10 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                         ok = queue_gem(hwnd, rect, step, in_champion=ok == "landed")
                     else:
                         ok = queue_raid(hwnd, rect, step)
+                        if ok == "rejoin":
+                            recovery.rejoin("Forfeit did not return to town")
+                            fails, prev, skipped = 0, None, 0
+                            continue
                         if ok and (holiday_due(cfg) or tower_due(cfg)) and not SHARED["brain"].raids_out():
                             i -= 1          # (v46: it left for the Holiday Raid with wins of the hour left: this
                             #                  raid step again after it, not the gem farm)
@@ -15389,16 +15584,29 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                                     why = screen_disconnect(sct, client_rect(find_roblox_window() or hwnd) or rect)
                             if not why:             # (disconnected: the rejoin below, then this step again)
                                 i -= 1
-                                if not ok:
+                                if not ok and fails < 2:
                                     log(("Auto raid" if auto else "Queue") + ": the raid step didn't work out: the "
                                         "game's Auto Raid is on, so the raids go on (Small Chests are left): trying "
                                         "again in 30 s")
                                     qwait(30)
+                                if not ok:
                                     ok = "held"
                         TIER_SWAP["on"] = False
                 if ok is None:
                     return
-                if ok:
+                if ok == "held":
+                    fails += 1
+                    if fails >= 3:
+                        recovery.rejoin("Three Auto Raid entry attempts failed")
+                        fails, prev = 0, None
+                elif ok:
+                    if ok == "skipped" and fails:
+                        # No work was attempted. Keep the last location and pending failures.
+                        log(f"Queue: step skipped. Still at {fails}/3 failed attempts.")
+                        i += 1
+                        continue
+                    if ok != "skipped":
+                        recovery.streak = 0
                     # (v51: a Holiday raid step that was passed over played no raid: the step before it still says
                     # where the character is, so the gem farm after it doesn't go "back to your private server")
                     fails, prev = 0, (prev if ok == "skipped" else "raid" if kind == "tower" else kind)
@@ -15410,28 +15618,34 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                     if why:
                         log(f"Queue: disconnected ({why}): rejoining, then this step again")
                         if not queue_rejoin(why, False):
-                            log("!! Queue: disconnected and couldn't rejoin (Auto rejoin on in Tune?): stopping")
-                            return
+                            recovery.rejoin("Disconnected during a queue step")
                         continue
-                    log(f"!! Queue: '{step_name(step)}' didn't work out: on to the next step")
+                    log(f"!! Queue: '{step_name(step)}' didn't work out ({fails}/3).")
             if fails >= 3:
-                # a fresh start instead of stopping (Auto rejoin on): rejoin your server once, then carry on. If
-                # it fails 3 times again within 20 minutes of that, the queue stops as before.
-                if cfg.get("rejoin_on") and mono() - rescued > 1200 and queue_rejoin(
-                        "the queue: 3 steps in a row didn't work, starting fresh", True):
-                    rescued, fails, prev = mono(), 0, None
-                    HEALTH["queue_rescues"] += 1
-                    hwnd = find_roblox_window() or hwnd
-                    rect = client_rect(hwnd) or rect
-                    log("Queue: 3 steps in a row didn't work: rejoined your server for a fresh start, carrying on")
-                    continue
-                log("!! Queue: 3 steps in a row didn't work: stopping the queue (send me the log)")
-                return
+                recovery.rejoin("Three queue steps failed in a row")
+                fails, prev, skipped = 0, None, 0
+                continue
             i += 1
+
+    try:
+        while True:
+            try:
+                run_steps()
+                break
+            except Exception as exc:
+                if QUEUE["stop"]:
+                    raise Stopped()
+                fails += 1
+                log(f"!! Queue: {type(exc).__name__} in {QUEUE.get('step')} ({fails}/3). Retrying.")
+                if ENABLED or FARMING:
+                    bot_mode(want_raid=False, want_farm=False)
+                if fails >= 3:
+                    recovery.rejoin("Three queue steps failed in a row")
+                    fails, prev, skipped = 0, None, 0
+                else:
+                    qwait(5)
     except Stopped:
         log("Queue: stopped.")
-    except Exception as exc:
-        log(f"!! Queue: {type(exc).__name__}: {exc}")
     finally:
         brain = SHARED.get("brain")
         if brain is not None:
@@ -21479,7 +21693,15 @@ class Runner:
                     brain_ = SHARED.get("brain")
                     if brain_ is not None:
                         brain_.seg_done(job, mono())
-                        if not job.get("got") and SEG_RUN.get("forfeit"):
+                        if not job.get("got") and SEG_RUN.pop("exit_failed", False):
+                            if getattr(brain_, "leave_fn", None) is not None:
+                                SEG_RUN["left"] = "rejoin"
+                                brain_.left_at = mono()
+                            elif rejoin_uri((SHARED.get("cfg") or {}).get("rejoin_link")):
+                                REJOIN["pending"] = {"watchdog": "raid exit failed after Forfeit"}
+                            else:
+                                log("!! Raid macro: set a server link in Tune to rejoin after a failed exit.")
+                        elif not job.get("got") and SEG_RUN.get("forfeit"):
                             # v70 (the review of Dec 19): the path stopped and the raid was left with Forfeit: it
                             # stands in Champion City. A queue's raid step (F4, F5) ends here and goes in again
                             # (queue_raid); started by hand, the macro can only say so.
@@ -28578,15 +28800,21 @@ def _defense_events():
         return dx-dy
 
 
-    def road_aligned(v):
+    def road_aligned(v, *, hunting=False):
         # At spawn, in the high view, the straight road runs up between the
         # statue and the house. The mount indicator alone says nothing about yaw.
         def landmark(name,x,y):
             h,w=v.refs[name].shape
-            return v.match(name,x-22,y-22,x+w+22,y+h+22)[0]
-        statue=landmark("road_statue",310,185)
-        house=landmark("road_house",826,152)
-        curb=landmark("road_curb",400,238)
+            score,a,b=v.match(name,x-22,y-22,x+w+22,y+h+22)
+            return score,a-x,b-y
+        statue,sx,sy=landmark("road_statue",310,185)
+        house,hx,hy=landmark("road_house",826,152)
+        # Shadows can change the statue while both corners still line up.
+        # Only the hunt may use position agreement instead of two strong matches.
+        if (hunting and min(statue,house)>.43 and max(statue,house)>.68
+                and max(map(abs,(sx,sy,hx,hy,sx-hx,sy-hy)))<=10):
+            return True
+        curb=landmark("road_curb",400,238)[0]
         return ((statue>.70 and house>.70) or
                 (curb>.84 and max(statue,house)>.64))
 
@@ -28597,7 +28825,7 @@ def _defense_events():
         # blue trim together. Its position at spawn only selects a route.
         if not v.wave_visible() or v.camera_status()!="ready":
             return None
-        if at_spawn and not road_aligned(v):
+        if at_spawn and not road_aligned(v,hunting=True):
             return None
         x0,x1=(1120,1280) if at_spawn else (340,940)
         hsv=cv.cvtColor(v.pic[155:591,x0:x1],cv.COLOR_BGR2HSV)
@@ -28801,6 +29029,95 @@ def _defense_events():
             return point
 
 
+    # Small grayscale samples of the Gem Chest text at normal and hover sizes.
+    _LABELS=(
+        np.frombuffer(base64.b64decode(
+            "bHR6e4R4gG96loyOcnSPnn+XiJaRfXp6b2FcWGNnbXWCipWRgG+KlYuSc3GijsONVJiSjoJxY1Fac2dlbkDmbU5dpph9raOg"
+            "rG1o0mZdy1yGqq6HmI1as1xkbkC4YIhr5O5lz7qLzGRAx5ZV4Nau8bfk2FZInRRybkDYoN5arlFQwpJf1VY24L2YsoC851JZ"
+            "c9lLqXFhbkBBdnstc4JYXVxVcl9ZWntre06KaIRmem02kSZxj3dsXmt0bGRzdnRrYX2WeXSBgYGAbnRXVlpfZGZn"
+        ),np.uint8).reshape(7,30),
+        np.frombuffer(base64.b64decode(
+            "kY6QiouEfG5panJ/hImPlZiViZOUk5GLhISAgYeBi4WWnJR/fHNrdX6Ki4yOo6CLeI6UlpeQjIWCjYt/hYK0gW50lZN8l52i"
+            "p4yHvo98o4eWsLCopZF9oYd8gGyuh418vsKGvaucyIdstJJ/wLa727jNyohvkGN4f2Svn7N8pX9krpWNw3ljv6+RqpKwzop9"
+            "l7V9l31+fmBqdoFWbWlabWJifHBkeH90c2WIh31zc3Bmc1t1gHNnWmFoZmRjX2VrbnuCeXJydXaGiX1yaWpyZVpr"
+        ),np.uint8).reshape(7,30),
+        np.frombuffer(base64.b64decode(
+            "c25ycnJzc3N2gIF5a2pvbGpnaG57gn1yhXhYY2BfZnx6fXt7e3iBi32UlJGOi3NrVytCQURQb197eX+AdnJoZGWAh14rLk46"
+            "RF5YSn1yaE+DZ3pyfWZcK1yKiYlzYDqztdmzQi9BPEggDDM/JyREVHpSUs+X14eJkho0SmMeMTsxNElIPJRSN16Nc1d/wkFL"
+            "OSddmYuYeZXCrsaYyEhUMZLNYFBBsPWyoyxKpZKabW+gpFrR6apVj3I4notIS2VvleTR3J2kkES6S+CCUj+vnG2QdIKtWrkw"
+            "n9rWtpCpq31IpoBgbI5zZWrRRBishZeyM1gSdo0xyUKygUs6h718YER0iTbjScDHS0Y2QqLlaJhsUGOKdVZKpci51Hpt1bGv"
+            "XJSBOMQhiGRvSDSmtKOgsKNOtjFy0aCRcYG/xH+nwJRKinZ0XDU6PUExMTIyMCxBNCI3DU9GbWMqOUZOSz8sDTcxMjIzNC0o"
+            "OzpNWVJJSI54dm1/fHR4XplmVoSvi3yCX1J0hISZhHN/dHCOY3d6eGhyZXGHdZB8hJaBX1WQfHx9fX19fX17c3KDjZGNgXt6"
+            "enp6ent9f4GCbWtucHJ0dHR0dHZ2dYKNlpWWlQ=="
+        ),np.uint8).reshape(10,46),
+        np.frombuffer(base64.b64decode(
+            "f314dHBxcnR3e3x+fX17eWxHQEdLTERDbIK9wbeif1RRaJq1pIFtam19k6Cmo52Zn6Wrp3x4Z1hXYGFXVm96fHx9e3htQjpI"
+            "S0tCQmJhcXZyZk9MdGeer6WUi4RvbXuKlZNsa4CZpqh5cVZnp8C8oE1aa3Fyd3BuWDk5QERFQVRudaXEwpZOY7N3eIiGhIqO"
+            "jYh4aWpbVJt7fpileWVdq7WXiH48SVlZVF1JWlhPT1BVPEeJc6u8oY15S23LkXJiWVlmaGl4Y1daSWjWmXSEpHRZeMiIUT5H"
+            "TY68u4VGXr7Iwb+6wJROdYHKj3JqaVd617+4jV+Qt76FU2GztIqD4sqokqFzWYnBdEdRfonGvsK5U2zMpaXMn7LGXWWJx4J8"
+            "hoJqfcWPrb2Nw8C+uGFxw6BseOKgc4Gdd159xoZPecS22amUiURqyHh8vXuWzWdxfMeNa2tpX3S1bJLKpNKvl4VAVJqpkH/g"
+            "lVtxjXliZLqzj6LXr9GmgWQ2ZMNtcL5wis5xgHG4uZKCelNttGSJx5nKp4dqO0V9tsCI3bR/cnl/cVlop8XMwXuQu7qFQWSu"
+            "Y2ioanm8eaR2d6q9vaJPZKNjgrRrjrW1hVJvrbuaXYzAuJh8gXtqWVddXV9GS1hUTz47RyouRi8zUnOzlmxpbW1eSE5dSFNk"
+            "T1tmZFtTV2VpYVtdY2h4i4OAe3p1dXN8eXh0cnFuXEouO0BFRFjJ2KSXnaumjYiQkJubmKGal5aYnJ2bm5uanJmUlJOEg4CA"
+            "f4CAgIB/e3VqXl9UR0c/Rklk1tqlp7q6pJWcmpaWpayrpaump6enpqanqKmqqKSd"
+        ),np.uint8).reshape(12,52),
+    )
+
+    def chest_smoke(v,x,y):
+        # Require a column over this candidate, not the long blue boss bar.
+        b,g,r=cv.split(v.pic[max(0,y-80):y-21,x-48:x+49].astype(np.int16))
+        blue=(b-r>55)&(g-r>35)&(b>131)
+        column=blue[:,34:63].sum(axis=1)
+        return bool(((column>=5)&(blue.sum(axis=1)<49)).sum()>=10 and column.sum()>=105)
+
+    def chest_label(v,box,solo=False):
+        x1,y1,x2,y2=box
+        gray=v.gray[y1:y2,x1:x2]
+        best=None
+        for needle in _LABELS:
+            h,w=needle.shape
+            if gray.shape[0]<h or gray.shape[1]<w:
+                continue
+            _,score,_,(a,b)=cv.minMaxLoc(cv.matchTemplate(gray,needle,cv.TM_CCOEFF_NORMED))
+            if score<(.765 if solo else .56):
+                continue
+            x,y=x1+a+w//2,y1+b+h//2
+            if (gray[b:b+h,a:a+w]>160).sum()<11:
+                continue
+            if best is None or score>best[0]:
+                best=score,x,y-(36 if w<=30 else 41)
+        return best[1:] if best else None
+
+    def middle_signs(v,previous=None):
+        # The home-facing bridge fills the center of the view. Find a
+        # countdown OR a label first, then test for a second co-located cue.
+        if not v.wave_visible() or v.menu_open():
+            return None
+        cx,cy=previous or (640,195)
+        rx,ry=(90,72) if previous else (133,76)
+        x1,x2=max(465,cx-rx),min(815,cx+rx)
+        y1,y2=max(106,cy-ry),min(345,cy+ry)
+        area=v.gray[y1-22:y2+13,x1-22:x2+23]
+        _,score,_,(a,b)=cv.minMaxLoc(cv.matchTemplate(area,_TIMER,cv.TM_CCOEFF_NORMED))
+        x,y=x1+a,y1+b
+        if score>=.35 and countdown(v,x,y):
+            if chest_smoke(v,x,y):
+                return (x,y),"timer + smoke"
+            tag=chest_label(v,(x-38,y+20,x+38,y+61))
+            if tag and abs(tag[0]-x)<=10 and abs(tag[1]-y)<=13:
+                return (x,y),"timer + name"
+            if previous and abs(x-cx)<66 and abs(y-cy)<56:
+                return (x,y),"tracked timer"
+        tag=chest_label(v,(x1-20,y1+27,x2+20,y2+51),solo=True)
+        if tag and chest_smoke(v,*tag):
+            return tag,"name + smoke"
+        # A known moving chest may be partly covered by the boss banner.
+        if previous:
+            point=covered_middle(v,previous)
+            if point:
+                return point,"tracked lower rim"
+        return None
+
     def forward_timer(v, previous=None):
         # Only used from the mounted, front-facing lookout. The first sighting
         # needs the plume too. Boss bars can cover it as we move closer.
@@ -28814,8 +29131,14 @@ def _defense_events():
         area=v.gray[top:cy+dy+13,left:cx+dx+23]
         _,s,_,(a,b)=cv.minMaxLoc(cv.matchTemplate(area,_TIMER,cv.TM_CCOEFF_NORMED))
         x,y=left+a+22,top+b+22
-        if s<.49 or abs(x-640)>168 or not 103<=y<=330:
+        if s<.39 or abs(x-640)>168 or not 103<=y<=330:
             return None
+        if s<.49 and (not previous or s<.43):
+            # The rim can change color on hover. Require clean digits and
+            # a nearly complete dark ring for a weaker template match.
+            tile=v.gray[y-22:y+23,x-22:x+23]
+            if (tile[RING]<81).mean()<.90 or (tile[15:30,8:37]>177).sum()<65:
+                return None
         if not countdown(v,x,y):
             return None
         if previous is None:
@@ -29222,6 +29545,9 @@ def _defense_events():
         church_target=church_target,
         church_in_range=church_in_range,
         forward_timer=forward_timer,
+        middle_signs=middle_signs,
+        chest_label=chest_label,
+        chest_smoke=chest_smoke,
         covered_middle=covered_middle,
         middle_in_range=middle_in_range,
         bridge_hit=bridge_hit,
@@ -30306,6 +30632,9 @@ def _defense_runtime():
         raise Returned()
 
 
+    class AttackUnclear(UnclearView):
+        """The sword is obscured or has not changed after a confirmed toggle."""
+
     class CameraUnclear(Halt):
         """Only a missed landmark can fall back to a search without a direction."""
 
@@ -30808,6 +31137,8 @@ def _defense_runtime():
             self.retreat_views = []
             self.returned = False
             self.spawn_defended = False
+            self.visible_target = None
+            self.back_ride = False
             self.near = None
             self.left_pair = False
             self.right_bridge = False
@@ -31179,7 +31510,6 @@ def _defense_runtime():
             self.aligned = False
             self.sky_history=[]
             self.at_lookout=False
-            self.gate_seen=None
             self.retreat_wave = 0
             self.expected_wave = 5
             self.resume_lookout = self.sync_guards = False
@@ -31400,7 +31730,7 @@ def _defense_runtime():
                     sword=v.sword()
                     if sword is not None:
                         return "on" if sword else "off"
-            current=self.wait(state,2.5,"Cannot confirm Auto Attack.",.05)
+            current=self.wait(state,2.5,"Cannot confirm Auto Attack.",.05,AttackUnclear)
             if enabled and trip is not None and (self.hunt is not trip or
                     not self.active() or trip.remaining!=remaining):
                 return False
@@ -31411,8 +31741,8 @@ def _defense_runtime():
                 io.tap("t")
                 # A missed picture is different from a confirmed unchanged
                 # switch. Never retry T or send Retreat on an unknown.
-                class Unconfirmed(UnclearView):
-                    pass
+                class Unconfirmed(AttackUnclear):
+                    sent=True
                 last=None
                 def confirmed(v):
                     nonlocal last
@@ -31436,7 +31766,7 @@ def _defense_runtime():
                             return True
                     if last==current:
                         raise
-                    raise UnclearView("Could not confirm Auto Attack "+wanted+" after T. No second T sent.") from None
+                    raise Unconfirmed("Could not confirm Auto Attack "+wanted+" after T. No second T sent.") from None
             io.log("Auto Attack "+wanted+".")
             return True
 
@@ -31471,8 +31801,28 @@ def _defense_runtime():
         def reset_here(self):
             self.at_lookout=False
             self.io.release()
-            self.wait(lambda v: v.wave_visible() and not events.retry(v), 6,
-                      "No clear Defense view to reset from.")
+            def clear_view():
+                self.wait(lambda v: v.wave_visible() and not events.retry(v) and not v.menu_open(),6,
+                          "No clear Defense view to reset from.")
+            clear_view()
+            h=self.hunt
+            if h and not h.remaining and self.io.now()<h.end and self.io.now()-h.last_reward>=.65:
+                v=self.io.look()
+                if self.hunt is h and v.wave_visible() and self.on_pass(v,not h.lane) is not None:
+                    clear_view()
+            if self.active() and self.io.now()-h.last_reward>.3:
+                # Also cover a late countdown while the reset was being prepared.
+                # Scope pursuit to a live hunt. No movement behind menu overlays.
+                v=self.io.look()
+                if self.hunt is h and self.active() and v.wave_visible() and not v.menu_open():
+                    front=self.front_chest(v) if not h.lane else None
+                    target=None if front else self.overhead_target(v)
+                    if front:
+                        self.follow_front(h,front)
+                    elif target:
+                        self.finish_visible(h,target)
+                    if front or target:
+                        clear_view()
             self.return_to_spawn()
 
         def prepare(self,first=False):
@@ -31493,7 +31843,7 @@ def _defense_runtime():
             if h and h.wave==self.retreat_wave and not self.active() and h.remaining:
                 h.returned=True
             wanted=not self.protected()
-            if attack!=wanted:
+            if attack!=wanted and not (self.active() and h.wave<=15):
                 self.io.tap("t")
                 def adjusted(v):
                     state=controls(v)
@@ -31614,6 +31964,10 @@ def _defense_runtime():
                 v=self.io.look()
                 if self.hunt is not h or not self.active():
                     return
+                if view=="home" and h.expected>1:
+                    hit=events.middle_signs(v)
+                    if hit:
+                        h.front_seen=hit
                 current=marks(v)
                 # A plume may disappear for a frame. Count each previous point
                 # at most once when two marks are close together.
@@ -31624,158 +31978,122 @@ def _defense_runtime():
                         return
                 samples.append(current)
 
-        def bridge_target(self,v):
-            point=events.forward_timer(v)
-            if not point:
-                return None
-            x,y=point
-            gate=events.far_gate(v)
-            # A timer can cover one flag. Only reuse a pair from the same
-            # stationary lookout just before glitter, never after an arrow.
-            if not gate and self.gate_seen and self.io.now()-self.gate_seen[0]<3:
-                gate=self.gate_seen[1]
-            if gate:
-                center,radius=gate
-                if abs(x-center)<=radius+5 and abs(center-640)<=100:
-                    return point
-            else:
-                center=v.crystal_x() or v.bridge_x()
-                # The crystal is behind the bridge. After the sweep a chest
-                # at its near end can line up with the rider more closely.
-                on_road=abs(x-640)<=32 and center and abs(x-center)<=88
-                if center and abs(center-640)<=85 and (abs(x-center)<=70 or on_road):
-                    # The boss bar can hide the bridge
-                    # between the initial sighting and the final timer check.
-                    if self.at_lookout and self.active() and y<=179:
-                        self.gate_seen=(self.io.now(),(center,65))
-                    return point
+        @staticmethod
+        def front_chest(v,previous=None):
+            hit=events.middle_signs(v,previous)
+            return hit[0] if hit else None
 
-        def recover_middle(self,h,before,initial,point):
-            # The wave banner can cover the moving timer for almost a second.
-            # Stay still. Only a repeated view of the same close chest can call T.
+        def middle_scan(self,h):
+            # Sample a half-second from a settled front view. Never join
+            # cues from different angles or from opposite sides of a lane.
             io=self.io
-            pending=None
-            stop=min(h.end,io.now()+(2.2 if h.wave<20 else 1.4))
-            while self.hunt is h and h.remaining==before and io.now()<stop:
-                io.pause(min(.06,stop-io.now()))
+            until=min(h.end,io.now()+.50)
+            last=None
+            seen=0
+            while io.now()<until and h is self.hunt and self.active():
                 v=io.look()
-                if self.hunt is not h or h.remaining!=before or not self.active():
-                    return
-                target=events.forward_timer(v,point)
-                if (not target or max(abs(a-b) for a,b in zip(target,point))>36
-                        or not events.middle_in_range(v,initial,target)):
-                    pending=None
-                    continue
-                if pending and max(abs(a-b) for a,b in zip(target,pending))<=8:
-                    io.log("Middle chest back in view and close. Waiting for Gems.")
-                    self.attack_pause(h,8.,confirmed=True)
-                    return
-                pending=target
+                if self.hunt is not h or not self.active() or v.menu_open():
+                    return None
+                hit=events.middle_signs(v)
+                if hit:
+                    p,signals=hit
+                    seen=seen+1 if last and abs(p[0]-last[0])<=35 and abs(p[1]-last[1])<=28 else 1
+                    last=p
+                    if seen>=2 and until-io.now()<=.14:
+                        io.log("Middle chest confirmed by "+signals+".")
+                        return p
+                io.pause(max(0,min(.043,until-io.now())))
+            if last:
+                io.log("Brief Middle chest sighting by "+signals+".")
+            return last
+
+        def follow_front(self,h,point):
+            # Used from both ends of the middle road. Keep movement time
+            # separate from pauses so a return ride never adds the approach twice.
+            io=self.io
+            old_lane,old_route=h.lane,self.on_route
+            h.lane="middle"
+            self.on_route=True
+            before=h.remaining
+            initial=point
+            usual=2. if h.wave in (5,10) else 1.5
+            ridden=missing=0.
+            io.release()
+            io.spot(h)
+            try:
+                while h is self.hunt and h.remaining==before and self.active():
+                    v=io.look()
+                    if h is not self.hunt or h.remaining!=before or not self.active():
+                        break
+                    if not v.wave_visible() or v.menu_open():
+                        break
+                    target=self.front_chest(v,point)
+                    if target:
+                        point=target
+                        missing=0.
+                    hit=events.bridge_hit(v,point)
+                    # On the way back the lid can already be at the rider's feet.
+                    # Allow for zoom: a high timer can move UP into the boss bar.
+                    close=hit or (target and (point[1]>=230 or
+                            events.middle_in_range(v,initial,point) or
+                            (ridden>=usual and (point[1]>=208 or
+                             point[1]-initial[1]>=12 or ridden>=usual+1.))))
+                    if close:
+                        io.log("Middle chest close. Waiting for Gems.")
+                        self.attack_pause(h,6.5,confirmed=True)
+                        if self.hunt is not h or not self.active() or h.remaining!=before:
+                            break
+                        # No payment yet. Try a small step if still looking at it.
+                        v=io.look()
+                        if (h is not self.hunt or h.remaining!=before or not self.active()
+                                or not v.wave_visible() or v.menu_open()):
+                            break
+                        if not self.front_chest(v,point):
+                            break
+                    if not target and missing>=1.:
+                        # The horse reached the last sighting. The timer may
+                        # be behind the boss bar. Stop and fight even then.
+                        self.attack_pause(h,8.,confirmed=True)
+                        break
+                    step=min(.125,h.end-io.now())
+                    if step<=0:
+                        break
+                    if not target:
+                        if not missing:
+                            io.log("Middle timer obscured. Continuing W for one second while tracking it.")
+                        missing+=step
+                    io.hold(("w",),step)
+                    ridden+=step
+                    if ridden==usual and not close:
+                        io.log("Middle chest still ahead. Continuing W in short steps.")
+                if h is self.hunt and h.remaining==before and self.active():
+                    io.log("No Middle reward confirmed. Keeping it on the route list.")
+                return ridden
+            finally:
+                io.release()
+                h.lane=old_lane
+                self.on_route=old_route
 
         def direct_middle(self):
             io,h=self.io,self.hunt
-            if (not self.at_lookout or not self.active() or h.wave not in (5,10,15,20,25,30)
-                    or h.end-io.now()<9):
+            if not self.at_lookout or not self.active():
                 return False
-            # The timer grows in over the first few frames. Keep the original
-            # sky for the other chest, and never turn during this check.
-            until=io.now()+.62
-            last=None
-            while io.now()<until:
-                v=io.look()
-                if self.hunt is not h or not self.active():
-                    return False
-                p=self.bridge_target(v)
-                if p and last and abs(p[0]-last[0])<=12 and abs(p[1]-last[1])<=8:
-                    break
-                last=p
-                io.pause(.065)
-            else:
+            point=self.middle_scan(h)
+            prior=getattr(h,"front_seen",None)
+            h.front_seen=None
+            if not point and prior and self.hunt is h and self.active():
+                point,signals=prior
+                io.log("Using Middle sighting before the turn, "+signals+".")
+            if not point:
                 return False
+            # Multiple chests already had two home views and a side sweep.
             h.remember(["middle"])
-            if h.remaining>1:
-                self.take_look("home")
             if self.hunt is not h or not self.active():
-                return False
-            point=self.bridge_target(io.look())
-            if not point or abs(point[0]-p[0])>16 or abs(point[1]-p[1])>12:
                 return False
             io.log("Middle bridge chest straight ahead. Riding W from the lookout.")
             self.at_lookout=False
-            before=h.remaining
-            h.lane="middle"
-            io.spot(h)
-            self.on_route=True
-            initial=point
-            high_timer=initial[1]<=179
-            usual=8 if h.wave in (5,10) else 6
-            try:
-                # Unlike the overhead paths, a distant timer here can already
-                # look centered. Approach in short steps and recheck between
-                # them. Stop on hits, a pickup or loss of the tracked target.
-                for step in range(usual+4):
-                    if h is not self.hunt or not self.active() or h.remaining!=before:
-                        return True
-                    if h.end-io.now()<1:
-                        break
-                    io.hold(("w",),.25)
-                    limit=io.now()+.38
-                    while True:
-                        v=io.look()
-                        if h is not self.hunt or not self.active() or h.remaining!=before:
-                            return True
-                        target=events.forward_timer(v,point)
-                        if high_timer and not target:
-                            target=events.covered_middle(v,point)
-                        if target or io.now()>=limit:
-                            break
-                        io.pause(.06)
-                    if not target:
-                        # The wave announcement can cover a live timer even
-                        # after the boss dies. Recheck the same timer and lid
-                        # while stationary before giving up the direct ride.
-                        if h.wave<20 and v.wave_visible() and events.bridge_hit(v,point):
-                            self.attack_pause(h,6.5)
-                        elif step and (h.wave<20 or self.protected()):
-                            self.recover_middle(h,before,initial,point)
-                        break
-                    point=target
-                    moved=abs(point[0]-initial[0])>=6 or abs(point[1]-initial[1])>=4
-                    hit=events.bridge_hit(v,point)
-                    if not moved and not hit and step>=7:
-                        break
-                    enough=step+1>=usual and moved
-                    # With the wide camera a close chest drops toward the
-                    # player. With the closer camera the timer can instead
-                    # rise into the boss bar. Check before each extra step.
-                    if enough and not hit and step+1<usual+4:
-                        ahead=point[1]<min(208,initial[1]+12)
-                        if high_timer:
-                            lower=events.covered_middle(v,point)
-                            ahead=(point[1]<=initial[1]+4 and lower and
-                                   max(abs(a-b) for a,b in zip(lower,point))<=6)
-                        if ahead:
-                            if step+1==usual:
-                                io.log("Middle chest still ahead. Continuing W in short steps.")
-                            continue
-                    if hit or enough:
-                        io.log("Middle chest close. Waiting for Gems.")
-                        self.attack_pause(h,6.5,confirmed=True)
-                        break
-                if h is self.hunt and h.remaining==before and self.active():
-                    # Credit a late reward, but never enable Attack from a
-                    # missing marker or infer a pickup from its disappearance.
-                    stop=min(h.end,io.now()+1.)
-                    while io.now()<stop and self.hunt is h and h.remaining==before:
-                        io.look()
-                        io.pause(.08)
-                    if h is self.hunt and h.remaining==before:
-                        io.log("No Middle reward confirmed. Keeping it on the route list.")
-                return True
-            finally:
-                io.release()
-                self.on_route=False
-                h.lane=None
+            self.follow_front(h,point)
+            return True
 
         def survey(self):
             h,io=self.hunt,self.io
@@ -31786,12 +32104,10 @@ def _defense_runtime():
                 if not self.direct_middle() and self.hunt is h:
                     self.scan()
                 return
-            self.gate_seen=None
             self.scan()
             if self.hunt is not h or not self.active():
                 return
-            # Undo the last Right turn. Only fresh, aligned countdown readings
-            # from this view may start W. Never walk on a remembered side angle.
+            # Undo the last Right turn before looking for a forward timer.
             self.wait(lambda v:v.wave_visible(),4,"No game view after the camera sweep.",.07)
             if self.hunt is not h or not self.active():
                 return
@@ -31831,30 +32147,48 @@ def _defense_runtime():
             io.log("Pausing on the recorded path for Auto Attack.")
             start=io.now()
             limit=min(trip.end,start+seconds)
-            # A nearby chest can still be taking hits when the usual stop ends.
-            # Renew the wait on its timer, allowing for flashes and a late payout.
-            # If nothing is in reach, keep the short stop and resume the route.
-            cap=min(trip.end,start+10.)
+            # Keep a visible target through the original hunt deadline.
+            # A hidden target gets time for the blue balance to settle.
+            cap=trip.end
             anchor=candidate=None
+            # Before the first late boss, the team already attacks throughout.
+            # The hunt must never toggle it on Waves 5, 10 or 15.
+            late=trip.wave>=20
             quiet=self.protected()
             close_pair=trip.near==trip.lane=="right" and trip.bridge_after_near
             near_stop=near_stop and quiet
             last_seen=-1.
-            checked_sword=False
+            next_sword=start+1.
             if near_stop and not confirmed:
                 io.log("Rechecking the nearby "+trip.lane+" chest before using Auto Attack.")
 
+            toggle_pending=False
             def enable():
-                nonlocal limit,cap
-                on=self.set_attack(True,trip,before)
+                nonlocal limit,cap,toggle_pending
+                if not late:
+                    return True
+                if toggle_pending:
+                    return False
+                try:
+                    on=self.set_attack(True,trip,before)
+                except AttackUnclear as exc:
+                    # A covered sword is not a navigation failure. Stay with
+                    # this target and recheck instead of entering reset recovery.
+                    # A complete T + retry has already been attempted. Do
+                    # not send another pair on the same unchanged sword.
+                    toggle_pending=getattr(exc,"sent",False)
+                    io.log(str(exc)+" Watching the chest and rechecking the sword.")
+                    return False
                 if on and (close_pair or near_stop):
                     # Time spent verifying the sword is not time spent fighting.
                     # Leave promptly on payment, even with a slow first kill.
-                    cap=limit=min(trip.end,start+13.,io.now()+11.5)
+                    limit=min(trip.end,start+13.,io.now()+11.5)
+                elif on and late:
+                    limit=min(cap,max(limit,io.now()+seconds))
                 return on
 
             attacking=False
-            if quiet and confirmed:
+            if confirmed:
                 attacking=enable()
             while trip is self.hunt and trip.active(io.now()) and trip.remaining==before:
                 if io.now()>=limit:
@@ -31862,15 +32196,25 @@ def _defense_runtime():
                 v=io.look()
                 if trip.remaining!=before or trip is not self.hunt:
                     break
-                if attacking and not checked_sword and io.now()-start>=1. and v.wave_visible():
+                if late and (confirmed or anchor or attacking) and io.now()>=next_sword and v.wave_visible():
                     sword=v.sword()
-                    checked_sword=sword is not None
-                    if sword is False:
+                    next_sword=io.now()+(.65 if sword is not None else .12)
+                    if sword is True:
+                        attacking=True
+                        toggle_pending=False
+                    elif sword is False and not toggle_pending:
                         io.log("Sword looks off during the fight. Verifying Auto Attack.")
-                        attacking=self.set_attack(True,trip,before,retry=False)
+                        attacking=enable()
+                        next_sword=io.now()+.65
                         continue
-                if (limit<cap or (quiet and not attacking)) and v.wave_visible():
+                if (limit<cap or not attacking) and v.wave_visible():
                     points=events.chests(v)
+                    if confirmed and limit-io.now()<1.2:
+                        live=self.overhead_target(v)
+                        if trip.lane=="middle" and not live:
+                            live=self.front_chest(v)
+                        if live and self.close_enough(v,live):
+                            limit=min(cap,max(limit,io.now()+2.5))
                     if near_stop and not attacking:
                         # A moving camera can hide the timer rim behind the HUD.
                         # An isolated number, smoke alone or the route name never
@@ -31906,7 +32250,7 @@ def _defense_runtime():
                                 break
                             anchor=x,y
                             io.spot(trip)
-                            if quiet and not attacking:
+                            if not attacking and not confirmed:
                                 attacking=enable()
                         if abs(x-anchor[0])<=55 and abs(y-anchor[1])<=55:
                             limit=min(cap,max(limit,io.now()+4.))
@@ -31919,8 +32263,18 @@ def _defense_runtime():
                 else:
                     io.log("No stable chest in range on "+trip.lane+". Auto Attack left off.")
             # Don't take an enabled sword into the next leg of a late hunt.
-            if attacking and self.protected():
-                self.set_attack(False,trip)
+            if late and attacking and self.protected() and self.hunt is trip and self.active():
+                try:
+                    self.set_attack(False,trip)
+                except AttackUnclear as exc:
+                    # Re-read before trying Off again. Never reset the
+                    # character because of a sword verification failure.
+                    io.log(str(exc)+" Rechecking before the next ride.")
+                    if self.hunt is trip and self.active() and self.protected():
+                        try:
+                            self.set_attack(False,trip)
+                        except AttackUnclear as again:
+                            io.log(str(again)+" Continuing the hunt and checking at the next chest.")
 
         def drive(self, route, hunting=False, watch_break=None):
             io=self.io
@@ -31933,7 +32287,6 @@ def _defense_runtime():
             end=next_check=io.now()
             self.on_route=True
             last_timer=None
-            bridge_seen=None
             last_pause=-100
             last_count=trip.remaining if hunting else 0
             offsets=[]
@@ -31944,6 +32297,7 @@ def _defense_runtime():
             skip_yard=False
             yard_waited=False
             yard_seen=None
+            approaching=None
             right_ahead=False
             borrowed=0.
             # The previous key must not remain down during a screen read at
@@ -32028,7 +32382,7 @@ def _defense_runtime():
                         # Back on the road. The previous chest's pause must
                         # not prevent a fresh stop just ahead on the bridge.
                         last_pause=-100
-                        last_timer=bridge_seen=None
+                        last_timer=None
                         io.log("Church paid. Continuing Left to the bridge.")
                     # Omit the trip to Church and its wait as a pair. The
                     # recorded A back is longer than D out. Keep that difference
@@ -32116,7 +32470,7 @@ def _defense_runtime():
                                 end+=elapsed
                             else:
                                 margin=min(.18,max(.085,elapsed+.025))
-                            next_check=io.now()+.075
+                            next_check=io.now()+(.045 if self.hunt and io.now()<self.hunt.end else .075)
                             if not v.wave_visible():
                                 if side and side.covered is not None:
                                     continue
@@ -32133,6 +32487,16 @@ def _defense_runtime():
                                 io.pause(.1)
                                 end+=io.now()-before
                                 continue
+                            if not hunting and self.hunt and io.now()<self.hunt.end:
+                                before=io.now()
+                                moved=self.on_pass(v,straight_middle)
+                                if moved is not None:
+                                    if not started:
+                                        started=True
+                                        end=before+seconds
+                                    end+=io.now()-before-moved
+                                    next_check=io.now()
+                                    continue
                             if (watch_break is not None and self.hunt is watch_break
                                     and started and self.card_wave!=15
                                     and events.wave15_broken(v) and not v.spawn()):
@@ -32150,7 +32514,7 @@ def _defense_runtime():
                                         last_pause=-100
                                         last_count=trip.remaining
                                         trip.near=None
-                                    last_timer=bridge_seen=None
+                                    last_timer=None
                                 if route==ROUTES["left"] and i==5 and (trip.left_pair or trip.remaining==1):
                                     target=events.church_target(v)
                                     if target and church_seen and max(abs(a-b) for a,b in zip(target,church_seen))<75:
@@ -32193,6 +32557,10 @@ def _defense_runtime():
                                 # A timer can pass behind the boss bar. Compare the
                                 # box positions, not the height of two different labels.
                                 timers=events.chests(v)
+                                if trip.lane=="middle" and not timers:
+                                    forward=events.forward_timer(v)
+                                    if forward:
+                                        timers=[forward]
                                 if skip_lamps and i==14 and not timers:
                                     close=events.church_in_range(v)
                                     if close:
@@ -32206,45 +32574,38 @@ def _defense_runtime():
                                     nearby_until=io.now()+.45
                                 points=[(x,y+80) for x,y in timers if events.in_reach((x,y))]
                                 marker=events.bridge_chest(v) if not points or any(y<285 for x,y in points) else None
-                                # A readable timer plus a separate matching label and
-                                # plume or hit flash is enough on a fast crossing.
-                                paired=marker and any(abs(x-marker[0])<30 and abs(y-marker[1])<32
-                                                      for x,y in points)
+                                if not points and not marker:
+                                    extra=self.close_marker(v)
+                                    if extra:
+                                        points=[(extra[0],extra[1]+80)]
                                 if marker and not points:
                                     points=[marker]
+                                # A lid can disappear behind a beam just before
+                                # reaching the rider. Brake on the projected crossing.
+                                if points or not self.protected() or not keys or io.now()-trip.last_reward<.65:
+                                    approaching=None
+                                elif timers:
+                                    x,y=min(timers,key=lambda p:(p[0]-640)**2+(p[1]-280)**2)
+                                    dx,dy=x-640,y-280
+                                    toward=dx*(("d" in keys)-("a" in keys))+dy*(("s" in keys)-("w" in keys))
+                                    approaching=(io.now(),x,y) if toward>140 and dx*dx+dy*dy<=365**2 else None
+                                elif approaching:
+                                    when,x,y=approaching
+                                    if io.now()-when>=.14:
+                                        if io.now()-when<=.65:
+                                            io.log("Nearby timer hidden. Trying Auto Attack at the last sighting.")
+                                            points=[(x,y+80)]
+                                        approaching=None
                                 if (route==ROUTES["right"] and trip.wave==15 and i>=6
                                         and (timers or marker or (i==9 and events.right_yard_hit(v)))):
                                     right_ahead=True
-                                point=min(points,key=lambda p:(p[0]-640)**2+(p[1]-360)**2) if points else None
-                                steady=(point and last_timer and abs(last_timer[0]-point[0])<117
-                                        and abs(last_timer[1]-point[1])<117)
-                                # Crossing the boss bar briefly hides both readings.
-                                # Carry only a close, confirmed tag through that gap.
-                                if paired:
-                                    steady=True
-                                if point and bridge_seen and io.now()-bridge_seen[0]<=.46:
-                                    _,bx,by=bridge_seen
-                                    steady=steady or (abs(point[0]-bx)<160 and abs(point[1]-by)<160)
-                                if marker:
-                                    if side:
-                                        nearby_until=io.now()+.45
-                                    bridge_seen=io.now(),marker[0],marker[1]
-                                    next_check=min(next_check,io.now()+.02)
-                                # A second chest can pass under a bridge beam before
-                                # the next moving read. Brake for a fresh close timer
-                                # after a payout and confirm again before using T.
-                                following=(later and keys and last_timer is None and points and
-                                           any(events.in_reach(p) and events.countdown(v,*p)
-                                               for p in timers))
-                                last_timer=point
-                                if side and (side.revealed or following) and point and not steady:
-                                    # Recheck the new timer before riding past it.
+                                point=min(points,key=lambda p:(p[0]-640)**2+(p[1]-360)**2,default=None)
+                                # These are already chest-specific observations. Brake
+                                # on the first in-range frame, even on a fast crossing.
+                                steady=point is not None and io.now()-trip.last_reward>=.65
+                                if steady:
                                     io.release()
-                                    before=io.now()
-                                    io.pause(max(0,min(.045,trip.end-before)))
-                                    end+=io.now()-before
-                                    next_check=io.now()
-                                    continue
+                                last_timer=point
                                 # Preserve the roof stop on the two side roads.
                                 # Middle needs actual chest evidence, never a
                                 # fixed stop based only on elapsed riding time.
@@ -32260,7 +32621,7 @@ def _defense_runtime():
                                                 abs(a-b) for a,b in zip(lid,yard_seen))<=16
                                             next_check=min(next_check,io.now()+.04)
                                         yard_seen=lid
-                                if yard or ((steady or at_side) and io.now()-last_pause>5):
+                                if yard or steady or (at_side and io.now()-last_pause>5):
                                     if yard:
                                         yard_waited=True
                                         io.log("Right yard chest confirmed. Waiting for Gems.")
@@ -32273,19 +32634,21 @@ def _defense_runtime():
                                     # bar while the team finishes its last attacks.
                                     bridge=steady and (marker is not None or point[1]<=285)
                                     longer=bridge or trip.lane=="middle" or yard or (at_side and trip.bridge_after_near)
-                                    wait_time=6.5 if longer else 4.2
+                                    wait_time=9. if self.protected() else (6.5 if longer else 4.2)
                                     if self.protected() and (yard or (steady and trip.cleared.get(trip.lane))
                                                              or (at_side and trip.bridge_after_near)):
                                         # The first late chest took nine seconds. Timber
                                         # can hide the second timer during the fight.
                                         wait_time=10.
                                     if at_side:
-                                        self.attack_pause(trip,wait_time,confirmed=bool(steady or yard),near_stop=True)
+                                        # The close spawn sighting was made before the pan.
+                                        # Do not demand a second look through the roof.
+                                        self.attack_pause(trip,wait_time,confirmed=True,near_stop=True)
                                     else:
-                                        self.attack_pause(trip,wait_time,confirmed=bool(steady or yard))
+                                        self.attack_pause(trip,wait_time,confirmed=True)
                                     end+=io.now()-before
                                     next_check=io.now()
-                                    bridge_seen=last_timer=None
+                                    last_timer=None
                                     if trip.remaining!=last_count:
                                         # The five-second retry delay belongs to an
                                         # unpaid stop only. Credit handles duplicate Gems.
@@ -32337,82 +32700,204 @@ def _defense_runtime():
                     v=uncover()
                     if v is not None and not finished() and v.wave_visible() and (
                             any(events.in_reach(p) for p in events.chests(v)) or events.bridge_chest(v)):
-                        self.attack_pause(trip,4.2)
+                        self.attack_pause(trip,4.2,confirmed=True)
             finally:
                 io.release()
                 self.on_route=False
                 if side:
                     side.clear_target()
 
+        @staticmethod
+        def close_marker(v):
+            # Some lids only appear at the edge of the team bar, and the
+            # hovering name can replace the usual countdown outline.
+            return (events.next_timer(v,None,near=True) or
+                    events.right_yard_chest(v) or events.lamp_chest(v) or
+                    events.right_lock(v,False))
+
+        @staticmethod
+        def overhead_target(v):
+            if not v.wave_visible() or v.menu_open():
+                return None
+            points=events.chests(v)
+            if not any(events.in_reach(p) for p in points):
+                extra=events.bridge_chest(v) or Defense.close_marker(v)
+                if extra:
+                    return extra
+            return min(points,key=lambda p:(p[0]-640)**2+(p[1]-280)**2,default=None)
+
+        @staticmethod
+        def close_enough(v,point):
+            return events.in_reach(point) or point==events.right_yard_chest(v) or point==events.lamp_chest(v)
+
+        def on_pass(self,v,forward):
+            # A completed route or expected count does not erase a live
+            # countdown. Only the original clock limits this extra check.
+            h,io=self.hunt,self.io
+            if not h or io.now()>=h.end or io.now()-h.last_reward<.65 or v.menu_open():
+                return None
+            front=self.front_chest(v) if forward else None
+            near=None if front else self.overhead_target(v)
+            # A horizontal view compresses depth. The statue can overlap
+            # an entire distant side bridge. Use the frontal track until
+            # a passing lid or countdown drops down beside the rider.
+            if forward and near and near[1]<280:
+                return None
+            if not front and (not near or not self.close_enough(v,near)):
+                return None
+            io.release()
+            lane=h.lane
+            if not lane:
+                h.lane="middle" if forward else ("left" if near[0]<640 else "right")
+            extra=h.remaining==0
+            if extra:
+                io.log("Chest still visible. Checking it before leaving.")
+                h.remaining=1
+            try:
+                if front:
+                    return self.follow_front(h,front)
+                self.attack_pause(h,8.,confirmed=True)
+                return 0.
+            finally:
+                if extra:
+                    h.remaining=0
+                h.lane=lane
+                io.release()
+
+        def finish_visible(self,h,point=None):
+            # The path ended, changed lanes, or lost its landmarks. Approach a
+            # visible target in screen coordinates before spending a reset.
+            io=self.io
+            io.release()
+            old_route=self.on_route
+            self.on_route=True
+            missing=0.
+            keys=""
+            try:
+                while self.hunt is h and self.active():
+                    v=io.look()
+                    if self.hunt is not h or not self.active() or not v.wave_visible() or v.menu_open():
+                        return
+                    target=self.overhead_target(v)
+                    if target:
+                        point=target
+                        missing=0.
+                    if not point:
+                        return
+                    x,y=point
+                    if not keys or target:
+                        dx,dy=x-640,y-280
+                        keys=("d" if dx>0 else "a") if abs(dx)>abs(dy)*.52 else ""
+                        if abs(dy)>abs(dx)*.52:
+                            keys+="s" if dy>0 else "w"
+                    if target and self.close_enough(v,target):
+                        before=h.remaining
+                        self.attack_pause(h,6.5,confirmed=True)
+                        if self.hunt is not h or not self.active():
+                            return
+                        if h.remaining!=before:
+                            point=None
+                            keys=""
+                            io.pause(.18)
+                            continue
+                        # Nudge closer on an unpaid stop only if still visible.
+                        v=io.look()
+                        if self.hunt is not h or h.remaining!=before or not self.active():
+                            return
+                        if not self.overhead_target(v):
+                            return
+                        if max(abs(dx),abs(dy))<70:
+                            continue
+                    if not target and missing>=1.:
+                        self.attack_pause(h,8.,confirmed=True)
+                        return
+                    step=min(.125,h.end-io.now())
+                    if step<=0 or not keys:
+                        return
+                    if not target:
+                        missing+=step
+                    io.hold(tuple(keys),step)
+            finally:
+                self.on_route=old_route
+                io.release()
+
         def start_route(self,h):
             io=self.io
-            for attempt in range(2):
-                if self.hunt is not h or h.end-io.now()<4 or not self.active():
-                    return None
-                self.prepare()
-                if self.hunt is not h or h.end-io.now()<=3.6 or not self.active():
-                    return None
-                # Here the camera still faces out from spawn. Get a second opinion
-                # before zooming out hides the bridge behind the roof or timer.
-                first=io.look()
-                io.pause(.05)
-                second=io.look()
+            h.visible_target=None
+            if self.hunt is not h or h.end-io.now()<4 or not self.active():
+                return None
+            self.prepare()
+            if self.hunt is not h or h.end-io.now()<=3.6 or not self.active():
+                return None
+            # Here the camera still faces out from spawn. Get a second opinion
+            # before zooming out hides the bridge behind the roof or timer.
+            first=io.look()
+            io.pause(.05)
+            second=io.look()
+            if self.hunt is not h or not self.active():
+                return None
+            h.confirm_spawn(first,second)
+            if h.left_pair:
+                io.log("Two Left chests confirmed at spawn. Church and bridge.")
+            elif h.near:
+                io.log("Seen from spawn: "+h.near+".")
+            if first.wide_spawn() and second.wide_spawn():
+                io.log("Already zoomed out. Panning only.")
+                io.overhead(already_wide=True)
+            else:
+                wide=io.overhead()
                 if self.hunt is not h or not self.active():
                     return None
-                h.confirm_spawn(first,second)
-                if h.left_pair:
-                    io.log("Two Left chests confirmed at spawn. Church and bridge.")
-                elif h.near:
-                    io.log("Seen from spawn: "+h.near+".")
-                if first.wide_spawn() and second.wide_spawn():
-                    io.log("Already zoomed out. Panning only.")
-                    io.overhead(already_wide=True)
-                else:
-                    wide=io.overhead()
-                    if self.hunt is not h or not self.active():
-                        return None
-                    if wide and h.near=="left" and h.remaining==1:
-                        # The Church timer looks close before the first zoom.
-                        # Repeated smoke over the statue puts it farther up the road.
-                        if all(frame.wide_spawn() and any(side=="left" and 342<=x<=433
-                               for side,x in events.spawn_smoke(frame)) for frame in wide):
-                            h.near=None
-                            io.log("Church ahead. Skipping the near Left stop.")
-                    if wide and not h.near and not h.left_pair:
-                        h.confirm_spawn(*wide)
-                        if h.right_bridge or h.left_bridge:
-                            side="Right" if h.right_bridge else "Left"
-                            io.log(side+" bridge confirmed after zoom.")
-                # Check the actual road after mouse release, again after settling.
-                # Two consecutive views protect against a delayed camera jump.
-                until=min(io.now()+1.6,h.end)
-                aligned=False
-                while io.now()<until:
-                    io.pause(.065)
-                    v=io.look()
-                    if self.hunt is not h or not self.active():
-                        return None
-                    good=v.camera_status()=="ready" and events.road_aligned(v)
-                    if good and aligned:
-                        io.log("Spawn road facing forward. Checking nearby chests.")
-                        lock=events.right_lock(v,True)
-                        if lock:
-                            last=events.right_lock(aligned,True)
-                            if last and max(abs(a-b) for a,b in zip(lock,last))<=16:
-                                h.from_spawn("right")
-                                if h.near=="right":
-                                    io.log("Close Right chest confirmed at the screen edge.")
-                                    if h.confirm_right_pair():
-                                        h.right_bridge=False
-                                        h.bridge_after_near=h.remaining==2
-                                        io.log("Near Right and Right bridge confirmed on separate views.")
-                        return v
-                    aligned=v if good else None
-                if attempt or h.end-io.now()<13:
-                    io.log("Road direction unclear. No sideways ride sent.")
+                if wide and h.near=="left" and h.remaining==1:
+                    # The Church timer looks close before the first zoom.
+                    # Repeated smoke over the statue puts it farther up the road.
+                    if all(frame.wide_spawn() and any(side=="left" and 342<=x<=433
+                           for side,x in events.spawn_smoke(frame)) for frame in wide):
+                        h.near=None
+                        io.log("Church ahead. Skipping the near Left stop.")
+                if wide and not h.near and not h.left_pair:
+                    h.confirm_spawn(*wide)
+                    if h.right_bridge or h.left_bridge:
+                        side="Right" if h.right_bridge else "Left"
+                        io.log(side+" bridge confirmed after zoom.")
+            # Check the actual road after mouse release, again after settling.
+            # Two consecutive views protect against a delayed camera jump.
+            until=min(io.now()+1.6,h.end)
+            aligned=False
+            v=second
+            while io.now()<until:
+                io.pause(.065)
+                v=io.look()
+                if self.hunt is not h or not self.active():
                     return None
-                io.log("Road direction unclear. Resetting once to line up again.")
-                self.reset_here()
+                good=v.camera_status()=="ready" and events.road_aligned(v,hunting=True)
+                if not good:
+                    point=self.overhead_target(v)
+                    if point:
+                        io.log("Road unclear. Following the visible chest.")
+                        h.visible_target=point
+                        return v
+                if good and aligned:
+                    io.log("Spawn road facing forward. Checking nearby chests.")
+                    lock=events.right_lock(v,True)
+                    if lock:
+                        last=events.right_lock(aligned,True)
+                        if last and max(abs(a-b) for a,b in zip(lock,last))<=16:
+                            h.from_spawn("right")
+                            if h.near=="right":
+                                io.log("Close Right chest confirmed at the screen edge.")
+                                if h.confirm_right_pair():
+                                    h.right_bridge=False
+                                    h.bridge_after_near=h.remaining==2
+                                    io.log("Near Right and Right bridge confirmed on separate views.")
+                    return v
+                aligned=v if good else None
+            # prepare() already confirmed the spawn and facing direction.
+            # A weak overhead match is no reason for a second reset.
+            if v.wave_visible() and not v.menu_open():
+                io.log("Using the confirmed spawn direction for the hunt.")
+                return v
+            return None
 
         def search(self):
             h,io=self.hunt,self.io
@@ -32424,9 +32909,20 @@ def _defense_runtime():
                     break
                 h.lane=h.near=None
                 v=self.start_route(h)
-                home=False
                 if v is None:
                     break
+                home=False
+                if h.visible_target:
+                    x,y=h.visible_target
+                    h.lane=("right" if x>640 else "left") if abs(x-640)>180 else "middle"
+                    h.remember([h.lane])
+                    tried.add(h.lane)
+                    self.finish_visible(h,h.visible_target)
+                    if h is not self.hunt or not self.active() or h.end-io.now()<8:
+                        break
+                    self.reset_here()
+                    home=True
+                    continue
                 for x,y in events.chests(v):
                     if abs(x-640)>180 and 115<=y<=444:
                         side="right" if x>640 else "left"
@@ -32462,29 +32958,38 @@ def _defense_runtime():
                     self.drive(RIGHT_BRIDGE,True)
                 else:
                     self.drive(ROUTES[lane],True)
-                if h is self.hunt and self.active() and len(tried)<3:
+                if h is self.hunt and self.active():
+                    self.finish_visible(h)
+                if h is self.hunt and self.active() and len(tried)<3 and h.end-io.now()>=6.5:
                     self.reset_here()
                     home=True
                 else:
                     break
-            if h is self.hunt and self.spawn_path(h) and self.active():
-                # An exhausted set of lanes must not shorten this hunt. Keep
-                # watching for a late reward until the original deadline.
-                io.release()
-                while h is self.hunt and self.active():
-                    io.look()
-                    io.pause(.12)
-                if h is not self.hunt:
-                    return
+            # The last lane is not the deadline. Watch the way back, and
+            # keep the original clock and reward count through a weak read.
+            if h is self.hunt and self.active() and not self.spawn_path(h) and h.end-io.now()>10:
+                if not home:
+                    self.reset_here()
+                    home=True
+                if self.hunt is h and self.active() and h.end-io.now()>2:
+                    self.prepare()
+                    if self.hunt is h and self.active():
+                        h.lane="middle"
+                        h.balance=h.previous=h.rise=None
+                        home=False
+                        io.log("Still hunting on the way back through Middle.")
+                        self.drive(ROUTES["middle"])
+            while h is self.hunt and self.active():
+                self.finish_visible(h)
+                io.pause(.10)
+            if h is not self.hunt:
+                return
             if h.remaining:
                 io.log(f"Hunt finished. {h.remaining} chest(s) unconfirmed.")
             else:
                 io.log("All expected chests confirmed.")
             if not home:
                 self.reset_here()
-            elif h is self.hunt and h.remaining and self.active():
-                # End a nearly expired search at spawn. No second respawn.
-                h.end=io.now()
 
         def clear_left(self):
             # Wave 10 only. Ride to the post with Auto Attack on and reset
@@ -32523,7 +33028,6 @@ def _defense_runtime():
 
         def ride_middle(self):
             self.at_lookout=False
-            self.gate_seen=None
             self.sky_history.clear()
             while True:
                 self.prepare()
@@ -32695,7 +33199,6 @@ def _defense_runtime():
                         self.reset_here()
                     else:
                         if any(events.in_reach(p) for p in marks):
-                            self.set_attack(True)
                             self.attack_pause(self.hunt,2.,confirmed=True)
                         if not raw.look().spawn():
                             self.reset_here()
@@ -32949,6 +33452,50 @@ def _defense_runtime():
             if self.hunt is not h:
                 return
             h.returned=True
+            if h.wave==20 and self.spawn_path(h) and not h.back_ride:
+                def mount_state(v):
+                    if self.home_view(v) and not v.menu_open():
+                        mounted=v.spawn_mount()
+                        if mounted is not None:
+                            return "mounted" if mounted else "foot"
+                state=self.wait(mount_state,4,"Checking the Wave 20 mount.",.055,spawn_check=True)
+                if self.hunt is not h:
+                    return
+                if state=="foot":
+                    io.tap("g")
+                    self.wait(lambda v:mount_state(v)=="mounted",4,
+                              "Wave 20 mount unclear.",.055,spawn_check=True)
+                if self.hunt is not h:
+                    return
+                self.set_attack(True)
+                if self.hunt is not h:
+                    return
+                io.log("Wave 20 hunt over. Riding back for 4 seconds.")
+                try:
+                    io.steer("s")
+                    end=io.now()+4.
+                    while io.now()<end:
+                        left=end-io.now()
+                        if io.now()>=h.end or left<=.10:
+                            io.pause(left)
+                            break
+                        v=self.observe(self.raw.look(),end)
+                        if self.hunt is not h:
+                            return
+                        if v.wave_visible() and not v.menu_open():
+                            stopped=io.now()
+                            if self.on_pass(v,False) is not None:
+                                end+=io.now()-stopped
+                                if self.hunt is not h:
+                                    return
+                                io.steer("s")
+                        io.pause(max(0,min(.055,end-io.now())))
+                finally:
+                    io.release()
+                h.back_ride=True
+                self.reset_here()
+                if self.hunt is not h:
+                    return
             self.set_attack(True)
             io.log(f"Wave {h.wave} hunt over. Defending spawn until Wave {h.wave+1}.")
             next_read=io.now()
@@ -33002,9 +33549,6 @@ def _defense_runtime():
                             v=io.look()
                             if (not self.active() and v.wave_visible() and
                                     (not self.sky_history or io.now()-self.sky_history[-1][0]>=.25)):
-                                gate=events.far_gate(v)
-                                if gate:
-                                    self.gate_seen=(io.now(),gate)
                                 self.sky_history.append((io.now(),v.pic[:222].copy()))
                                 self.sky_history=self.sky_history[-8:]
                         io.pause(.15)
@@ -33029,8 +33573,6 @@ def _defense_runtime():
                     if not self.hunt.sides:
                         io.log("No clear smoke. Checking spawn then Left and Right.")
                     self.search()
-                    # Stop an earlier search from being re-entered on the same notice.
-                    completed.end=min(completed.end,io.now())
                     if completed.wave==10 and completed.remaining==0 and not self.active():
                         self.clear_left()
 
@@ -33938,6 +34480,12 @@ def main():
                     log("Defense | Multiple clients open. Rejoin cancelled.")
                     return None
                 check_stop()
+            if queue:
+                if QUEUE["stop"]:
+                    raise Stopped()
+                if old and len(find_roblox_windows()) > 1:
+                    log("Queue: multiple Roblox windows open. Waiting for one window before rejoining.")
+                    return
             if old:
                 kill_roblox(old)
                 pause(4.0)
@@ -33981,7 +34529,7 @@ def main():
                 if not defense:
                     rejoin_webhook(cfg, "Still trying to rejoin", "3 tries didn't get back in. The macro keeps trying "
                                "every few minutes.", 0xFFB020, find_roblox_window())
-            if not cfg.get("rejoin_forever", True) and attempt >= 3:
+            if not queue and not cfg.get("rejoin_forever", True) and attempt >= 3:
                 break
         REJOIN.update(missing_since=None, last_check=mono(), joined_at=mono())
         if not new:
@@ -34874,7 +35422,16 @@ def main():
                             rejoin_now(job["watchdog"], find_roblox_window(), planned=True)
                     elif isinstance(job, tuple):        # (the queue: rejoin, then it carries on by itself)
                         REJOIN["last_ok"] = False
-                        rejoin_now(job[0], find_roblox_window(), planned=job[1] == "planned", queue=True)
+                        try:
+                            if not QUEUE["stop"]:
+                                rejoin_now(job[0], find_roblox_window(), planned=job[1] == "planned", queue=True)
+                        except Stopped:
+                            raise
+                        except Exception as exc:
+                            log(f"!! Queue: reconnect error ({type(exc).__name__}). Will retry.")
+                        finally:
+                            if len(job) > 2:
+                                job[2].update(ok=REJOIN["last_ok"], done=True)
                     else:
                         rejoin_now(job, find_roblox_window(), raid=True)   # (F4 got disconnected)
                     continue

@@ -1200,6 +1200,19 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
 #p-defense .def-counts span{font-size:11px;color:var(--muted)}
 #p-defense .def-counts b{display:block;font-size:21px;margin-top:3px}
 #p-defense .help{line-height:1.55}
+#log-controls{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+#log-controls #logf{min-width:0;flex-wrap:wrap}#log-controls #logf button{padding:0 7px}
+#logcard[data-view="simple"] #log,#logcard:not([data-view="simple"]) #short-log{display:none!important}
+#short-log{overflow:auto;min-height:0;flex:1;font:500 14px/1.42 var(--body);overflow-wrap:anywhere;padding:2px 4px 12px}
+#short-log>div{display:flex;align-items:baseline;gap:9px;border-bottom:1px solid var(--edge);padding:8px 5px;color:var(--soft)}
+#short-log>div:first-child{font-weight:700;color:var(--text)}
+#short-log>div:before{content:"";flex:none;width:7px;height:7px;background:var(--muted);border-radius:50%}
+#short-log>.l-good:before{background:var(--good)}
+#short-log>.l-card:before{background:var(--warn)}
+#short-log>div.l-err{color:var(--bad);font-weight:700}
+#short-log>.l-err:before{background:var(--bad)}
+
+#app .card:has(#window_snap:checked) :is(.row:has(#win_side),#side-help,[data-note="side"]){display:none}
 /* ===== Holiday Theme (limited time): Christmas red boxes, evergreen buttons, a string of lights (no snow on the boxes: it was too bright) ===== */
 [data-theme="holiday"]{--bg:#170408;--side:rgba(38,8,15,.94);--card:rgba(104,18,34,.72);--deep:#2c0a13;--input:#1d060c;--log:rgba(24,5,10,.9);--edge:#a02c42;--edge2:#6e1a2b;
   --text:#fff5f3;--soft:#f8d8da;--muted:#e3a9b0;--dim:#ad7681;--acc:#4ade80;--acc-rgb:74,222,128;--acc-ink:#04260f;--acc-text:#dcfce7;--acc-mid:#86efac;--planet-a:#c0263a;--planet-b:#4c0d19;
@@ -1367,7 +1380,9 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
     </div>
     <div class="card">
       <h2>Options</h2>
-      <div class="row" data-search="private server rejoin after raid public"><label for="queue_private">After a raid, rejoin my private server before Geto / gem farm<br><small class="unit">Uses the link and the way set in Rejoin. After a raid you land in a public server.</small></label><span class="sw"><input type="checkbox" id="queue_private" data-g="queue_opts" data-k="queue_private"><span></span></span></div>
+      <template id="queue-private-option">
+        <div class="row" data-search="private server rejoin after raid"><label for="queue_private">After a raid, rejoin my private server before Geto / gem farm<br><small class="unit">Uses the link and the way set in Rejoin.</small></label><span class="sw"><input type="checkbox" id="queue_private" data-g="queue_opts" data-k="queue_private"><span></span></span></div>
+      </template>
       <div class="row" data-search="gem farm geto queue step go to him when he is back alive"><label for="gem_geto">In a Gem farm step, go to Geto every time he is back<br><small class="unit">It follows your steps: on when you add a Geto step, off when the queue has none. You can still switch it by hand. Only for the Queue (F5) and its presets. F4 and F7 have their own choice on Raids &amp; Paths.</small></label><span class="sw"><input type="checkbox" id="gem_geto" data-g="gem_geto" data-k="gem_geto"><span></span></span></div>
       <div class="note" data-note="gem_geto"></div>
       <div class="note" data-note="queue_opts"></div>
@@ -1421,6 +1436,17 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
         <p class="help raid-curse">Curse City uses Default (7/7) for all seven rooms. Test one part at a time from its starting position. Paths from the old layout stay saved and hidden.</p>
         <p class="help raid-holiday">Holiday Raid: pick its path above: Default (11 parts), Default (2) (another way through, 9 parts) or Default (3) (a third way, 10 parts). It applies from the next Holiday Raid. The three built-in paths can't be changed, but New (copy) makes one of your own: below, under Parts, you can change every key press and the moment each part starts, record it again in the raid (press L where a part ends, K where a part ends and the cards come next), and Share it. The cards (picked from your Cards list), Fight Boss and the boss part are the same in all of them: the boss part is Default's and stays locked. Coin Farm plays the path picked here too, and leaves at the boss.</p>
         <p class="help raid-own"><span class="raid-fire">Fire Clan</span><span class="raid-marines">Marines</span><span class="raid-ant">Ant Hive</span> uses Default (7/7). Paths from the old layout stay saved and hidden.</p>
+      </div>
+      <div class="card" id="mypaths" data-search="my own raid path record recorder import share export marines ant hive fire clan curse city gravar caminho">
+        <h2>My own paths <small id="mp-sub"></small></h2>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between"><div class="seg" id="mp-raids" role="tablist" aria-label="Raid" style="flex-wrap:wrap"></div><button class="btn small" id="mp-lang" type="button" title="English / Português" aria-label="My own paths in Portuguese">PT</button></div>
+        <div class="row"><label for="mp-sel" id="mp-sel-label">My path</label><select class="in" id="mp-sel" aria-label="My own path" style="flex:1 1 180px;min-width:0"></select></div>
+        <div class="row" id="mp-form" hidden><input class="in" id="mp-name" aria-label="Name of my own path" maxlength="42" autocomplete="off" style="flex:1 1 150px;min-width:0"><input class="in" id="mp-text" aria-label="Note of my own path" maxlength="128" autocomplete="off" style="flex:1 1 150px;min-width:0"></div>
+        <div class="pbar" id="mp-tools"></div>
+        <div class="note" id="mp-note" role="status" style="white-space:pre-line;margin-top:8px"></div>
+        <details id="mp-parts" style="margin-top:8px"><summary style="cursor:pointer" id="mp-parts-title"></summary><div id="mp-list"></div></details>
+        <p class="help" id="mp-help"></p>
+        <input type="file" id="mp-file" aria-label="Import a path file" accept=".xrpath" hidden>
       </div>
       <div class="card" data-search="auto raid game afk small chest solo tier cleared f4">
         <h2>Auto Raid <small>the game's</small></h2>
@@ -1492,6 +1518,7 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
       <div class="card">
         <h2>Auto gem farm <small>goes there by itself</small></h2>
         <div class="row" data-search="auto gem farm which farm ant invasion desert race boss"><label for="gem_spot">Farm</label><select class="in" id="gem_spot" data-g="gem_spot" data-k="gem_spot" aria-label="What the auto gem farm does"><option value="desert_boss">Desert Race - Boss camps</option><option value="ant_boss">Ant Invasion - Boss camps</option></select></div>
+        <div class="row" data-search="gem farm team auto raid queue main team swap"><label for="farm_team">Gem farm team<br><small class="unit">For <span data-key="autoraid">F4</span> and the Queue. This team goes on before the gem farm. Your Main team (Raids &amp; Paths) goes back on before the next raid.</small></label><select class="in" id="farm_team" data-g="farm_team" data-k="farm_team" style="flex:0 0 112px"><option value="0">Off</option><option value="1">Team 1</option><option value="2">Team 2</option><option value="3">Team 3</option><option value="4">Team 4</option><option value="5">Team 5</option><option value="6">Team 6</option><option value="7">Team 7</option><option value="8">Team 8</option><option value="9">Team 9</option><option value="10">Team 10</option></select></div>
         <div class="note" data-note="gem_spot"></div>
         <div class="row" data-search="gem farm key f6 change trip"><span class="lab">Key</span><span class="k mono chip" data-key="gem">F6</span><button class="btn small" data-capture="gem">Change</button></div>
         <p class="help">The farm picked here is what <span data-key="gem">F6</span> and the queue's Gem farm steps do.<br>Desert Race - Boss camps (the default): Travel &gt; Desert Race, a click on the Boss marker (top right; it warps you to a rock arch), then a ride on your mount to the camps, auto attack on (looked at again every minute), and it stands there, with a jump every 9 minutes so Roblox doesn't see you as away.<br>Ant Invasion - Boss camps: Travel &gt; Ant Invasion, a click on the Boss marker (it warps you in front of the boss), W + A for 1 second, auto attack on, and it stands there: your champions fight what comes in range. Nothing to set up. It jumps once every 9 minutes of standing, so Roblox doesn't see you as away.</p>
@@ -1708,7 +1735,7 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
           <div class="note" data-note="discord"></div>
         </div>
         <div>
-          <p class="help" style="margin-top:6px">Your bot posts a panel with buttons in your channel: Start, Pause / Resume, Stop, Status, Screenshot, Send log (the last 30 minutes), Restart Roblox, Reset Character (stops and goes to Champion City), and a list to pick what Start runs. Only you can press them. Typing works too: <b>!status</b>, <b>!pause</b>, <b>!resume</b>, <b>!stop</b>, <b>!start</b>, <b>!screenshot</b>, <b>!reset</b>, and <b>!panel</b> posts the panel again.</p>
+          <p class="help" style="margin-top:6px">Your bot posts a panel with buttons in your channel: Start, Pause / Resume, Stop, Status, Screenshot, Send log / Enviar log (30 min by default, 12 h if enabled), Restart Roblox, Reset Character (stops and goes to Champion City), and a list to pick what Start runs. Only you can press them. Typing works too: <b>!status</b>, <b>!pause</b>, <b>!resume</b>, <b>!stop</b>, <b>!start</b>, <b>!screenshot</b>, <b>!reset</b>, and <b>!panel</b> posts the panel again.</p>
           <details class="more" id="dc-walk" data-search="discord set up bot token how to steps invite channel id user id">
             <summary class="btn acc big">Set-up, step by step (6 steps, about 3 minutes)</summary>
             <div class="banner steps" id="dc-box"></div>
@@ -1793,9 +1820,15 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
     </div>
     <div class="card" data-search="macro window next to the game side by side left right roblox window place line up corner">
       <h2>Window</h2>
+
+      <div class="row" data-search="restart after a crash resume continue"><label for="crash_resume">Restart after a crash<br><small class="unit">If the macro itself crashes, it opens again and continues the last run. Never after you close or stop it. Counts from the next time you open the macro.</small></label><span class="sw"><input type="checkbox" id="crash_resume" data-g="crash_resume" data-k="crash_resume"><span></span></span></div>
+
+      <button type="button" id="pick_game" class="btn" hidden>Select a Game</button>
+      <div class="row" data-search="window snap arrange layout roblox tamanho janela organizar"><label for="window_snap"><span id="snap-name">Arrange windows automatically</span><br><small id="snap-help" class="unit">When you open the macro or start a run, put Roblox at the top left and the dashboard beside it. On small screens the dashboard minimizes when a run starts.</small></label><span class="sw"><input type="checkbox" id="window_snap" data-g="window_snap" data-k="window_snap"><span></span></span></div>
+      <div class="note" data-note="window_snap"></div>
       <div class="row" data-search="macro window next to the game side by side left right roblox"><label for="win_side">Macro window next to the game<br><small class="unit">Puts Roblox in a top corner of the screen and this window right next to it. Roblox stays a window of its own: it is only moved.</small></label><select class="in" id="win_side" data-g="side" data-k="side" style="flex:1 1 220px;min-width:0"><option value="off">Off</option><option value="right">Game on the left, macro on the right</option><option value="left">Game on the right, macro on the left</option></select></div>
       <div class="note" data-note="side"></div>
-      <p class="help">Off unless you pick a side. The two windows are lined up when you pick it, each time you start something (F4, F5, F7...) and after each rejoin; nothing is moved while the macro plays. It needs a screen about 1770 wide (a 1920&times;1080 monitor at 100% scaling is fine): on a smaller one it says so and leaves the windows alone. "Game inside the macro window" is gone since version 43: the game is never put inside this window any more.</p>
+      <p id="side-help" class="help">For manual placement, turn off automatic layout and leave this choice Off. Pick a side to use the previous layout when starting a run.</p>
     </div>
     <div class="card" data-search="screen reader ocr standard fast windows slow pc laptop speed compare readers">
       <h2>Screen reader</h2>
@@ -1839,6 +1872,8 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
         <li><span><b>Auto clicker:</b> <span data-key="click">Ctrl+K</span> clicks where your mouse is, only in Roblox.</span></li>
         <li><span><b>Pause</b> (the button at the top; its key: <span data-key="pause">None</span>, change it on the Hotkeys page): stops on the spot and carries on from exactly there. The game itself keeps going, so pause between raids if you can.</span></li>
         <li><span>Press the same key again, or Stop, to stop at once. While it runs it uses your keyboard and mouse: leave the PC alone. Every key can be changed on the Hotkeys page.</span></li>
+        <li><span>With 12-hour logs enabled, on the Discord panel, <b>Send log / Enviar log (12 h)</b> sends the last 12 hours with private details removed. Large logs come as a ZIP.</span></li>
+        <li lang="pt-BR"><span>Com o registro de 12 horas ativado, no painel do Discord, <b>Send log / Enviar log (12 h)</b> envia as últimas 12 horas sem dados privados. Registros grandes vão em ZIP.</span></li>
         <li><span>If something goes wrong, press <b>Send log</b> on the Dashboard and send that file to XinRosa.</span></li>
       </ol>
       <div class="row" style="margin-top:10px"><span class="lab"></span><button class="link" id="wizard-again">Show the first-time setup again</button></div>
@@ -1975,6 +2010,9 @@ function groupValues(group) {
   }
   return v;
 }
+document.getElementById("window_snap")?.addEventListener("change",e=>{
+  if(!e.target.checked)document.getElementById("win_side").value="off";
+});
 const lastSaved = {};
 async function saveGroup(group) {
   pending.delete(group);
@@ -2002,6 +2040,13 @@ window.addEventListener("pagehide", () => { navigator.sendBeacon && navigator.se
 
 let filled = false;
 function fillSettings(cfg, all) {
+  // An inert template keeps the retired option out of controls and both search indexes.
+  const privateOption = $("#queue-private-option");
+  if (privateOption && cfg.queue_private_available) {
+    privateOption.replaceWith(privateOption.content);
+    INDEX.length = 0;
+    buildIndex();
+  }
   for (const i of $$("[data-g]")) {
     if (!all && (i.dataset.dirty || document.activeElement === i)) continue;
     const k = i.dataset.k;
@@ -2432,6 +2477,11 @@ function drawTable() {
 }
 $("#pathsel").onchange = async e => {
   const raid = S && OWN_RAIDS[S.cfg.auto_raid] ? S.cfg.auto_raid : "curse";      // (Ant Hive has two paths of its own)
+  const pick = e.target.value, own = pick.startsWith("own:"), was = S && S.segments && S.segments[raid] && S.segments[raid].on;
+  if (own || was) {
+    const r = await post(own ? { a: "seven_use", raid, path: pick.slice(4) } : { a: "seven_builtin", raid });
+    if (own || !r.ok) { pathsSig = ""; note("path", r.ok ? "Saved" : r.error, r.ok ? "ok" : "bad"); return; }
+  }
   const r = await post({ a: "save", group: "path", values: { path: e.target.value, raid } }); note("path", r.ok ? "Saved" : r.error, r.ok ? "ok" : "bad"); loadPath(e.target.value, raid);
 };
 function ask(text, value, opts) {          // a small question box; gives the typed text, or null when cancelled
@@ -2597,14 +2647,17 @@ function paintPaths(s) {
     for (const p of hlist) { const o = el("option", "", p.name); o.value = p.key; hsel.append(o); }
     hsel.value = hwant;
   }
-  const sig = JSON.stringify(list) + "|" + raid + "|" + want, sel = $("#pathsel");
+  // (your own recorded paths are in this list too: "own:" + the name)
+  const mine = !holP && s.segments && s.segments[raid] || { on: "", all: [] }, picked = mine.on ? "own:" + mine.on : want;
+  const shown = [...list, ...mine.all.map(n => ({ key: "own:" + n, name: "My path: " + n }))];
+  const sig = JSON.stringify(shown) + "|" + raid + "|" + picked, sel = $("#pathsel");
   if (sig !== pathsSig) {
     pathsSig = sig;
-    if (!holP) { sel.textContent = ""; for (const p of list) { const o = el("option", "", p.name); o.value = p.key; sel.append(o); } sel.value = want; }
+    if (!holP) { sel.textContent = ""; for (const p of shown) { const o = el("option", "", p.name); o.value = p.key; sel.append(o); } sel.value = picked; }
     if (!P || P.key !== want || (P.raid || "curse") !== raid) loadPath(want, raid);
   }
   const b = $("#ped-banner"), r = s.rec, rk = s.keys.record;
-  if (r.armed) {
+  if (r.armed && r.armed[1] !== "seven") {
     b.hidden = false; b.className = "banner" + (r.on ? " rec" : "");
     const end = (rk && rk !== "None" ? "press " + rk + " in Roblox, or " : "") + "come back here and click Stop & save";
     if (pHol()) setText(b, r.count ? "Recording… " + r.secs.toFixed(1) + " s · " + r.count + (r.count === 1 ? " key press" : " key presses") + " · in Roblox: L where a part ends, K where a part ends and the cards come next (your next key starts the next part) · when you are done, " + end + " (Esc or Cancel keeps the old parts)"
@@ -2775,6 +2828,7 @@ const WL_T = {
   "s4_title": "If something goes wrong",
   "s4_items": [
    "Look at the Health card on the Dashboard. What is wrong is shown in red, with what to do.",
+   "With 12-hour logs enabled, on the Discord panel, Send log / Enviar log (12 h) sends the last 12 hours with private details removed. Large logs come as a ZIP.",
    "Still stuck? Dashboard > Send log. It makes a file on your Desktop (only the log, with private things taken out). Send that file to XinRosa.",
    "Windows Security removed XinRosaMacro.exe? Read \"How to add an exclusion.txt\" in the macro's folder. It is only for the macro's own folder, and you never have to turn your antivirus off.",
    "You can open this guide again on the Guide page."
@@ -2815,6 +2869,7 @@ const WL_T = {
   "s4_title": "Se algo der errado",
   "s4_items": [
    "Olhe o cart\u00e3o Health no Dashboard. O que est\u00e1 errado aparece em vermelho, com o que fazer.",
+   "Com o registro de 12 horas ativado, no painel do Discord, Send log / Enviar log (12 h) envia as últimas 12 horas sem dados privados. Registros grandes vão em ZIP.",
    "Ainda travado? Dashboard > Send log. Ele cria um arquivo na sua \u00c1rea de Trabalho (s\u00f3 o log, sem os dados privados). Envie esse arquivo para a XinRosa.",
    "O Windows Security removeu o XinRosaMacro.exe? Leia \"Como adicionar uma exclusao.txt\" (ou \"How to add an exclusion.txt\") na pasta do macro. \u00c9 s\u00f3 para a pasta do macro, e voc\u00ea nunca precisa desligar o antiv\u00edrus.",
    "Voc\u00ea pode abrir este guia de novo na p\u00e1gina Guide."
@@ -2860,6 +2915,9 @@ function drawWelcome() {
       const small = el("div", "unit", wl.thanks[1]); small.style.cssText = "margin-top:4px;font-size:14px";
       t.append(big, small); body.append(t);
     }
+    const usePT=wlLang==="pt" && wl.notes_pt;
+    if(usePT)setText("wl-title","Novidades da versão "+wl.v);
+    if(usePT)wl={...wl,notes:wl.notes_pt};
     const ul = el("ul"); for (const n of wl.notes) ul.append(el("li", "", n)); body.append(ul);
     $("#wl-skip").hidden = $("#wl-back").hidden = true; setText("wl-next", "Got it"); return;
   }
@@ -2878,7 +2936,7 @@ function drawWelcome() {
     const row = el("div", "wl-langs");
     for (const [code, name] of [["en", "English"], ["pt", "Português"]]) {
       const b = el("button", "btn" + ((wlLang === "pt" ? "pt" : "en") === code ? " acc" : ""), name); b.type = "button";
-      b.onclick = () => { wlLang = code; try { localStorage.setItem("xr-guide-lang", code); } catch (e) { /* not kept: asked again next time */ } wlStep = 1; drawWelcome(); };
+      b.onclick = () => { wlLang = code; try { localStorage.setItem("xr-guide-lang", code); } catch (e) { /* not kept: asked again next time */ } wlStep = 1; drawWelcome(); simpleFeed.labels(); };
       row.append(b);
     }
     body.append(row);
@@ -2950,6 +3008,7 @@ $("#mainbtn").onclick = async () => {
   const r = await post(S?.defense ? {a:"stop"} : !running ? { a: "start", what: page === "defense" ? "defense" : "raid" } : { a: "pause", on: !S.paused });
   if (!r.ok) tip(r.error, true);
 };
+$("#pick_game").onclick=async()=>{const r=await post({a:"pick_game"});if(!r.ok)tip(r.error,true);};
 $("#stopbtn").onclick = async () => { const r = await post({ a: "stop" }); if (!r.ok) tip(r.error, true); };
 let freeAt = 0, freeWas = false, freeSig = "";
 $("#free-rec").onclick = async () => {
@@ -2957,6 +3016,159 @@ $("#free-rec").onclick = async () => {
   freeAt = Date.now();
   const r = await post({ a: S && S.free.on ? "free_rec_stop" : "free_rec_start" }); if (!r.ok) note("free", r.error, "bad");
 };
+/* ---- My own paths (Raids & Paths): record a raid by hand, share it as a file ---- */
+(() => {
+  const q = id => document.getElementById("mp-" + id);
+  const RAIDS = [["marines", "Marines"], ["ant", "Ant Hive"], ["fire", "Fire Clan"], ["curse", "Curse City"]];
+  let pt = false;
+  try { pt = localStorage.getItem("xr-path-lang") === "pt"; } catch (e) {}
+  const t = (en, br) => pt ? br : en;
+  let raid = "marines", pick = null, data = null, busy = false, sign = "", form = "", loading = false, last = "", was = false;
+  const btn = (label, fn, kind) => { const b = el("button", "btn small" + (kind ? " " + kind : ""), label); b.type = "button"; b.onclick = fn; return b; };
+  const say = text => { last = text || ""; setText(q("note"), last); };
+
+  async function load() {
+    if (loading) return;
+    loading = true;
+    try {
+      const asked = raid, r = await post({ a: "seven_status", raid, path: pick || "", pt });
+      if (asked !== raid) return;
+      if (!r.ok) { say(r.error); return; }
+      data = r;
+      if (pick === null) { pick = r.picked || ""; if (pick) { loading = false; return load(); } }
+      if (pick && !r.paths.some(p => p.name === pick)) pick = "";
+      draw();
+    } finally { loading = false; }
+  }
+  async function act(a, more) {
+    if (busy) return;
+    busy = true;
+    try {
+      const r = await post(Object.assign({ a: "seven_" + a, raid, path: pick || "", pt }, more || {}));
+      if (!r.ok) { say(r.error); return null; }
+      return r;
+    } finally { busy = false; }
+  }
+  const redo = async (r, text) => { if (!r) return; form = ""; if (r.name !== undefined) pick = r.name; say(text); await load(); };
+
+  function draw() {
+    const on = key => (data.using[key] || {}).on || "";
+    const r = data, rec = !!r.busy, draft = !!r.draft, row = r.paths.find(p => p.name === pick);
+    if (rec) was = true;
+    else if (was) { was = false; if (!draft) last = r.status || ""; }        // (why a recording ended)
+    setText(q("sub"), t("record and share your own", "grave e compartilhe o seu"));
+    setText(q("lang"), pt ? "EN" : "PT");
+    setText(q("sel-label"), t("My path", "Meu caminho"));
+    const tabs = q("raids"); tabs.textContent = "";
+    for (const [key, name] of RAIDS) {
+      const b = el("button", key === raid ? "on" : "", (on(key) ? "✓ " : "") + name); b.type = "button";
+      b.setAttribute("role", "tab"); b.setAttribute("aria-selected", key === raid); b.disabled = rec;
+      b.title = on(key) ? t("Plays: ", "Usa: ") + on(key) : t("Plays the built-in path", "Usa o caminho padrão");
+      b.onclick = () => { raid = key; pick = null; form = ""; say(""); load(); };
+      tabs.append(b);
+    }
+    const s = q("sel"); s.textContent = "";
+    s.add(new Option((r.picked ? "" : "✓ ") + t("Built-in (7/7)", "Padrão (7/7)"), ""));
+    for (const p of r.paths) s.add(new Option((p.name === r.picked ? "✓ " : "") + p.name + (p.imported ? t(" · imported", " · importado") : "") + (p.fits ? "" : t(" · record again", " · grave de novo")), p.name));
+    s.value = pick || ""; s.disabled = rec || draft;
+    s.onchange = () => { pick = s.value; form = ""; say(""); load(); };
+
+    const tools = q("tools"); tools.textContent = "";
+    const naming = draft || form === "rename";
+    q("form").hidden = rec || !naming;
+    q("text").hidden = !draft;
+    q("name").placeholder = t("Path name", "Nome do caminho");
+    q("text").placeholder = t("Note (optional)", "Nota (opcional)");
+    if (naming && q("form").dataset.for !== raid + form + draft) {
+      q("form").dataset.for = raid + form + draft;
+      q("name").value = draft ? (r.suggest || "") : (pick || ""); q("text").value = r.note || "";
+    }
+    if (!naming) q("form").dataset.for = "";
+    if (rec) {
+      if (!r.boss) tools.append(btn(t("Cancel recording", "Cancelar gravação"), async () => { await post({ a: "rec_cancel" }); load(); }));
+      setText(q("note"), r.status);
+    } else if (draft) {
+      tools.append(btn(t("Save and use", "Salvar e usar"), async () => {
+        const got = await act("save", { name: q("name").value.trim(), note: q("text").value.trim(), triggers: rules() });
+        if (!got) return;
+        pick = got.name;
+        await redo(await act("use"), t("Saved. The macro plays it from the next raid.", "Salvo. O macro usa na próxima raid."));
+      }, "acc"), twice(t("Discard", "Descartar"), async () => redo(await act("discard"), "")));
+      setText(q("note"), [t("Raid won. Your new path is ready.", "Vitória. Seu caminho está pronto."), ...r.notes].join("\n"));
+    } else if (form === "rename") {
+      tools.append(btn(t("Save name", "Salvar nome"), async () => redo(await act("rename", { name: q("name").value.trim() }), t("Renamed.", "Renomeado.")), "acc"),
+        btn(t("Back", "Voltar"), () => { form = ""; draw(); }));
+    } else {
+      if (pick !== r.picked && (!pick || (row && row.fits))) tools.append(btn(pick ? t("Use this path", "Usar este caminho") : t("Use built-in", "Usar o padrão"),
+        async () => redo(await act(pick ? "use" : "builtin"), t("Done. It counts from the next raid.", "Pronto. Vale a partir da próxima raid.")), "acc"));
+      tools.append(btn(t("● Record a path", "● Gravar caminho"), async () => { const got = await act("record", { part: 0 }); if (got) { say(""); load(); } }));
+      if (row) {
+        if (row.fits) tools.append(btn(t("Rename", "Renomear"), () => { form = "rename"; draw(); }), btn(t("Share", "Compartilhar"), share));
+        tools.append(twice(t("Delete", "Excluir"), async () => { const got = await act("delete"); if (got) { pick = ""; await redo({}, t("Deleted.", "Excluído.")); } }));
+      }
+      tools.append(btn(t("Import", "Importar"), () => q("file").click()));
+      setText(q("note"), last || (row && row.why && row.why[pt ? 1 : 0]) || (row && r.note) || "");
+    }
+    const list = q("list"), show = (row && row.fits) || draft;
+    q("parts").hidden = !show || rec;
+    setText(q("parts-title"), t("Parts and start rules", "Partes e regras de início"));
+    if (!q("parts").open || list.dataset.for !== raid + pick + draft + r.seconds) {
+      list.dataset.for = raid + pick + draft + r.seconds; list.textContent = "";
+      (show ? r.options : []).forEach(([base, ways], i) => {
+        const line = el("div", "row"), rule = el("select", "in"), joined = base === "continue";
+        line.style.flexWrap = "nowrap"; rule.style.cssText = "flex:1 1 90px;min-width:0";
+        for (const [key, [room]] of Object.entries(ways)) rule.add(new Option((key === "start" ? t("Raid start", "Início da raid") : joined ? t("Right after part ", "Logo após a parte ") + i
+          : key === "skull" ? t("Room " + room + " cleared", "Sala " + room + " limpa") : t("Room " + room + " opens", "Sala " + room + " abre")) + (key === base ? t(" (default)", " (padrão)") : ""), key));
+        rule.value = r.triggers[i]; rule.dataset.part = i; rule.disabled = rule.options.length < 2;
+        rule.onchange = async () => { if (!draft) await redo(await act("rules", { triggers: rules() }), t("Saved.", "Salvo.")); };
+        line.append(lab(t("Part ", "Parte ") + (i + 1) + " · " + (joined ? t("in part ", "na parte ") + i : (r.seconds[i] || 0).toFixed(1) + " s")), rule);
+        if (!joined) line.append(btn(t("Record again", "Regravar"), async () => { const got = await act("record", { part: i + 1 }); if (got) { say(""); load(); } }));
+        list.append(line);
+      });
+    }
+    setText(q("help"), t("Go into the raid, press Record a path before you move, then play it yourself. The macro picks the cards and clicks Fight Boss, and it cuts your walk into parts by itself. Wait as long as you want in a room. Keep the camera as it is. Win the raid, then give your path a name. Esc cancels. If your path doesn’t finish 3 raids in a row, the built-in path plays until the next start. The game’s own Auto Raid doesn’t use paths.",
+      "Entre na raid, clique em Gravar caminho antes de andar e jogue você mesmo. O macro escolhe as cartas, clica em Fight Boss e separa as partes sozinho. Espere o quanto quiser em cada sala. Não gire a câmera. Vença a raid e dê um nome ao caminho. Esc cancela. Se o seu caminho não terminar 3 raids seguidas, o padrão é usado até a próxima abertura. O Auto Raid do jogo não usa caminhos."));
+  }
+  const lab = text => { const e = el("span", "lab", text); e.style.cssText = "flex:0 0 112px;white-space:nowrap"; return e; };
+  const rules = () => [...q("list").querySelectorAll("select")].map(s => s.value);
+  function twice(label, fn) {        // (a second click within 3 seconds means yes)
+    const b = btn(label, () => {
+      if (b.dataset.sure) { fn(); return; }
+      b.dataset.sure = "1"; b.classList.add("armed"); b.textContent = t("Sure?", "Certeza?");
+      setTimeout(() => { delete b.dataset.sure; b.classList.remove("armed"); b.textContent = label; }, 3000);
+    });
+    return b;
+  }
+  async function share() {
+    const r = await act("export");
+    if (!r) return;
+    const a = el("a"), url = URL.createObjectURL(new Blob([r.file], { type: "application/octet-stream" }));
+    a.href = url; a.download = raid + "-" + (pick || "path").replace(/[^\w-]+/g, "_").slice(0, 30) + r.suffix;
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+    say(t("Saved to your Downloads. The file holds the path, its name and its note, nothing else.", "Salvo em Downloads. O arquivo tem só o caminho, o nome e a nota."));
+  }
+  q("file").onchange = async e => {
+    const f = e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    try {
+      if (!/\.xrpath$/i.test(f.name) || !f.size || f.size > 65536) throw Error();
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(await f.arrayBuffer());
+      let other = "";
+      try { other = JSON.parse(text).raid; } catch (x) {}
+      if (other !== raid && RAIDS.some(x => x[0] === other)) { raid = other; pick = null; form = ""; await load(); }
+      await redo(await act("import", { data: text }), t("Imported. Press Use this path to play it.", "Importado. Clique em Usar este caminho."));
+    } catch (x) { say(t("Choose a .xrpath file under 64 KB.", "Escolha um arquivo .xrpath de até 64 KB.")); }
+  };
+  q("lang").onclick = () => { pt = !pt; try { localStorage.setItem("xr-path-lang", pt ? "pt" : "en"); } catch (e) {} q("list").dataset.for = ""; load(); };
+  window.myPaths = s => {             // (from render, about once a second)
+    const seen = document.getElementById("p-raid");
+    if (!seen || seen.hidden) { sign = ""; return; }
+    const now = JSON.stringify([s.segments, s.rec && s.rec.armed, s.running]);
+    if (now === sign && !(data && data.busy)) return;
+    sign = now; load();
+  };
+})();
+
 $("#free-cancel").onclick = () => post({ a: "free_rec_stop", save: false });
 /* ---- v45: Watch only (Customize page) ---- */
 let watchAt = 0, watchWas = false;
@@ -3199,6 +3411,8 @@ function paintStart(s) {
   setText("def-step",s.defense_step || "Use Start Defense from the lobby, or the raid key inside Endless.");
 }
 function render(s) {
+  if (window.myPaths) window.myPaths(s);
+  $('#pick_game').hidden=!s.cfg?.hub_child;
   setText("ver", "V" + s.v); document.title = "XinRosa Macro";
   if (!dcInit) { dcInit = true; $("#dc-walk").open = !(s.cfg && s.cfg.discord_token_set); }   // (the set-up steps: open until a token is saved)
   const st = $("#status"); st.className = "pill " + s.status; setText("statustext", s.status_text);
@@ -3236,7 +3450,7 @@ function render(s) {
   setText("t-geto", num(s.geto.kills)); setText("t-geto-sub", s.geto.back_in == null ? "Timer not read yet" : s.geto.back_in <= 0 ? "He is back" : "Back in " + Math.floor(s.geto.back_in / 60) + ":" + String(s.geto.back_in % 60).padStart(2, "0"));
   setText("geto-kills", num(s.geto.kills));
   if (s.tower) { setText("tw-left", s.tower.off ? "put off for now (see the log)" : s.tower.left == null ? "not known yet" : String(s.tower.left)); setText("tw-tired", s.tower.tired.length ? "Team " + s.tower.tired.join(", Team ") : "none"); }
-  setText("t-run", s.runtime == null ? "-" : dur(s.runtime)); setText("t-run-sub", s.last ? "Last raid " + dur(s.last) : s.farm ? (s.farm.afk ? "Ant Invasion farm" : s.farm.camps + " camps · " + s.farm.resets + " resets") : "Raid macro time");
+  setText("t-run", s.runtime == null ? "-" : dur(s.runtime)); setText("t-run-sub", s.last ? "Last raid " + dur(s.last) : s.farm ? (s.farm.afk ? (s.farm.boss || "Gem") + " farm" : s.farm.camps + " camps · " + s.farm.resets + " resets") : "Raid macro time");
   // strip
   const a = s.all, x = s.session;
   setText("s-pct", x.pct); setText("s-pct-all", "all time " + a.pct); setText("s-rph", x.rph); setText("s-rph-all", "all time " + a.rph);
@@ -3274,6 +3488,7 @@ function render(s) {
   if (s.keys.capture) for (const [, , m] of s.log) if (m.startsWith("!! ") && m.includes("key")) { note("keys", m.slice(3) + " (still waiting, Esc = cancel)", "bad"); if (page === "dash") tip(m.slice(3) + " (still waiting, Esc cancels)", true); }
   $$(".go [data-key], .bigkey [data-key]").forEach(k => { k.classList.toggle("cap", s.keys.capture === k.dataset.key); k.title = "Click to change this key"; });
   if (s.log.length) addLog(s.log);
+  try { simpleFeed.feed(s.log, s.defense_stats); } catch (_) { /* details stay available */ }
   if (edition.active()) edition.draw();
 }
 async function poll() {
@@ -3695,7 +3910,7 @@ const edition = (() => {
         body.append(el("div","holiday-auto-note","Holiday Auto Raid keeps one win. Loot team and Coin Farm are off."));
     }else if(page==="queue"){
       const preset=Object.values(QPRESETS).find(p=>JSON.stringify(p.steps)===JSON.stringify(qsteps));
-      setup(preset?"Selected preset":"Current queue",preset?.name||"Queue","Your queue","Rejoin between steps   /   Geto during farming",
+      setup(preset?"Selected preset":"Current queue",preset?.name||"Queue","Your queue",S.cfg.queue_private_available?"Rejoin between steps   /   Geto during farming":"Geto during farming",
         qsteps.length+" steps  ·  Repeats until you stop","Start Queue",()=>launch("queue"),key("queue"),"Queue options");
       rhs.append(button("Change preset",more("q-presets"),"ed-edit"),button("+ Add a step",more("q-raids"),"ed-edit"));
       qsteps.slice(0,4).forEach((s,i)=>line(stepName(s),s.type==="geto"?"Travel to Curse City, defeat Geto and claim rewards.":"",button("Edit",more("qlist")),i+1));
@@ -3707,7 +3922,7 @@ const edition = (() => {
       setup("Selected farm",gemFarm,"Gem farm setup","Set camp spots   /   Saved sets","Auto gem farm  ·  Travel included","Start gem farm",()=>launch("gemtrip"),key("gem"),"Camp spots");
       rhs.textContent="Choose how to start";
       const grid=add("grid");
-      for(const [n,v,k] of [["Farm",gemFarm,"gem_spot"],["Location","Boss camps","gem_spot"],["Local camps",val("pt-n")+" camps","pt-n"],["Auto gem farm key",key("gem"),"gem_spot"]]){
+      for(const [n,v,k] of [["Farm",gemFarm,"gem_spot"],["Gem farm team",$("#farm_team")?.selectedOptions?.[0]?.textContent||"Off","farm_team"],["Local camps",val("pt-n")+" camps","pt-n"],["Auto gem farm key",key("gem"),"gem_spot"]]){
         const f=el("div","ed-field",n);f.append(button(v,more(k)));grid.append(f);
       }
       add("message").textContent="Already at your camp spots? Press "+key("farm")+" to farm here. Press "+key("gem")+" to travel to the farm automatically.";
@@ -3837,11 +4052,172 @@ poll();
   // small charts in the number tiles
   const tiles = $$(".tiles .tile"), viz = id => { const v = el("div", "viz"); v.id = id; v.setAttribute("aria-hidden", "true"); return v; };
   tiles[0].append(viz("viz-raids")); tiles[1].append(viz("viz-gems")); tiles[2].append(viz("viz-geto")); $("#viz-geto").innerHTML = '<div class="vbar"><b style="width:0"></b></div>';
-  // the activity list's filters
-  const f = el("div", "seg"); f.id = "logf";
-  for (const [v, t] of [["all", "Everything"], ["raids", "Raids"], ["bad", "Problems"]]) { const b = el("button", v === "all" ? "on" : "", t); b.onclick = () => { $("#log").dataset.f = v; $$("#logf button").forEach(x => x.classList.toggle("on", x === b)); }; f.append(b); }
-  $("#sendlog").before(f);
 })();
+// Simple is a projection of the dashboard feed. Never modify the original records.
+function shortEvent(raw, bad) {
+  const s = raw.slice(0,560).trim().replace(/^Defense\s*\|\s*/i,"");
+  const line = (en,pt,kind="",id=en)=>({en,pt,kind,id});
+  const warn = (en,pt)=>line(en,pt,"l-err");
+  const good = (en,pt,id)=>line(en,pt,"l-good",id);
+  const count = n=>Number(n.replace(/,/g,""));
+  const fmt = (n,pt)=>String(n).replace(/\B(?=(\d{3})+(?!\d))/g,pt?".":",");
+  let m;
+  if(!s) return null;
+  if(/Room (?:\d+|\?) picture unavailable/.test(s))return warn("Check free space for room pictures.","Confira o espaço livre para as imagens.");
+  if(/Room (?:\d+|\?) (?:stalled|did not advance|short .* did not clear)/i.test(s))return warn("Room stuck. Checking the next step.","Sala travada. Vou conferir o próximo passo.");
+  if(/Room 7 picture unavailable/.test(s))return warn("Check free space for room pictures.","Confira o espaço livre para as imagens.");
+  if(/Room 7 stalled\. Private picture/.test(s))return warn("Room 7 is stuck. Saved the counters.","A sala 7 travou. Contadores salvos.");
+  if((m=s.match(/^!! No raid detected\. Start a raid first or use ([A-Za-z0-9+ -]{1,20}) \(Auto Raid\)/i)))
+    return warn("No raid detected. Start one or use "+m[1]+" (Auto Raid).","Nenhuma incursão detectada. Inicie uma ou use "+m[1]+" (Auto Raid).");
+  const rotated = s.match(/(?:^!! |^.*?: )(Ant Hive|Fire Clan|Marines|Curse City) (?:is out of rotation|isn't in the raid menu right now)/i);
+  if(rotated)return warn(rotated[1]+" is unavailable. Moving on.",rotated[1]+" está fora da rotação. Vou continuar.");
+  if(/^!! Game Hub unavailable/i.test(s))return warn("Game Hub unavailable. Anime Champions X opened. Trying again next start.","Central indisponível. Anime Champions X abriu. Nova tentativa na próxima inicialização.");
+  if(/^Small screen\. The dashboard is minimized/i.test(s))return line("Open the dashboard from the taskbar.","Abra o painel pela barra de tarefas.");
+  if(/^Small screen\. The dashboard will minimize/i.test(s))return line("The dashboard will minimize when you start.","O painel será minimizado ao iniciar.");
+  if(/^(?:Roblox needs 1280|Restore Roblox in windowed mode|Couldn't (?:measure Roblox|check the game window)|Window layout unavailable|!! Roblox window:)/i.test(s))
+    return warn("Check the screen size and open Roblox in a window.","Confira a resolução e abra o Roblox em uma janela.");
+  if(/^(?:Paused|Macro paused)\b/i.test(s)) return line("Paused. Press Resume to continue.","Em pausa. Pressione Retomar para continuar.");
+  if(/^Resumed\b/i.test(s)) return line("Back to work","De volta ao jogo");
+  if(/^(?:!!\s*)?(?:stopp?ed by (?:you|user|hotkey)|macro is off)/i.test(s)) return line("Stopped","Parado");
+  if(/(?:lost focus|isn't in front|not in front|can't see the Roblox window|Roblox (?:is )?(?:closed|missing)|no Roblox window|Roblox window (?:moved|not found))/i.test(s))
+    return warn("Can’t see Roblox. Bring it to the front.","Não consigo ver o Roblox. Abra a janela do jogo.");
+  if(/(?:vanguard|mouse.*blocked|pointer unavailable)/i.test(s) && !/no vanguards/i.test(s))
+    return warn("Mouse control is blocked. Check the game window.","O mouse está bloqueado. Confira a janela do jogo.");
+  if(/(?:couldn't|could not|can't|cannot|failed|unable|not found|missing|!!).*(?:travel|champion city)|travel is missing/i.test(s))
+    return warn("Travel is missing. Check that you’re in town.","O menu de viagem não apareceu. Confira se você está na cidade.");
+  if(/(?:can't read the gem number|gem (?:counter|balance).*(?:unreadable|unclear))/i.test(s))
+    return warn("Can’t see gems. Keep the balance visible.","Não consigo ver as gemas. Deixe o saldo visível.");
+  if(/(?:no free reserve|guard \d+ deferred|guard count unclear)/i.test(s))
+    return warn("Guard skipped. Check your reserves.","Guarda ignorado. Confira as reservas.");
+  if(/(?:room 7 stalled|short w did not clear)/i.test(s))
+    return warn("Room 7 is stuck. Trying again.","A sala 7 travou. Tentando de novo.");
+  if(/(?:lost connection|disconnected|connection lost|rejoining|rejoin:.*(?:trying|joining|opening))/i.test(s) && !/Discord/i.test(s))
+    return warn("Connection lost. Check Roblox if it stays offline.","Conexão perdida. Verifique o Roblox se não voltar.");
+  if(/^(?:rejoined|rejoin: back in)/i.test(s)) return good("Back in the game","De volta à partida");
+  if(/^(?:!!.*)?(?:.*(?:rejoin link|private server link).*(?:missing|invalid|set up)|.*(?:missing|invalid).*(?:rejoin link|private server link))/i.test(s))
+    return warn("Check the link in Rejoin.","Confira o link em Rejoin.");
+  if(/gem boost ended/i.test(s)) return good("Gem boost ended. Staying at the boss.","O b\u00f4nus de gemas acabou. Continuando no chefe.");
+  if(/(?:no gems gained for|moved away from the boss)/i.test(s)) return warn("No gem gain. Check the boss and your connection.","As gemas não aumentaram. Confira o chefe e a conexão.");
+  if(/(?:3 steps in a row|stopping the queue|stopped[.:]|stopping here|stopping:|macro stopped)/i.test(s) && !/retry|rejoin(?:ing)?|trying again/i.test(s))
+    return warn("Stopped. Check Problems before restarting.","Parou. Veja Problemas antes de reiniciar.");
+  if(/(?:defense check interrupted|trying again|retrying|could not confirm|recovery started|trying to recover|rejoining after)/i.test(s))
+    return warn("Something went wrong. Trying again.","Algo deu errado. Tentando de novo.");
+  if(/^(?:Raid #\d+ .*lost|.*raid \d+ is lost)/i.test(s))return warn("Raid lost. Check your team if it happens again.","Derrota. Confira a equipe se acontecer de novo.");
+  if(bad || /^!!|^(?:Error|Traceback)\b|(?:\bfailed\b|couldn't|can't |cannot |could not |didn't show|was not sent|won't start)/i.test(s)){
+    if(/discord|webhook/i.test(s))return warn("Check the Discord settings.","Confira as configurações do Discord.");
+    if(/team|champion slot/i.test(s))return warn("Check your team slots.","Confira os espaços da equipe.");
+    if(/card/i.test(s))return warn("Check the card choices in the game.","Confira as cartas no jogo.");
+    if(/chest/i.test(s))return warn("Chest unclear. Check the game window.","Baú não confirmado. Confira a janela do jogo.");
+    if(/retry|again|rejoin|resume|recover/i.test(s))return warn("Something went wrong. Trying again.","Algo deu errado. Tentando de novo.");
+    return warn("Something went wrong. Check Problems.","Algo deu errado. Veja Problemas.");
+  }
+  if((m=s.match(/(?:going into |entering |^Auto raid: |^Queue: )+(Curse City|Fire Clan|Ant Hive|Marines|Holiday Raid) (?:\()?Tier (\d{1,3})\b/i)) && !/lost|closed|isn't/i.test(s))
+    return line("Going into "+m[1]+" (Tier "+m[2]+")","Entrando em "+m[1]+" (nível "+m[2]+")");
+  if(/(?:game's Auto Raid|Holiday Raid\.|Auto Raid:)/i.test(s) && (m=s.match(/\b(\d+) cleared\b/i)))
+    return good("Auto Raid · "+m[1]+" cleared","Auto Raid · "+m[1]+" concluídas");
+  if(/Auto Raid unavailable|isn't cleared solo/i.test(s))return line("Playing this tier solo","Jogando este nível solo");
+  if(/starting (?:the game's )?auto raid|start auto raid clicked/i.test(s))return line("Starting Auto Raid","Iniciando o Auto Raid");
+  if((m=s.match(/\bskull 0, (?:area|room) ([1-7])\/7\b|\broom ([1-7]) (?:is )?(?:cleared|skull 0)\b/i))&&!/waiting|not clear/i.test(s)){
+    const n=m[1]||m[2];return good("Room "+n+" cleared","Sala "+n+" concluída");
+  }
+  if((m=s.match(/(?:card picked|card selected):\s*(?:#\d+ on the list:\s*)?([A-Za-z]+(?: [A-Za-z]+){0,3})/i))){
+    const name=["Elemental Fury","Killer Instinct","Giant Slayer","Mend","Second Wind","Antidote","Steady Footing","Shackles","Showdown","Grievous Wounds","Overload","No Respite","Behind the Shield","Triage","Hold the Line","Overtime","Brace","Deadeye","Reinforcements","Frenzy","Quickcast","Might","Fortitude","Finisher"].find(n=>m[1].trim().toLowerCase()===n.toLowerCase());
+    return line(name?"Card picked: "+name:"Card picked",name?"Carta escolhida: "+name:"Carta escolhida","l-card");
+  }
+  if(/\b(?:once|when|wait|until|after|if)\b.*boss (?:is )?(?:down|dead)|\b(?:no|not|never) (?:a )?(?:small |big )?chest (?:was )?opened/i.test(s))return null;
+  if(/\bboss (?:is )?(?:down|dead)\b|boss defeated/i.test(s))return good("Boss down","Chefe derrotado");
+  if(/: Fight Boss(?:$| \()/.test(s))return line("Fighting the boss","Enfrentando o chefe");
+  if(/chest(?: \d+)? opened\b/i.test(s))return good("Chest opened","Baú aberto");
+  if(/^Raid #\d+ (?:won|done)|^Holiday Raid: raid \d+ is done/i.test(s))return good("Raid complete","Incursão concluída");
+  if(/Key dropped/i.test(s))return good("Got a raid key","Chave de incursão recebida");
+  if(/Opening Travel for Defense|Starting Defense Endless|Taking over the current Defense/i.test(s))return line("Starting Defense","Iniciando a Defesa");
+  if((m=s.match(/Guard (\d+) deployed at (left|right|center)/i))){
+    const side=m[2].toLowerCase();return good("Guard "+m[1]+" placed · "+side,"Guarda "+m[1]+" posicionado · "+({left:"esquerda",right:"direita",center:"centro"})[side]);
+  }
+  if((m=s.match(/(?:Glitter on |[Rr]esuming Defense on )?Wave (\d+)[.:].*(?:Looking for|searching for).*chest/i)))return line("Wave "+m[1]+": looking for chests","Onda "+m[1]+": procurando baús");
+  if(/^Spotted a chest|^Middle bridge chest straight ahead/i.test(s))return line("Chest seen, going to it","Baú à vista, indo até ele");
+  if(/^Chest destroyed\. Gems confirmed/i.test(s))return good("Got the chest","Baú coletado","paid");
+  if(/^(?:Run over|Retry clicked|Starting the next Defense)/i.test(s))return line("Starting another run","Iniciando outra partida");
+  if((m=s.match(/^💎 Gems: \+[\d,]+ in .*?\(([\d,]+)\/h/i))){
+    const n=count(m[1]);if(Number.isSafeInteger(n))return good("Gem farm: +"+fmt(n,false)+" gems/h","Coleta: +"+fmt(n,true)+" gemas/h");
+  }
+  if((m=s.match(/(Desert Race|Ant Invasion) farm is (ON|OFF)/i)))return line((m[2]==="ON"?"Farming in ":"Stopped farming in ")+m[1],(m[2]==="ON"?"Coletando em ":"Coleta encerrada em ")+m[1]);
+  if((m=s.match(/(?:standing at the boss in |at the boss in |going to |travel > )(Desert Race|Ant Invasion)\b/i)))return line("Gem farm · "+m[1],"Coleta de gemas · "+m[1]);
+  if(/^Queue: gem step done/i.test(s))return good("Gem farming complete","Coleta concluída");
+  if(/^(?:Queue: step|Queue is ON)/i.test(s))return line("Starting a queue step","Iniciando uma etapa da fila");
+  if(/^(?:Elemental Tower|Element Tower|Tower): (?:starting|going|entering)/i.test(s))return line("Starting the tower","Iniciando a torre");
+  if(/^Geto: (?:going|starting|fighting)/i.test(s))return line("Going to Geto","Indo até Geto");
+  if(/^Macro is ON/.test(s))return line("Macro started","Macro iniciado");
+  return null;
+}
+// The detailed tabs continue to use the original nodes, text, and classes.
+const simpleFeed=(()=>{
+ const card=$("#logcard"), box=$("#log"), brief=el("div",""), bar=el("div",""), f=el("div","seg"), locale=el("button","btn small");
+ brief.id="short-log";brief.setAttribute("role","log");brief.setAttribute("aria-live","off");bar.id="log-controls";f.id="logf";
+ const buttons=[], history=[];
+ let view="all",lang="",lastStats=null;
+ try{if(localStorage.getItem("xr-simple")==="on")view="simple"}catch(_){}
+ try{lang=localStorage.getItem("xr-simple-lang")||""}catch(e){}
+ const pt=()=> (lang||wlLang)==="pt";
+ const renderRow=e=>el("div",e.kind,pt()?e.pt:e.en);
+ function labels(){
+  const br=pt();locale.textContent=br?"EN":"PT";locale.title=br?"Show English":"Mostrar em português";
+  locale.setAttribute("aria-label",locale.title);
+  const name=$("#snap-name"), help=$("#snap-help"), side=$("#side-help");
+  if(name && name.id==="snap-name")name.textContent=br?"Organizar janelas automaticamente":"Arrange windows automatically";
+  if(help && help.id==="snap-help")help.textContent=br?"Ao abrir a macro ou iniciar uma partida, o Roblox fica no canto superior esquerdo e o painel ao lado. Em telas pequenas, o painel é minimizado ao iniciar.":"When you open the macro or start a run, put Roblox at the top left and the dashboard beside it. On small screens the dashboard minimizes when a run starts.";
+  if(side && side.id==="side-help")side.textContent=br?"Para posicionar as janelas à mão, deixe as duas opções desativadas. Escolha um lado para usar o layout anterior ao iniciar.":"For manual placement, leave both options off. Pick a side to use the previous layout when starting a run.";
+  for(const [key,b,en,ptLabel] of buttons){
+   b.textContent=br?ptLabel:en;b.classList.toggle("on",key===view);b.setAttribute("aria-pressed",String(key===view));
+  }
+  if(view==="simple"){
+   brief.replaceChildren(...history.map(renderRow));
+   if(!history.length)brief.append(el("div","",br?"Aguardando a próxima etapa":"Waiting for the next step"));
+  }
+ }
+ for(const [key,en,ptLabel] of [["simple","Simple","Simples"],["all","Everything","Tudo"],["raids","Raids","Incursões"],["bad","Problems","Problemas"]]){
+  const b=el("button");b.type="button";buttons.push([key,b,en,ptLabel]);f.append(b);
+  b.onclick=()=>{view=key;try{localStorage.setItem("xr-simple",key==="simple"?"on":"off")}catch(_){}card.dataset.view=key;box.dataset.f=key;labels()};
+ }
+ locale.type="button";locale.onclick=()=>{lang=pt()?"en":"pt";try{localStorage.setItem("xr-simple-lang",lang)}catch(e){} labels()};
+ bar.append(f,locale);box.before(bar,brief);card.dataset.view=view;box.dataset.f=view;labels();
+ function feed(lines,d){
+  const prev=lastStats;lastStats=d;
+  const delta=d&&prev&&d.chests===prev.chests+1&&d.runs===prev.runs ? d.gems-prev.gems : 0;
+  if(!lines.length&&!delta)return;
+  const visible=view==="simple", atTop=visible&&brief.scrollTop<30;
+  let added=0,confirmed=0;
+  for(const [,stamp,raw] of lines){
+   if(typeof raw!=="string")continue;
+   const entry=shortEvent(raw,logClass(raw)==="l-err");
+   if(!entry)continue;
+   const old=history[0];
+   if(old&&old.id===entry.id&&entry.id!=="paid" && !(entry.kind==="l-card"&&old.stamp!==stamp))continue;
+   if(entry.id==="paid")confirmed++;
+   entry.at=performance.now();entry.stamp=stamp; history.unshift(entry);added++;
+   if(history.length>200)history.pop();
+  }
+  // Display only a single confirmed gain. Never estimate it from the wave.
+  let paid=false;
+  if([1000,3500,5000,10000].includes(delta)){
+    const item=confirmed===1?history.slice(0,added).find(x=>x.id==="paid"):confirmed===0?history[0]:null;
+    if(item?.id==="paid"&&!item.amount&&performance.now()-item.at<2000){
+     item.amount=delta;item.en="Got the chest: +"+delta.toLocaleString("en-US")+" gems";
+     item.pt="Baú coletado: +"+delta.toLocaleString("pt-BR")+" gemas";paid=true;
+    }
+  }
+  if(!visible || !(added||paid))return;
+  if(history.length<=added || added>=200 || paid || !brief.firstChild)labels();
+  else {
+   brief.prepend(...history.slice(0,added).map(renderRow));
+   while(brief.children.length>200)brief.lastChild.remove();
+  }
+  if(atTop)brief.scrollTop=0;
+ }
+ return {feed,labels};
+})();
+
+
 const mmss = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
 let getoMax = 0;
 let wasRunning = null;
@@ -3872,7 +4248,7 @@ function paintV2(s) {
         setText(g.querySelector(".s"), i === s.stage ? (i === 3 ? "then the chests" : s.area ? "area " + s.area[0] + " of " + s.area[1] : "") : ""); });
       $("#o-prog").setAttribute("stroke-dashoffset", s.stage == null ? 100 : 100 - [8, 36, 64, 92][s.stage]);
     }
-    setText("h-sub", s.defense ? s.defense_step : s.farming && s.farm ? (s.farm.afk ? "Ant Invasion: standing at the boss, auto attack on." : s.farm.camps + " camps done · " + s.farm.resets + " reset trips") : raid ? (s.stage == null ? "Waiting for the raid to start." : "") + playingText(s) : "");
+    setText("h-sub", s.defense ? s.defense_step : s.farming && s.farm ? (s.farm.afk ? (s.farm.boss || "Gem farm") + ": standing at the boss, auto attack on." : s.farm.camps + " camps done · " + s.farm.resets + " reset trips") : raid ? (s.stage == null ? "Waiting for the raid to start." : "") + playingText(s) : "");
   }
   const ck = $("#hero-clock"), raidClock = s.enabled && s.clock.raid != null, farmClock = running && s.gems.gained;
   ck.hidden = !(raidClock || farmClock);

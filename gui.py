@@ -68,8 +68,47 @@ def one_copy_only():
     return False
 
 
-if __name__ == "__main__" and not one_copy_only():
-    sys.exit(0)
+HUB_NOTICE = "Game Hub unavailable. Anime Champions X opened. Trying again next start."
+
+def launch_choice():
+    # A V76 launcher downloads only the original files. Repair optional files once per launch.
+    import importlib
+    claimed = os.environ.get("XR_CLAIM","")
+    marker = "--xr-child="+claimed
+    child = bool(claimed and marker in sys.argv and os.environ.get("XR_GAME")=="acx")
+    try:
+        import gamehub
+    except Exception:
+        try:
+            import updater
+            updater.repair(print)
+            importlib.invalidate_caches()
+            import gamehub
+        except Exception:
+            gamehub = None
+    if child:
+        # A supervised child must not compete with its own parent for the existing lock.
+        if gamehub:
+            try:
+                if gamehub.selected()=="acx":
+                    return ""
+            except Exception:
+                pass
+        if marker in sys.argv:sys.argv.remove(marker)
+        os.environ.pop("XR_CLAIM",None)
+        return HUB_NOTICE
+    if not one_copy_only():raise SystemExit(0)
+    if gamehub is None:return HUB_NOTICE
+    try:
+        if (gamehub.enabled() or getattr(gamehub,"crash_enabled",lambda:False)()) and "--classic" not in sys.argv:
+            raise SystemExit(gamehub.supervise())
+    except Exception:
+        return HUB_NOTICE
+    return ""
+
+if __name__ == "__main__":
+    notice=launch_choice()
+    if notice:os.environ["XR_HUB_NOTICE"]=notice
 
 BOT_STARTED = False
 WHY_OLD = None            # why the new window isn't shown: "browser" (no Edge/Chrome), "open" / "error" (it didn't open)
@@ -83,7 +122,7 @@ if __name__ == "__main__" and "--classic" not in sys.argv:
     try:
         try:  # (right after an update from an old version the two new files can still be missing: fetch them)
             import updater as _upd
-            _upd.repair(print)
+            if not notice:_upd.repair(print)
         except Exception:
             pass
         import webui as _web
@@ -554,6 +593,8 @@ def main(start_bot=True):
             C.STOP.set()
             C.F7_PRESSED.set()
         else:
+            if not C.running_now():
+                C.manual_client()
             root.after(300, C.F7_PRESSED.set)
 
     for item in (power,):
@@ -837,15 +878,18 @@ def main(start_bot=True):
         q_ent[id(q_gmin)] = gmbox
         tk.Label(gmrow, text="minutes of farming (the trip there isn't counted)", bg=BG, fg=TEXT,
                  font=f_base).pack(side="left")
-        q_priv = tk.BooleanVar(value=bool(cfgq.get("queue_private")))     # (v63: the Geto wait is gone: see champions)
-        tk.Checkbutton(win, text="After a raid, rejoin my private server before Geto / gem farm (uses Auto "
-                       "rejoin's link and way)", variable=q_priv, bg=BG, fg=TEXT, selectcolor=PANEL,
-                       activebackground=BG, activeforeground=TEXT, font=f_base, wraplength=320, justify="left",
-                       anchor="w").pack(anchor="w", padx=12, pady=(4, 0))
+        q_priv = tk.BooleanVar(value=C.logic.queue_private_enabled(cfgq))     # (v63: the Geto wait is gone: see champions)
+        if C.logic.QUEUE_PRIVATE_AVAILABLE:
+            tk.Checkbutton(win, text="After a raid, rejoin my private server before Geto / gem farm (uses Auto "
+                           "rejoin's link and way)", variable=q_priv, bg=BG, fg=TEXT, selectcolor=PANEL,
+                           activebackground=BG, activeforeground=TEXT, font=f_base, wraplength=320, justify="left",
+                           anchor="w").pack(anchor="w", padx=12, pady=(4, 0))
         srow_ = tk.Frame(win, bg=BG)
         srow_.pack(fill="x", padx=16, pady=(6, 0))
 
         def q_opts():
+            if not C.logic.QUEUE_PRIVATE_AVAILABLE:
+                return
             if q_priv.get() and not (C.SHARED.get("cfg") or {}).get("rejoin_link"):
                 qnote.config(text="set your server link in Auto rejoin first", fg=RED)
                 return False   # (not saved: the note says why)
@@ -859,8 +903,8 @@ def main(start_bot=True):
         qnote.pack(anchor="w", padx=16, pady=(4, 0))
         tk.Label(win, text="Raids: Curse City on your Auto raid tier. Geto: kills him, opens the chest, claims the "
                  "rewards; if he's dead, it goes on with the next step and comes back just before he's "
-                 "back (it remembers his timer). Gem: the '3 Camps (Roof/Street)' farm. After a raid you land in a public server: "
-                 "tick the box to go back to your private one first. After a disconnect it rejoins and carries on "
+                 "back (it remembers his timer). Gem: the '3 Camps (Roof/Street)' farm. "
+                 "After a disconnect it rejoins and carries on "
                  "(Auto rejoin on).",
                  bg=BG, fg=MUTED, font=f_base, wraplength=330, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
 

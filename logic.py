@@ -734,6 +734,12 @@ def raid_named(lines, size=None):
     there; the banners are in the middle, the results window's title on the left).
     v30 (a user's log, Dec 6 21:11-21:27: three Marines raids played with CURSE CITY's path: a text at the side of
     his screen, most likely a quest line, named Curse City, and that was taken for the raid he was in)."""
+    # Check the whole Travel screen before excluding the quest list. A town can appear twice.
+    lines = list(lines)
+    screen = "".join(normalize(text) for text, _ in lines)
+    towns = ("blueplanet", "piratetown", "landofninjas", "antinvasion", "desertrace")
+    if sum(town in screen for town in towns) >= 2:
+        return None
     if size:
         w, h = size
         lines = [(t, r) for t, r in lines if (r[0] + r[2]) / 2 <= 0.78 * w]
@@ -741,6 +747,36 @@ def raid_named(lines, size=None):
                                       ("ant", "ant hive", 0.85), ("marines", "marines", 0.95))
              if has_phrase(lines, words, need)]
     return found[0] if len(found) == 1 else None
+
+
+V77_SWITCHES = ("verify_window", "raid_entry", "walk_on_foot", "room_progress",
+                "gem_check", "retry_trips", "search_travel")
+
+
+DEFAULT_CONFIG.update(dict.fromkeys(V77_SWITCHES, True))
+
+
+def release_switches(user):
+    if user.get("v77_safety_defaults") is True:
+        return {k: True for k in V77_SWITCHES if k not in user}
+    upgraded = dict.fromkeys(V77_SWITCHES, True)
+    upgraded["v77_safety_defaults"] = True
+    profiles = user.get("profiles")
+    if isinstance(profiles, dict) and any(isinstance(v, dict) and any(k in v for k in V77_SWITCHES)
+                                          for v in profiles.values()):
+        upgraded["profiles"] = {
+            name: {**vals, **{k: True for k in V77_SWITCHES if k in vals}}
+            if isinstance(vals, dict) else vals for name, vals in profiles.items()}
+    return upgraded
+
+
+# Raids now return to the same server. This flag controls only the optional
+# post-raid detour, including the two settings windows and old profiles.
+QUEUE_PRIVATE_AVAILABLE = False
+
+
+def queue_private_enabled(cfg):
+    return QUEUE_PRIVATE_AVAILABLE and bool(cfg.get("queue_private"))
 
 
 def merged_config(user):
@@ -751,6 +787,8 @@ def merged_config(user):
             cfg[key].update(value)
         else:
             cfg[key] = value
+    if "queue_private" in cfg:
+        cfg["queue_private"] = queue_private_enabled(cfg)
     cfg["heal_wait"] = 0  # Ignore legacy delays in memory without rewriting saved settings.
     cfg["walk_scale"] = 1.0   # (the Walking speed setting is gone: everyone walks at the same speed, as recorded)
     return cfg
@@ -1495,7 +1533,7 @@ class Brain:
             # "RAID COMPLETED - Your Big Chest is waiting": Retry now would throw the big chest away. Go and open it
             # first (it takes a key); once it is open the banner says "Retry, or regroup in Champion City".
             waiting = has_phrase(lines, "your big chest is waiting", 0.8) or has_phrase(lines, "chest is waiting", 0.85)
-            if waiting and self.stage == "boss" and self.victory_at is not None and self.no_keys is None:
+            if waiting and self.chests() != "small" and self.stage == "boss" and self.victory_at is not None and self.no_keys is None:
                 if self.big_since is None:
                     self.big_since = now
                     self.note("The big chest is still waiting: going to open it before Retry")
@@ -1604,9 +1642,22 @@ class Brain:
             self._warn_once(f"seg-none-{raid}", f"{RAID_NAMES.get(raid, 'This raid')} has no path for the game's new "
                             "raid layout (Segment 1 and 2, 7 rooms) yet: the macro doesn't move in it")
             return []
-        if segt and area and area[0] >= 2 and not (self.entered_at is not None and 0.0 <= obs.now - self.entered_at < 120):
+        # Time since the click cannot prove that the character is still in the first room.
+        # Only a managed run can re-enter the known raid and tier after leaving it.
+        guarded = self.cfg.get("raid_entry") is True
+        if area and area[0] >= 2:
+            if (guarded and segt and area[1] == 7 and area[0] <= 7
+                    and getattr(self, "leave_fn", None) is not None):
+                self.stage, self.stage_since = "seg", obs.now
+                self.seg_job = {"raid": raid, "late_room": area[0]}
+                return [("segments", self.seg_job, "segments")]
             self._warn_once("seg-joined", f"{RAID_NAMES[raid]}: the raid is already in room {area[0]}/{area[1]}: the "
                             "segment path can't be played from here (start the macro before the raid starts)")
+            return []
+        if segt and title[1] == 2:
+            return []
+        if guarded and segt and (not area or tuple(area) != (1, 7) or title[1] not in (None, 1)):
+            self._warn_once("seg-room", "Reading the raid room before starting the path.")
             return []
         return self.seg_start(obs, raid)
 
@@ -1632,6 +1683,9 @@ class Brain:
         self.seg_job = None
         self.stage = None
         if job.get("got"):
+            # The segment worker can run for minutes between two brain ticks.
+            # Fight Boss is fresh evidence. Genuine missing screens still time out.
+            self.known_at = now
             self.expect, self.expect_since, self.expect_for = "boss", now, 60
         else:
             self.expect = None

@@ -88,6 +88,8 @@ def _checked(name, data):
     """The downloaded file if it looks right, else ValueError / SyntaxError."""
     if name.endswith(".py"):
         ast.parse(data.decode("utf-8"))              # must at least be valid Python
+        if name == "seven_paths.py" and b"def failed(" not in data:
+            raise ValueError(f"{name} doesn't look right")          # (cut short: its last function is missing)
     elif name.endswith(".cs"):
         if b"static void Main" not in data:
             raise ValueError(f"{name} doesn't look right")
@@ -133,11 +135,20 @@ def _extras_same_version(say=print):
         pass
 
 
+GAME_FILES = ["gamehub.py", "game_catalog.py", "hub_runtime.py", "seven_paths.py"]
+
+def package_files(gui=None):
+    if gui is None:
+        try:gui=(ROOT/"gui.py").read_bytes()
+        except OSError:gui=b""
+    return FILES + ASSETS + (GAME_FILES if b"gamehub.supervise(" in gui else [])
+
+
 def repair(say=print):
     """Fetches files of THIS version that are missing in the folder (an update from a version whose updater didn't
     know them yet). True if something was fetched. Never raises; does nothing when a newer version is out (the normal
     update brings everything then) or when updates are off."""
-    missing = [n for n in FILES + ASSETS if not (ROOT / n).exists()]
+    missing = [n for n in package_files() if not (ROOT / n).exists()]
     if not missing:
         if any(not (ROOT / n).exists() for n in EXTRAS):
             _extras_same_version(say)
@@ -156,8 +167,8 @@ def repair(say=print):
         new = {name: _checked(name, _get(url + "/" + name)) for name in missing}
         for name, data in new.items():
             tmp = ROOT / (name + ".new")
-            tmp.write_bytes(data)
-            os.replace(tmp, ROOT / name)
+            _busy(lambda t=tmp, d=data: t.write_bytes(d))
+            _busy(lambda t=tmp, n=name: os.replace(t, ROOT / n))
     except Exception as exc:
         say(f"Couldn't fetch {', '.join(missing)} ({type(exc).__name__}).")
         return False
@@ -204,6 +215,9 @@ def check(say=print):
         new = {}
         for name in FILES + ASSETS:
             new[name] = _checked(name, _get(url + "/" + name))
+        for name in package_files(new["gui.py"]):
+            if name not in new:
+                new[name] = _checked(name, _get(url + "/" + name))
         if b"def main" not in new["champions.py"] or b"DEFAULT_CONFIG" not in new["logic.py"]:
             raise ValueError("downloaded files don't look right")
     except Exception as exc:
@@ -214,7 +228,7 @@ def check(say=print):
     backup = ROOT / "backup" / f"v{have}"
     try:
         backup.mkdir(parents=True, exist_ok=True)
-        for name in FILES + ASSETS:
+        for name in new:
             if (ROOT / name).exists():
                 _busy(lambda n=name: shutil.copy2(ROOT / n, backup / n))
         for name, data in new.items():
@@ -226,7 +240,7 @@ def check(say=print):
     except Exception as exc:
         say(f"Update failed while installing ({exc}): putting the old files back.")
         left = []
-        for name in FILES + ASSETS:
+        for name in new:
             try:
                 if (backup / name).exists():
                     _busy(lambda n=name: shutil.copy2(backup / n, ROOT / n))

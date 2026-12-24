@@ -30,7 +30,7 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what Auto gem farm (F6) and the queue's gem
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {76: ["Defense Mode checks the timer, name and blue smoke to find Middle chests. It keeps checking for nearby chests while riding and on the way back.",
+NOTES = {77: ['My own paths: play a raid once and the macro copies your walk. Save it, use it, share it. (Raids & Paths)', 'Gem farm team: one team for gems. Your Main team goes back on before the next raid. (Gem Farm)', 'Restart after a crash: the macro opens again and goes on. Off until you turn it on. (Customize)', 'Stuck raids now recover by themselves.', 'Slow PCs: the macro notices when the raid has started.', 'No more random Forfeit at the start of a new raid.', 'Roblox goes back to the right size after a rejoin. Works with 125% and 150% scaling too.', 'When a gem boost ends, the macro stays at the boss.', 'Defense goes on after a disconnect or a trip back to the lobby, and counts gems right during a gem boost.', 'The macro gets off your mount before walking and keeps your PC awake while it runs.'], 76: ["Defense Mode checks the timer, name and blue smoke to find Middle chests. It keeps checking for nearby chests while riding and on the way back.",
               "On Waves 20 and 25, Defense checks Auto Attack when it stops at a chest and tries again if it is off.",
               "On the Possibly 25 path, after the Wave 20 hunt you now ride back for four seconds, reset and defend spawn until Wave 21. Wave 25 stays the same.",
               "Curse City takes a longer first step in Part 8. If Room 7 stalls for 20 seconds, it tries one short move forward.",
@@ -535,12 +535,14 @@ def clean_cfg(cfg):
         "tower_order": C.tower_first(cfg),
         "tower_after": int(cfg.get("tower_after", 0) or 0) if 1 <= int(cfg.get("tower_after", 0) or 0) <= C.TEAM_MOST else 0,
         "revive_first": bool(cfg.get("revive_first")),      # (v39) Cards page: Second Wind first when a champion is knocked
-        "queue_private": bool(cfg.get("queue_private")),
+        "queue_private_available": C.logic.QUEUE_PRIVATE_AVAILABLE,
+        "queue_private": C.logic.queue_private_enabled(cfg),
         "chests": cfg.get("chests", "small"),
         **{f"big_{r}": (r in C.logic.big_chest_raids(cfg)) for r in C.logic.BIG_CHEST_RAIDS},      # v46: the big chest, raid by raid
         "keys_small": bool(cfg.get("keys_small", True)),
         "farm_mode": (C.STREET.get("prev") or cfg.get("farm_mode", "sway")),   # (the one picked, not End's street mode)
         "street_reset_kills": int(cfg.get("street_reset_kills", 0) or 0),
+        "farm_team": loot_num(cfg, "farm_team"),
         "gem_spot": C.gem_spot(),
         "gem_geto": bool(cfg.get("gem_geto")),
         "wins_out": C.wins_out(cfg),
@@ -579,6 +581,10 @@ def clean_cfg(cfg):
         "ui_effect": bool(cfg.get("ui_effect", False)),
         "ui_reduce": bool(cfg.get("ui_reduce", False)),
         "ref_pics": bool(cfg.get("ref_pics", False)),        # v37: "Save reference pictures"
+        **{k:cfg.get(k, k in C.logic.V77_SWITCHES) is True for k in CHOICES},
+        "hub_child": os.environ.get("XR_GAME")=="acx" and not os.environ.get("XR_PICKER_HIDDEN"),
+        "use_hub": cfg.get("use_hub") is True,
+        "window_snap": snap_selected(cfg),
         "side": side_of(cfg),                                # v43: the macro's window next to the game (off / right / left)
         "reader": cfg.get("reader") if cfg.get("reader") in ("fast", "fastest") else "standard",     # v38 (v68: Fastest)
         "reader_auto": bool(cfg.get("reader_auto", True)),                   # "Let the macro pick the reader for this PC"
@@ -592,7 +598,7 @@ def path_key(cfg):
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = ("defense_path", "defense_priority_on", "defense_card_order", "defense_idle", "queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "holiday_tier", "holiday_first", "auto_raid_game", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_spot_picked", "gem_spot_v71", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
+PROFILE_KEYS = ("farm_team", "segment_pick", "defense_path", "defense_priority_on", "defense_card_order", "defense_idle", "queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "holiday_tier", "holiday_first", "auto_raid_game", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_spot_picked", "gem_spot_v71", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -602,6 +608,8 @@ USER = {"at": 0.0, "cfg": {}}
 def profile_now():
     cfg = C.SHARED.get("cfg") or {}
     snap = {k: cfg[k] for k in PROFILE_KEYS if k in cfg}
+    if "queue_private" in snap:
+        snap["queue_private"] = C.logic.queue_private_enabled(cfg)
     snap["farm_mode"] = C.STREET.get("prev") or snap.get("farm_mode", "sway")
     return json.loads(json.dumps(snap))
 
@@ -610,9 +618,13 @@ def profile_values(saved):
     """A profile's settings, ready to be put in use. (v44: a profile saved before v44 has no word on "auto ability off
     after a team switch": it gets "no slot", not the slots ticked in the profile that was in use before.)"""
     vals = json.loads(json.dumps(saved))
+    if "queue_private" in vals:
+        vals["queue_private"] = C.logic.queue_private_enabled(vals)
     vals.pop("heal_wait", None)  # A retired preference must never become active on a profile change.
     vals.setdefault("ability_off", [])
     vals.setdefault("defense_idle", False)
+    vals.setdefault("farm_team", 0)         # (a profile saved before these two: no farm team, the built-in paths)
+    vals.setdefault("segment_pick", {})
     return vals
 
 
@@ -651,6 +663,8 @@ def old_farm():
 def profile_do(what, name=None, new=None):
     if C.running_now():
         raise ValueError("stop the macro before changing the profile")
+    if C.REC.get("armed"):
+        raise ValueError("finish the recording first")
     cur, all_ = profiles()
     current = profile_now()
     if "heal_wait" in all_[cur]:
@@ -750,7 +764,7 @@ def first_look():
         # always said "What's new in version N").
         thanks = next((THANKS[ver] for ver in sorted(THANKS, reverse=True) if seen < ver <= v), None)
         join = JOIN_EVERY_UPDATE or next((JOIN[ver] for ver in sorted(JOIN, reverse=True) if seen < ver <= v), None)
-        return {"kind": "new", "v": v, "thanks": thanks, "join": join, "notes": list(NOTES[v])}
+        return {"kind": "new", "v": v, "thanks": thanks, "join": join, "notes": list(NOTES[v]),"notes_pt":['Raids travadas agora se recuperam sozinhas.', 'PCs lentos: a macro percebe quando a raid começou.', 'Chega de Forfeit aleatório no começo de uma raid.', 'O Roblox volta ao tamanho certo depois de reconectar. Funciona também com escala de 125% e 150%.', 'Quando o bônus de gemas acaba, a macro continua no chefe.', 'A macro desmonta antes de andar e mantém o PC ligado enquanto roda.'] if v==77 else None}
     return None
 
 
@@ -837,6 +851,7 @@ def snapshot(since):
                          + [{"key": "my:" + n, "name": n, "mine": True} for n, p in C.my_paths().items()
                             if isinstance(p, dict) and p.get("raid") == "holiday"],
         "paths": [{"key": k, "name": v[0], "mine": False} for k, v in C.BUILTIN_PATHS.items()],
+        "segments": own_paths(cfg),
         "rec": {"armed": list(C.REC["armed"]) if C.REC["armed"] else None, "on": bool(C.REC["on"]),
                 "secs": round(time.perf_counter() - C.REC["t0"], 1) if C.REC["on"] else 0, "count": C.REC["count"],
                 "last": C.REC["last"]},
@@ -889,7 +904,7 @@ def snapshot(since):
     out["tower"] = {"left": st["left"], "tired": list(st["tired"]), "off": C.tower_off_now()}
     farm = C.SHARED.get("farm") or {}
     out["farm"] = {"camps": farm.get("done", 0), "resets": farm.get("resets", 0),
-                   "afk": C.afk_mode()} if C.FARMING else None      # (afk: the Ant Invasion farm, no camps to count)
+                   "afk": C.afk_mode(), "boss": C.active_boss_name() if C.afk_mode() else None} if C.FARMING else None
     return out
 
 
@@ -929,7 +944,7 @@ def stop_all():
     if C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"]:
         say("Stop pressed: stopping the " + ((C.QUEUE.get("label") or "auto raid") if C.QUEUE["on"] and C.QUEUE.get("auto") else
                                             "queue" if C.QUEUE["on"] else "rejoin" if C.REJOINING["on"]
-                                            else "Geto trip") + ". The macro is off.")
+                                            else "Geto trip") + ".")
         C.QUEUE["stop"] = C.QUEUE["on"]
         C.STOP.set()
     elif C.AUTORAID["on"] or C.GOTO["on"] or C.RESET["on"]:
@@ -997,6 +1012,9 @@ def act_start(what):
             later(C.FARM_PRESSED.set)
     else:
         raise ValueError("unknown start")
+    if not C.running_now():
+        # Clear the old account choice before the delayed focus callback.
+        C.manual_client()
     roblox_front()
 
 
@@ -1093,13 +1111,14 @@ def save_group(name, v):
                 + " > ".join(C.logic.RAID_NAMES[r] for r in want))
     elif name == "queue_opts":
         # (v63: the Geto wait setting is gone: the macro goes by his timer, see champions.geto_soon)
-        if v.get("queue_private") and not cfg.get("rejoin_link"):
+        requested = C.logic.queue_private_enabled(v)
+        if requested and not cfg.get("rejoin_link"):
             # v40 (a user's screenshot, Dec 9: the switch looked on with a small red line under it, the macro just
             # pressed Return after his raids): the page puts the switch back to off, and the line says what to do.
             cfg_set({"queue_private": False})
             raise ValueError("Not switched on: there is no server link yet. Paste your private server's link on the "
                              "Rejoin page first, then turn this on again.")
-        cfg_set({"queue_private": bool(v.get("queue_private"))})
+        cfg_set({"queue_private": requested})
     elif name == "chests":
         if v.get("chests") not in ("both", "small"):
             raise ValueError("chests: both or small")
@@ -1120,6 +1139,14 @@ def save_group(name, v):
             raise ValueError(f"stop the farm ({C.hotkey_name('farm')}) before changing the farm")
         cfg_set({"farm_mode": v["farm_mode"]})
         say(f"{C.hotkey_name('farm')} now runs: " + FARM_NAMES[v["farm_mode"]])
+    elif name == "farm_team":
+        if C.running_now():
+            raise ValueError("stop the macro before changing teams")
+        raw = str(v.get("farm_team", ""))
+        if raw not in {str(k) for k in range(11)}:
+            raise ValueError("Off, or team 1 to 10")
+        cfg_set({"farm_team": int(raw)})
+        say("Gem farm team: " + (f"team {raw}. The Main team goes back on before raids." if raw != "0" else "off"))
     elif name == "gem_spot":
         if v.get("gem_spot") not in GEM_SPOTS:
             raise ValueError("unknown farm")
@@ -1248,7 +1275,7 @@ def save_group(name, v):
         if removed:
             if cfg.get("queue_private"):
                 cfg_set({"queue_private": False})
-            say("Server link removed. Auto rejoin is off, and so is the queue's \"rejoin my private server\" switch")
+            say("Server link removed. Auto rejoin is off.")
             return
         say(f"Auto rejoin: on, {wsec}s after a disconnect, {C.REJOIN_VIA.get(via, '')}" if on else "Auto rejoin: off")
     elif name == "clicker":
@@ -1323,11 +1350,23 @@ def save_group(name, v):
                  "ui_reduce": bool(v.get("ui_reduce"))})
     elif name == "refpics":         # v37: "Save reference pictures" (shots\v38, for the faster reading)
         cfg_set({"ref_pics": bool(v.get("ref_pics"))})
+    elif name in CHOICES:
+        cfg_set({name:v.get(name) is True})
+        say("Preference saved.")
+    elif name == "use_hub":
+        cfg_set({"use_hub": v.get("use_hub") is True})
+        say("Game Hub preference saved for next start.")
+    elif name == "window_snap":
+        on = v.get("window_snap")
+        if type(on) is not bool:
+            raise ValueError("Choose On or Off.")
+        cfg_set({"window_snap": on} if on else {"window_snap": False, "side": "off"})
+        say("Window layout saved. Applies next time you start." if on else "Automatic window layout is off.")
     elif name == "side":            # v43: the macro's window next to the game (v37's "game inside the macro window" is gone)
         side = v.get("side", "off")
         if side not in SIDES:
             raise ValueError("pick Off, or a side for the game")
-        if side != "off" and not C.macro_running():
+        if side != "off" and not C.macro_running() and not C.SIDE.get("layout"):
             # (picked while nothing runs: lined up right away, so you see it; a screen that is too small says so here
             #  and the choice stays off. While the macro plays nothing is moved: it happens at the next start.)
             hwnd = C.find_roblox_window()
@@ -1335,9 +1374,9 @@ def save_group(name, v):
             if isinstance(why_not, str) and why_not != "wait":
                 cfg_set({"side": "off"})
                 raise ValueError("Macro window next to the game: " + why_not + ". Left off.")
-        cfg_set({"side": side})
+        cfg_set({"side": side, "window_snap": False})
         say("Macro window next to the game: " + ("off: the windows stay where you put them" if side == "off" else
-                                                 SIDES[side] + ". Lined up at each start and after a rejoin")
+                                                 SIDES[side] + ". Lined up when you start")
             + (" (something is running now: the windows move the next time you start something)"
                if side != "off" and C.macro_running() else ""))
     elif name == "revive":          # v39 (XinRosa, Dec 9: "This is a TOGGLE btw! Not on by default", Cards page)
@@ -1599,6 +1638,29 @@ def path_raid(req):
     return r if r in C.logic.RAID_SECTIONS or r == "holiday" else "curse"
 
 
+_OWN = {"lib": None, "pick": None, "bad": -1, "out": {}}
+
+
+def own_paths(cfg):
+    """{raid: {"on": your own path that is played there, "all": your paths that fit}} for the page (Raids & Paths)."""
+    lib, pick = cfg.get("segment_library"), cfg.get("segment_pick")
+    if not isinstance(lib, dict) or not lib:
+        return {}
+    try:
+        import seven_paths
+    except ImportError:
+        return {}
+    bad = len(seven_paths.FAILURES)
+    if _OWN["lib"] is not lib or _OWN["pick"] is not pick or _OWN["bad"] != bad:
+        out = {}
+        for raid, recipe in C.SEG_PATHS.items():
+            got = seven_paths.available(cfg, raid, recipe, C.SEG_AREAS)
+            if got["paths"]:
+                out[raid] = {"on": got["active"], "all": [p["name"] for p in got["paths"] if p["fits"]]}
+        _OWN.update(lib=lib, pick=pick, bad=bad, out=out)
+    return _OWN["out"]
+
+
 def do(req):
     """One action from the page. Returns a dict for the page; raises ValueError(reason) when it can't."""
     a = req.get("a")
@@ -1611,10 +1673,21 @@ def do(req):
     if C.DEFENSE["on"] and a in ("pause", "tower_now", "watch_start", "ability_test", "path_test",
                                  "points_setup", "rec_arm", "free_rec_start", "camp_setup", "capture"):
         raise ValueError("Stop Defense first.")
+    if (C.REC.get("armed") or (None, None))[1] == "seven":       # a raid path is being recorded
+        if a in ("stop", "rec_cancel", "rec_stop"):
+            C.rec_cancel()
+            return None
+        if a != "seven_status":
+            raise ValueError("finish the recording first (Esc in Roblox cancels it)")
     if a == "start":
         act_start(req.get("what"))
     elif a == "stop":
         stop_all()
+    elif a == "pick_game":
+        if os.environ.get("XR_GAME")!="acx" or C.running_now() or C.WATCH.get("on") or C.REC.get("armed") or C.FREE_REC.get("on"):
+            raise ValueError("Stop the current run or recording first.")
+        STATE["picker"]=True
+        STATE["close"]=True
     elif a == "save":
         save_group(req.get("group"), req.get("values") or {})
     elif a == "queue":
@@ -1673,6 +1746,26 @@ def do(req):
         return C.holiday_record_into(str(req.get("name")), req.get("index") or 0, C.holiday_recording_cut(req.get("text")))
     elif a == "recording_keys":          # an old recorder's .rec / .txt text -> a part's key presses
         return {"keys": C.recording_keys(req.get("text"))}
+    elif isinstance(a, str) and a.startswith("seven_"):       # My raid paths (seven_paths.py)
+        try:
+            import seven_paths
+        except ImportError:
+            raise ValueError("a file of this version is missing. Close the macro and open it again with the internet on")
+        try:
+            out = seven_paths.library(C, req)
+        except seven_paths.Problem as exc:
+            raise ValueError(exc.tell(bool(req.get("pt")))) from None
+        except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
+            raise ValueError("Caminho indisponível. Confira o arquivo." if req.get("pt") else
+                             "Path unavailable. Check the file.") from None
+        if a == "seven_record":
+            C.manual_client()  # The user picked a fresh recording, as with a manual raid start.
+            roblox_front()
+        elif a == "seven_status":
+            out.update(rooms=C.SEG_AREAS, using=own_paths(C.SHARED.get("cfg") or {}))
+        else:
+            USER["at"] = 0.0
+        return out
     elif a == "rec_arm":
         C.rec_arm(str(req.get("name")), str(req.get("stage")), req.get("index") or 0)
         roblox_front()
@@ -1748,10 +1841,8 @@ def do(req):
     elif a == "welcome_done":            # the wizard was finished / skipped, or What's new was read
         cfg_set({"setup_done": True, "seen_version": version()})
     elif a == "wizard_again":
-        user = C.load_user_config() or {}
-        user.pop("setup_done", None)
-        C.CONFIG_FILE.write_text(json.dumps(user, indent=2) + "\n", encoding="utf-8")
-        STATE["wizard"], USER["at"] = True, 0.0
+        if C.save_user_config({}, remove=("setup_done",)) is not False:
+            STATE["wizard"], USER["at"] = True, 0.0
     elif a == "send_log":
         path = C.make_report()
         try:
@@ -1972,6 +2063,242 @@ def busy():
 # --- v43: the macro's window next to the game -----------------------------------------------------------------------
 SIDES = {"off": "off", "right": "the game on the left, the macro's window on the right",
          "left": "the game on the right, the macro's window on the left"}
+
+
+CHOICES=('crash_resume', 'rotation_skip', 'gem_check', 'room_progress', 'room_picture', 'raid_hint', 'panel_hours', 'search_travel', 'retry_trips', 'late_results', 'mouse_help', 'verify_window', 'walk_on_foot', 'raid_entry')
+
+def snap_selected(cfg):
+    # Keep an existing window choice, including an explicit Off.
+    cfg = cfg or {}
+    return cfg.get("window_snap") is True
+
+
+def _inside(rect, bounds):
+    x, y, w, h = rect
+    l, t, r, b = bounds
+    return w > 0 and h > 0 and l <= x and t <= y and x+w <= r and y+h <= b
+
+
+def _overlap(a, b, gap=0):
+    x, y, w, h = a
+    u, v, p, q = b
+    return max(0, min(x+w+gap, u+p) - max(x-gap, u)) * max(0, min(y+h+gap, v+q) - max(y-gap, v))
+
+
+def _game_corner(outer, client, work, gap, size, offset):
+    # Work areas exclude taskbars. Fit the whole frame if possible, then the client.
+    l,t,r,b = work
+    dx,dy = offset
+    w,h = size
+    dw,dh = outer[2]-client[0], outer[3]-client[1]
+    if min(client) <= 0 or not (0 <= dx <= dw and 0 <= dy <= dh) or r-l < w or b-t < h:
+        return None
+    def edge(lo, hi, inside, frame, origin):
+        free = hi-lo-inside-frame
+        if free >= 0:
+            return lo+min(gap, free//2)
+        return lo-origin+min(gap,(hi-lo-inside)//2)
+    return edge(l,r,w,dw,dx), edge(t,b,h,dh,dy), w+dw, h+dh
+
+
+def _panel_corner(game, work, alternatives, scale):
+    # Physical coordinates throughout, even for a screen to the left of the primary one.
+    gap = max(6,round(8*scale/100))
+    minw, minh = max(460,round(370*scale/100)), max(380,round(330*scale/100))
+    wantw = round(660*scale/100)
+    l,t,r,b = work
+    x,y,w,h = game
+    def usable(rect):
+        return rect[2] >= minw and rect[3] >= minh and not _overlap(game, rect, gap)
+    left,top = x+w+gap,max(y,t+gap)
+    right = (left,top,min(wantw,r-gap-left),b-gap-top)
+    if usable(right) and _inside(right,work):
+        return right,work,False
+    below = (l+gap,y+h+gap,min(r-l-2*gap,max(wantw,w)),b-y-h-2*gap)
+    if usable(below) and _inside(below,work):
+        return below,work,False
+    for bounds in alternatives:
+        a,c,d,e = bounds
+        if bounds == work:
+            continue
+        # The top or side of a frame can extend a few pixels onto the adjacent monitor.
+        for left,top,right,bottom in ((a,c,d,e), (a,c,d,min(e,y)), (a,max(c,y+h),d,e),
+                                       (a,c,min(d,x),e), (max(a,x+w),c,d,e)):
+            alt = (left+gap,top+gap,min(wantw,right-left-2*gap),bottom-top-2*gap)
+            if usable(alt) and _inside(alt,bounds):
+                return alt,bounds,False
+    # The dashboard needs an accessible title bar while idle.
+    width,height = min(minw,r-l-2*gap), min(max(minh,round(520*scale/100)),b-t-2*gap)
+    if min(width,height) <= 0:
+        return None,work,True
+    corners = [(a,c,width,height) for a in (r-width-gap,l+gap) for c in (b-height-gap,t+gap)]
+    best = min(corners, key=lambda v:_overlap(game,v))
+    return best,work,bool(_overlap(game,best,gap))
+
+
+def _other_work_areas(panel, work):
+    areas = []
+    def add(a):
+        if a != work and a not in areas and a[2]>a[0] and a[3]>a[1]:
+            areas.append(a)
+    current = C._window_frame(panel)
+    if current:
+        add(current[2])
+    try:
+        ct, wt, u = C.ctypes, C.wintypes, C.user32
+        signature = ct.WINFUNCTYPE(wt.BOOL, wt.HMONITOR, wt.HDC, ct.POINTER(wt.RECT), wt.LPARAM)
+        @signature
+        def collect(mon, dc, rect, data):
+            info = C.MONITORINFO()
+            info.cbSize = ct.sizeof(info)
+            if u.GetMonitorInfoW(mon, ct.byref(info)):
+                a = info.rcWork
+                add((a.left,a.top,a.right,a.bottom))
+            return True
+        u.EnumDisplayMonitors(None,None,collect,0)
+    except (AttributeError, OSError, TypeError, ValueError):
+        pass
+    return areas
+
+
+class WindowSnap:
+    """One opening and one placement per user run. No background position enforcement."""
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.closed = self.started = False
+        self.opening = True
+        self.remaining = 32
+        self.minimized = None
+
+    @staticmethod
+    def config():
+        cfg = C.SHARED.get("cfg")
+        return cfg if cfg is not None else user_cfg()
+
+    def close(self):
+        with self.lock:
+            self.closed = True
+
+    def tick(self):
+        # Only the lifetime flags are sampled during play. A missing window is never chased.
+        with self.lock:
+            if self.closed or STATE.get("close"):
+                return
+            if C.running_now() or C.WATCH.get("on"):
+                self.opening = False
+                return
+            self.started = False
+            if not self.opening:
+                return
+            try:
+                self.remaining -= 1
+                cfg = self.config()
+                if not snap_selected(cfg) or self.remaining < 0:
+                    self.opening = False
+                    return
+                panel = find_panel_window()
+                if not panel:
+                    return
+                self.opening = False
+                hwnd = C.find_roblox_window()
+                if hwnd and not C.running_now() and not C.WATCH.get("on"):
+                    self.place(hwnd,panel,False)
+            except Exception:
+                self.opening = False
+                C.log("Window layout unavailable. Check the windows before starting.")
+
+    def start(self, hwnd):
+        with self.lock:
+            if self.closed or STATE.get("close") or self.started or not hwnd:
+                return
+            self.started = True
+            self.opening = False
+            try:
+                cfg = self.config()
+                if not snap_selected(cfg):
+                    C.fixed_window(hwnd, force=True, starting=True)
+                    if side_of(cfg) != "off":
+                        side_place(hwnd,"start",side=side_of(cfg))
+                    return
+                self.place(hwnd, find_panel_window(skip=hwnd), True)
+            except Exception:
+                C.log("Window layout unavailable. Check the windows before the next run.")
+
+    def rejoined(self, hwnd):
+        """The new player has no window placement yet, even within an existing run."""
+        with self.lock:
+            if self.closed or STATE.get("close") or not hwnd:
+                return
+            try:
+                cfg = self.config()
+                if snap_selected(cfg):
+                    self.place(hwnd, find_panel_window(skip=hwnd), True)
+                elif side_of(cfg) != "off":
+                    side_place(hwnd, "rejoin", side=side_of(cfg))
+            except Exception:
+                C.log("Could not arrange both windows. Checking Roblox size again.")
+
+    def place(self, hwnd, panel, running):
+        u = C.user32
+        flags = SWP_NOZORDER | SWP_NOACTIVATE
+        if not hwnd or hwnd==panel:
+            return
+        if u.IsIconic(hwnd) or (_style(hwnd,GWL_STYLE)&WS_CAPTION) != WS_CAPTION:
+            C.log("Restore Roblox in windowed mode before starting.")
+            return
+        if u.IsZoomed(hwnd):
+            u.ShowWindow(hwnd,4)
+        frame = C._window_frame(hwnd)
+        client = C.client_rect(hwnd)
+        if not frame or not client or u.IsZoomed(hwnd):
+            C.log("Couldn't measure Roblox. Check the game window.")
+            return
+        outer, inside, work, _ = frame
+        scale = C.window_scale(hwnd)
+        gap = max(6,round(8*scale/100))
+        offset = client["left"]-outer[0],client["top"]-outer[1]
+        goal = _game_corner(outer,inside,work,gap,C.FIXED_SIZE,offset)
+        if self.closed or STATE.get("close"):
+            return
+        if goal and outer!=goal:
+            u.SetWindowPos(hwnd,0,*goal,flags)
+        # Respect the actual game limits, including the minimum size at high scaling.
+        actual = C._window_frame(hwnd)
+        area = C.client_rect(hwnd)
+        if not actual or not area:
+            C.log("Couldn't check the game window. Check Roblox.")
+            return
+        game,size,work,_ = actual
+        rect = area["left"],area["top"],area["width"],area["height"]
+        if size != C.FIXED_SIZE or not _inside(rect,work):
+            C.log("Roblox needs 1280 x 720 free. Check display scaling and the taskbar.")
+        else:
+            C.FIXED.update(own=hwnd,told=None,alarm=None)
+        if not panel or self.closed or STATE.get("close"):
+            return
+        target,bounds,tight = _panel_corner(game,work,_other_work_areas(panel,work),scale)
+        def minimize():
+            if not u.IsIconic(panel):
+                u.ShowWindow(panel,7)  # SW_SHOWMINNOACTIVE
+                self.minimized = panel
+                C.log("Small screen. The dashboard is minimized. Open it from the taskbar.")
+        if not target or (tight and running):
+            minimize()
+            return
+        if u.IsIconic(panel) and self.minimized!=panel:
+            return
+        if u.IsZoomed(panel) or u.IsIconic(panel):
+            u.ShowWindow(panel,4)
+        self.minimized = None
+        current = C._window_frame(panel)
+        if not current or current[0]!=target:
+            u.SetWindowPos(panel,0,*target,flags)
+        got = C._window_frame(panel)
+        if not got or not _inside(got[0],bounds) or (_overlap(game,got[0],gap) and (running or not tight)):
+            minimize()
+        elif tight:
+            C.log("Small screen. The dashboard will minimize when you start.")
+
 
 
 def side_of(cfg):
@@ -2712,11 +3039,14 @@ def run():
     if not PAGE.exists():
         raise FileNotFoundError("ui.html is missing")
     sys.argv = [sys.argv[0]]  # (the bot reads its own command line)
+    layout = WindowSnap()
+    C.SIDE["layout"] = layout
     threading.Thread(target=C.main, daemon=True, name="bot").start()
     STATE["bot"] = True       # (gui.py reads this: the bot must never be started twice)
     httpd, url = serve()
     proc = open_window(url)
     if proc is None:
+        C.SIDE.pop("layout", None)
         httpd.shutdown()
         STATE["why"] = "browser"     # (v28: gui.py shows a pop-up saying so, instead of opening the old window quietly)
         print("The new window needs Microsoft Edge or Chrome: neither was found.")
@@ -2731,6 +3061,7 @@ def run():
             proc.terminate()
         except OSError:
             pass
+        C.SIDE.pop("layout", None)
         httpd.shutdown()
         STATE["why"] = "open"
         print("The new window didn't open.")
@@ -2739,15 +3070,15 @@ def run():
     C.SIDE["fn"] = side_place                                # (v43: the macro's window next to the game, at each start)
     dock_heal()                                              # (a Roblox window left without its title bar: back)
     dock_boot()                                              # (v43: "game inside the macro window" is gone: saved as off)
-    fit_state, next_fit = None, 0.0
     ended = None
+    fit_state = None
     while not (STATE.get("close") or window_closed(proc.poll() is not None, ended)):
-        if time.monotonic() >= next_fit:
-            fit_state = fit_anime_window(fit_state)
-            next_fit = time.monotonic() + 0.7
+        layout.tick()
+        fit_state = None if busy() or C.WATCH.get("on") else fit_anime_window(fit_state)
         if proc.poll() is not None and ended is None:
             ended = time.time()
         time.sleep(0.25)
+    layout.close()
     dock_release()                                           # (v37: the game window on its own again, first of all)
     if proc.poll() is None:                                  # (the page is gone but its program lingers: end it)
         try:
@@ -2759,4 +3090,4 @@ def run():
         C.STOP.set()
         time.sleep(0.3)
     C.crash_clean()                                          # (v37: a normal close: nothing to report at the next start)
-    os._exit(0)
+    os._exit(86 if STATE.get("picker") else 0)

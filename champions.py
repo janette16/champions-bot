@@ -28,6 +28,7 @@ import ssl
 import subprocess
 import sys
 import threading
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -223,9 +224,118 @@ def find_roblox_windows():
     return found
 
 
+# Manual starts choose the account. Automatic handoffs preserve that decision.
+_PEER_WINDOWS = {}
+_PEER_LOCK = threading.RLock()
+_PEER_TRACK = {"owner": None, "since": {}}
+
+
+def _process_ended(pid):
+    """An inaccessible process is not proof of exit."""
+    if not pid or not getattr(user32, "GetWindowThreadProcessId", None):
+        return False
+    handle = kernel32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE, wait only
+    if not handle:
+        return kernel32.GetLastError() == 87  # ERROR_INVALID_PARAMETER, no such PID
+    try:
+        return kernel32.WaitForSingleObject(wintypes.HANDLE(handle), 0) == 0
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def _forget_exited(windows):
+    with _PEER_LOCK:
+        for h, pid in list(_PEER_WINDOWS.items()):
+            if h in windows and (not pid or client_pid(h) == pid):
+                continue
+            if (_process_ended(pid) if pid else
+                    getattr(user32, "IsWindow", None) and not user32.IsWindow(h)):
+                del _PEER_WINDOWS[h]
+
+
+def _peer_window(hwnd):
+    if not hwnd or not _PEER_WINDOWS:
+        return False
+    pid = client_pid(hwnd)
+    with _PEER_LOCK:
+        if hwnd in _PEER_WINDOWS and (not pid or not _PEER_WINDOWS[hwnd]):
+            return True
+        return bool(pid and pid in _PEER_WINDOWS.values())
+
+
+def _remember_peers(owner, windows, initial=False):
+    with _PEER_LOCK:
+        _forget_exited(windows)
+        if not owner or owner not in windows or _peer_window(owner):
+            return
+        initial = initial or _PEER_TRACK["owner"] is None
+        if owner != _PEER_TRACK["owner"]:
+            _PEER_TRACK.update(owner=owner, since={})
+        since = _PEER_TRACK["since"]
+        now = mono()
+        waiting = {}
+        for h in windows:
+            if h == owner or _peer_window(h):
+                continue
+            pid = client_pid(h)
+            key = (h, pid)
+            first = since.get(key, now)
+            if initial or now - first >= 60:
+                _PEER_WINDOWS[h] = pid if pid != client_pid(owner) else None
+            else:
+                waiting[key] = first
+        _PEER_TRACK["since"] = waiting
+
+
+def manual_client():
+    """Pick the frontmost game once per user start, including a previously protected alt."""
+    with _PEER_LOCK:
+        _PEER_WINDOWS.clear()
+        _PEER_TRACK.update(owner=None, since={})
+        windows = find_roblox_windows()
+        front = foreground_roblox() if windows else None
+        selected = front if front in windows else (windows[0] if windows else None)
+        _remember_peers(selected, windows, initial=True)
+        return selected
+
+
 def find_roblox_window():
     found = find_roblox_windows()
-    return found[0] if found else None
+    _forget_exited(found)
+    q = globals().get("QUEUE", {})
+    current = q.get("client") if q.get("on") else None
+    owner = current or _PEER_TRACK["owner"]
+    if owner in found and not _peer_window(owner):
+        _remember_peers(owner, found)
+        return owner
+    eligible = [h for h in found if not _peer_window(h)]
+    if owner and len(eligible) != 1:
+        return None
+    if current:
+        if REJOINING["on"] or REJOIN.get("other_windows"):
+            return None
+        q["client"] = eligible[0]
+    if owner and eligible:
+        _remember_peers(eligible[0], found)
+    return eligible[0] if eligible else None
+
+
+def client_pid(hwnd):
+    get = getattr(user32, "GetWindowThreadProcessId", None)
+    if not get or not hwnd:
+        return None
+    pid = wintypes.DWORD()
+    get(hwnd, ctypes.byref(pid))
+    return pid.value or None
+
+
+def joining_client():
+    ignored = REJOIN.get("other_windows")
+    if ignored is None:
+        return find_roblox_window()
+    peers, pids = ignored
+    found = [h for h in find_roblox_windows() if h not in peers and client_pid(h) not in pids and not _peer_window(h)]
+    return found[0] if len(found) == 1 else None
 
 
 def foreground_roblox():
@@ -233,8 +343,8 @@ def foreground_roblox():
     fg = user32.GetForegroundWindow()
     docked = docked_game()
     if docked and fg and fg == DOCK.get("host"):
-        return docked
-    return fg if fg and fg in find_roblox_windows() else None
+        return None if _peer_window(docked) else docked
+    return fg if fg and fg in find_roblox_windows() and not _peer_window(fg) else None
 
 
 def client_rect(hwnd):
@@ -357,11 +467,13 @@ def scale_fix(hwnd, got=None):
             "System > Display > Scale: 100%, then close Roblox AND the macro and open both again.")
 
 
-def fixed_window(hwnd, force=False):
+def fixed_window(hwnd, force=False, starting=False):
     """Put the Roblox window at FIXED_SIZE (its inside). True when it is that size afterwards. Fullscreen is left
     first (F11, Roblox's own key), a maximized window is un-maximized. Nothing is done when the setting is off, the
     window is minimized, or it already has the size. A failure is told once and tried again a minute later at the
     earliest; the macro then goes on as before (reading the text works at any size)."""
+    if SIDE.get("layout") is not None and not starting:
+        return False
     if not hwnd or not fixed_wanted():
         return False
     try:
@@ -500,6 +612,8 @@ def side_plan(side, outer, client, work):
 
 def side_now(hwnd, why=""):
     """The windows next to each other, if that is switched on (Customize > Window). Never raises."""
+    if SIDE.get("layout") is not None:
+        return SIDE["layout"].start(hwnd) if why == "start" else None
     fn = SIDE.get("fn")
     if fn is None or not hwnd:
         return None
@@ -513,8 +627,119 @@ def side_now(hwnd, why=""):
 def start_window(hwnd):
     """When something is started: the Roblox window at its one size (v32), then the two windows next to each other
     (v43, only if switched on)."""
+    if hwnd:
+        if _peer_window(hwnd):
+            return
+        _remember_peers(hwnd, find_roblox_windows())
+    if SIDE.get("layout") is not None:
+        return SIDE["layout"].start(hwnd)
     fixed_window(hwnd, force=True)
     side_now(hwnd, "start")
+
+
+def _fit_client(hwnd):
+    """One Windows-only attempt. No game keys, clicks, focus request or forced size override."""
+    if user32.IsIconic(hwnd) or user32.IsZoomed(hwnd):
+        user32.ShowWindow(hwnd, SW_RESTORE)
+        return
+    user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.GetWindowLongW.restype = ctypes.c_long
+    if not (user32.GetWindowLongW(hwnd, -16) & WS_CAPTION):
+        return
+    frame = _window_frame(hwnd)
+    if frame:
+        outer, client, work, _ = frame
+        place = fixed_place(outer, client, work)
+        if place and outer != place:
+            user32.MoveWindow(hwnd, *place, True)     # let Roblox enforce its own limits
+
+
+def usable_client(hwnd, rect):
+    return bool(rect and rect["width"] > 0 and rect["height"] > 0 and
+                (hwnd, rect["width"], rect["height"]) == FIXED.get("fallback"))
+
+
+def step_window(hwnd, rect=None, *, rejoined=False, again=None):
+    """Validate the client at task boundaries. Never move a window during a timed walk.
+
+    Update a caller's rectangle in place. A copied origin from the previous process
+    is just as unsafe as an old size. Wait for two matching reads after replacement
+    or resize, since the player can undo a resize while loading.
+    """
+    if not hwnd:
+        return None
+    if not rc_option("verify_window"):
+        return rect if rect is not None else client_rect(hwnd)
+    arranged = False
+    previous = None
+    repair = rejoined
+    deadline = mono() + 5.0
+    tries = 0
+    while True:
+        check_stop()
+        if QUEUE.get("on") and QUEUE.get("stop"):
+            raise Stopped()
+        if again and again():
+            return None
+        current = client_rect(hwnd)
+        if mono() >= deadline and (not current or current != previous):
+            return None
+        if current and (current["width"], current["height"]) == FIXED_SIZE:
+            FIXED.pop("fallback", None)
+            if rejoined and not arranged:
+                arranged = True
+                layout = SIDE.get("layout")
+                if layout is not None:
+                    layout.rejoined(hwnd)
+                    previous = None
+                    continue
+            if not repair or current == previous:
+                if rect is not None:
+                    rect.update(current)
+                if repair:
+                    FIXED.update(told=None, alarm=None)
+                    log("Roblox window: 1280x720 confirmed. Continuing.")
+                return current
+            previous = current
+            pause(.18)
+            continue
+        repair = True
+        previous = None
+        if hwnd not in find_roblox_windows():
+            return None
+        if (usable_client(hwnd, current) and not (rejoined and not tries)
+                and mono() < FIXED.get("retry_fit", 0)):
+            if rect is not None:
+                rect.update(current)
+            return current
+        if tries >= 4:
+            if not current or min(current["width"], current["height"]) <= 0:
+                return None
+            key = (hwnd, current["width"], current["height"])
+            if FIXED.get("fallback") != key:
+                log(f"!! Windows kept Roblox at {key[1]}x{key[2]}. Continuing at this size. "
+                    "If clicks miss, check display scaling and windowed mode.")
+            FIXED.update(fallback=key, retry_fit=mono()+60)
+            if rect is not None:
+                rect.update(current)
+            return current
+        if not tries and not usable_client(hwnd, current):
+            size = f"{current['width']}x{current['height']}" if current else "unavailable"
+            log(f"Roblox window: {size}. Restoring 1280x720 before continuing.")
+        try:
+            _fit_client(hwnd)
+        except (OSError, ValueError):
+            pass
+        tries += 1
+        pause(.32)
+
+
+def route_ready(hwnd, rect):
+    """Check in the current game, refreshing the caller's coordinates before reading a target."""
+    if not rc_option("verify_window"):
+        return True
+    hwnd = hwnd or foreground_roblox() or find_roblox_window()
+    return bool(hwnd and step_window(hwnd, rect))
 
 
 WINDOW_ALARM_TEXT = ("Buttons can be missed and paths can go wrong at another size. Fix it: Windows display scaling "
@@ -777,12 +1002,12 @@ def hotkey_clear(name):
 
 def hotkeys_reset():
     """Every key back to its first one (F5, F7, F4, End, F6, F8, Ctrl+K, Ctrl+R; Pause and the test keys: none)."""
-    user = load_user_config() or {}
-    for k in ("hotkeys", "gem_key", "autoclick_key"):
-        user.pop(k, None)
-        if SHARED.get("cfg") is not None:
+    keys = ("hotkeys", "gem_key", "autoclick_key")
+    if save_user_config({}, remove=keys) is False:
+        return
+    if SHARED.get("cfg") is not None:
+        for k in keys:
             SHARED["cfg"].pop(k, None)
-    CONFIG_FILE.write_text(json.dumps(user, indent=2) + "\n", encoding="utf-8")
     log("Hotkeys: back to the first keys (" + ", ".join(keep(key_name(v[1])) for v in HOTKEYS.values()) + ").")
 
 
@@ -844,6 +1069,36 @@ def macro_running():
 def running_now():
     """Something is going on that Pause can hold: the raid bot, a gem farm, the queue, a trip, or Reset Character."""
     return macro_running() or bool(RESET["on"])
+
+
+def keep_run_awake():
+    """A thread-local Windows request. Never change the user's power plan."""
+    continuous = 0x80000000
+    awake = warned = False
+    try:
+        request = kernel32.SetThreadExecutionState
+        request.argtypes = [wintypes.DWORD]
+        request.restype = wintypes.DWORD
+        while True:
+            running = bool(running_now())
+            if running != awake:
+                if not request(continuous | (3 if running else 0)):
+                    if not warned:
+                        warned = True
+                        log("!! Windows could not update sleep protection. Check your power settings.")
+                    time.sleep(30)
+                    continue
+                awake = running
+            time.sleep(1)
+    except Exception:
+        if not warned:
+            log("!! Windows sleep protection unavailable. Check your power settings.")
+    finally:
+        if awake:
+            try:
+                request(continuous)
+            except Exception:
+                pass
 
 
 def _held_ups():
@@ -909,11 +1164,11 @@ def toggle_pause():
 
 
 def check_stop():
-    if STOP.is_set():
+    if STOP.is_set() or QUEUE.get("stop"):
         raise Stopped()
     while PAUSE["on"]:               # paused: wait right here (Stop still works)
         time.sleep(0.02)
-        if STOP.is_set():
+        if STOP.is_set() or QUEUE.get("stop"):
             raise Stopped()
 
 
@@ -972,6 +1227,14 @@ def watch_f7():
         return hit
 
     while True:
+        if (REC.get("armed") or (None, None))[1] == "seven":     # a raid path is being recorded: Esc or the record key
+            if _down(0x1b) or hk_down("record"):
+                import seven_paths
+                seven_paths.halt(sys.modules[__name__])
+            for name in HOTKEYS:
+                was[name] = True
+            time.sleep(.012)
+            continue
         if AUTOCLICK["capture"]:          # a key is being changed in the window: no key does anything meanwhile
             for name in HOTKEYS:
                 was[name] = True          # (and a key still held when it ends isn't a new press)
@@ -1027,7 +1290,7 @@ def watch_f7():
                 log(f"{keep(hotkey_name(new[0]))} pressed: stopping the "
                     + ((QUEUE.get("label") or "auto raid") if QUEUE["on"] and QUEUE.get("auto") else "queue" if QUEUE["on"]
                        else "rejoin" if REJOINING["on"]
-                       else PTEST.get("what", "path test") if PTEST["on"] else "Geto trip") + ". The macro is off.")
+                       else PTEST.get("what", "path test") if PTEST["on"] else "Geto trip") + ".")
                 QUEUE["stop"] = QUEUE["on"]
                 STOP.set()
             for name in stoppers:
@@ -1056,6 +1319,8 @@ def watch_f7():
             else:
                 if ENABLED or FARMING:
                     STOP.set()
+                else:
+                    manual_client()
                 F7_PRESSED.set()
         if fresh("farm", hk_down("farm")):
             if AUTORAID["on"]:
@@ -1063,6 +1328,8 @@ def watch_f7():
             else:
                 if ENABLED or FARMING:
                     STOP.set()
+                else:
+                    manual_client()
                 FARM_PRESSED.set()
         k = click_key()
         if fresh("click", _down(k["vk"]) and _down(VK_CONTROL) == bool(k.get("ctrl"))
@@ -1239,6 +1506,180 @@ def prep_corner(cv):
 
 
 ARROW_SCANS = {"left": 0x4B, "right": 0x4D}   # (scan codes of the arrow keys; they need the extended flag)
+
+
+def build_version():
+    try:
+        return int((ROOT / "version.txt").read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return 0
+
+
+def restart_activity():
+    """What runs now, for "Restart after a crash": (name, step), or None when nothing should come back."""
+    cfg = SHARED.get("cfg") or {}
+    if (not cfg.get("crash_resume") or STOP.is_set() or PAUSE.get("on") or QUEUE.get("stop") or REC.get("armed")
+            or FREE_REC.get("on") or PTEST.get("on") or SHARED.get("seven_boss") or WATCH.get("on")):
+        return None
+    if QUEUE.get("on"):
+        if QUEUE.get("label"):
+            return None
+        index = QUEUE.get("i")
+        return ("autoraid" if QUEUE.get("auto") else "queue", index if type(index) is int and index >= 0 else 0)
+    if DEFENSE.get("on"):
+        return ("defense", 0)
+    if AUTORAID.get("on"):
+        return ("autoraid", 0)
+    if GOTO.get("on"):
+        return ("gemtrip", 0)
+    if GETO.get("on"):
+        return None
+    if FARMING:
+        return ("gemtrip" if STREET.get("prev") is not None else "farm", 0)
+    if ENABLED:
+        return ("raid", 0)
+    return None
+
+
+def restart_client():
+    """The Roblox window the run works in, so a second account is never taken after a crash."""
+    if QUEUE.get("on"):
+        return client_pid(QUEUE.get("client")) or 0
+    return client_pid(_PEER_TRACK.get("owner")) or 0
+
+
+def restart_action(job, hwnd=None):
+    name, step = job
+    if (not (SHARED.get("cfg") or {}).get("crash_resume") or running_now() or REC.get("armed") or FREE_REC.get("on")
+            or STOP.is_set() or PAUSE.get("on") or F7_PRESSED.is_set() or FARM_PRESSED.is_set() or WATCH.get("on")
+            or reader_question_open()):
+        return False
+    if name == "queue":
+        if not queue_list(SHARED["cfg"]):
+            return False
+        threading.Thread(target=queue_run, kwargs={"resume_index": step}, daemon=True, name="queue").start()
+    elif name == "autoraid":
+        if step and step < len(AUTO_RAID_LOOP):
+            threading.Thread(target=queue_run, kwargs={"auto": True, "resume_index": step}, daemon=True,
+                             name="autoraid").start()
+        else:
+            start_auto_raid_test(by_hand=False)
+    elif name == "defense":
+        start_defense(resume_hwnd=hwnd)
+    elif name == "gemtrip":
+        threading.Thread(target=goto_gem_spot, args=(hwnd,), daemon=True, name="goto").start()
+    elif name == "farm":
+        FARM_PRESSED.set()
+    elif name == "raid":
+        F7_PRESSED.set()
+    else:
+        return False
+    return True
+
+
+CRASH_KEYS = {"w": 0x57, "a": 0x41, "s": 0x53, "d": 0x44, "q": 0x51, "e": 0x45, "g": 0x47, "t": 0x54, "space": 0x20,
+              "shift": 0x10}
+
+
+def keys_left_down():
+    """A crash in the middle of a walk: Windows still thinks that key is held and the character would walk on forever.
+    Lets go of what is still down, and only of that. The names, for the log."""
+    ups, names = [], []
+    for name, vk in CRASH_KEYS.items():
+        if _down(vk):
+            ups.append(_key_input(scan_code(name), KEYEVENTF_KEYUP))
+            names.append(name.upper())
+    for name, vk in (("left", 0x25), ("right", 0x27)):
+        if _down(vk):
+            ups.append(_key_input(ARROW_SCANS[name], 0x0001 | KEYEVENTF_KEYUP))
+            names.append(name)
+    for flag, vk in ((MOUSEEVENTF_LEFTDOWN, 0x01), (0x0008, 0x02), (0x0020, 0x04)):
+        if _down(vk):
+            ups.append(INPUT(INPUT_MOUSE, _INPUTUNION(mi=MOUSEINPUT(0, 0, 0, flag << 1, 0, 0))))
+            names.append("mouse button")
+    if ups:
+        _send_raw(*ups)
+        log(f"Let go of {', '.join(names)}: still held since the crash.")
+    return names
+
+
+def restart_guard():
+    """Runs once at the start. Only a live launcher with the switch on can ask for the last run back."""
+    attempt = os.environ.pop("XR_ATTEMPT", "")
+    saved = os.environ.pop("XR_RECOVER", "")
+    if os.environ.pop("XR_RECOVERY_NOTICE", ""):
+        log("!! Several crashes in a row. Check the log and press Start when you are ready.")
+        return
+    if not attempt or not (SHARED.get("cfg") or {}).get("crash_resume"):
+        return
+    job, pid = None, 0
+    try:
+        import gamehub
+        game = gamehub.selected()
+        if not game or not gamehub.crash_enabled():
+            return
+        if saved:
+            last = json.loads(saved)
+            job, pid = gamehub.allowed_job(game, last[:2]), last[2] if len(last) > 2 and type(last[2]) is int else 0
+    except Exception:
+        log("!! Could not read the last run. Start it yourself.")
+        return
+
+    def monitor():
+        prev, failed = None, False
+        while True:
+            try:
+                now = restart_activity()
+                now = now and (*now, restart_client())
+                if now != prev:
+                    gamehub.checkpoint(game, attempt, now)
+                    prev, failed = now, False
+                if not (SHARED.get("cfg") or {}).get("crash_resume"):
+                    return
+            except Exception:
+                if not failed:
+                    log("!! Could not save the current step for a restart. Your run continues.")
+                failed = True
+            time.sleep(.75 if failed else .25)
+
+    def restart():
+        try:
+            cfg = SHARED.get("cfg") or {}
+            if not gamehub.crash_enabled() or running_now() or STOP.is_set():
+                return
+            windows = find_roblox_windows()
+            matches = [h for h in windows if pid and client_pid(h) == pid]
+            hwnd = matches[0] if len(matches) == 1 else None
+            # A single remaining window can be an alt. Only resume the recorded process
+            # or a fresh launch, excluding every client already open before that launch.
+            if (not matches and cfg.get("rejoin_on") and rejoin_uri(cfg.get("rejoin_link", ""))
+                    and job[0] not in ("farm", "raid")):
+                log("The macro crashed. Opening Roblox with your rejoin settings.")
+                peers = set(windows)
+                pids = {k for k in map(client_pid, windows) if k}
+                REJOIN["other_windows"] = (peers, pids)
+                try:
+                    hwnd, _ = rejoin_auto_open(cfg, rejoin_way(cfg))
+                finally:
+                    REJOIN.pop("other_windows", None)
+                if hwnd in peers or client_pid(hwnd) in pids:
+                    hwnd = None
+            if hwnd:
+                _remember_peers(hwnd, find_roblox_windows(), initial=True)
+            if not hwnd or not gamehub.crash_enabled() or not focus(hwnd):
+                log("!! The macro crashed. Open Roblox and press Start to continue.")
+                return
+            keys_left_down()
+            if restart_action(job, hwnd):
+                log("The macro crashed and started again. Continuing the last run.")
+                rejoin_webhook(cfg, "Restarted after a crash", "Continuing the last run.", 0xFFB020)
+            else:
+                log("!! The macro crashed. Press Start when you are ready.")
+        except Exception as exc:
+            log(f"!! Could not continue the last run ({type(exc).__name__}). Check Roblox and press Start.")
+    threading.Thread(target=monitor, daemon=True, name="run-state").start()
+    if job:
+        threading.Thread(target=restart, daemon=True, name="resume-run").start()
 
 
 def play_timed(keys, t0=None):
@@ -1427,8 +1868,31 @@ def tap_key(key):
     hold_key(key, 0.08)
 
 
+def mouse_blocked():
+    now = mono()
+    if now - SHARED.get("mouse_warning", -1e6) < 20:
+        return
+    SHARED["mouse_warning"] = now
+    log("!! Mouse input blocked or off target. Click skipped. Check Roblox focus and Windows permissions. "
+        "If Riot Vanguard is running, it may be blocking mouse input. Check again after closing the Riot game.")
+
+
+# Only the thread opening Travel collects the actual cursor position before button-down.
+_TRAVEL_PROBE = threading.local()
+
+
 def _mouse(dx, dy, flags):
-    _send(INPUT(INPUT_MOUSE, _INPUTUNION(mi=MOUSEINPUT(dx, dy, 0, flags, 0, 0))))
+    if flags == MOUSEEVENTF_LEFTDOWN:
+        probe = getattr(_TRAVEL_PROBE, "click", None)
+        if probe is not None:
+            try:
+                pos = wintypes.POINT()
+                if user32.GetCursorPos(ctypes.byref(pos)):
+                    probe["cursor"] = (pos.x, pos.y)
+            except Exception:
+                pass  # logging cannot block a click
+    accepted = _send(INPUT(INPUT_MOUSE, _INPUTUNION(mi=MOUSEINPUT(dx, dy, 0, flags, 0, 0))))
+    if accepted == 0 and rc_option("mouse_help"):mouse_blocked()
 
 
 def arrow_tap(direction, seconds=0.03):
@@ -3075,6 +3539,7 @@ MOVED_KEEP = 24           # notes kept (the last 2 hours)
 
 
 def moved_reset():
+    MOVED.pop("half", None)
     MOVED.update(rates=[], t0=None, g0=None, seen=0.0, low=0, tries=0, trip_t=-1e9, due=False, base=None, rate=None,
                  keep=False)
 
@@ -3082,19 +3547,35 @@ def moved_reset():
 def moved_window(now=None):
     """A new 5 minutes start here (after a trip: its seconds without gems aren't the boss's rate)."""
     now = mono() if now is None else now
-    MOVED.update(t0=now, g0=GEMS.get("last"), seen=now)
+    MOVED.update(t0=now, g0=GEMS.get("last"), seen=now, half=None)
 
 
-def moved_tick(now=None):
+def boost_at_boss(sct, rect):
+    if not (afk_mode() and STREET.get("boss") in BOSS_SPOTS and rect and sct):
+        return False
+    try:
+        return auto_attack_on(sct, rect)[0] is True
+    except Stopped:
+        raise
+    except Exception:
+        return False
+
+
+def moved_tick(now=None, sct=None, rect=None):
     """Called about once a second while the Ant Invasion farm stands at the boss. "trip": the gems have come in far
     slower than before for 10 minutes, go back to the boss. "back": they are as before again after such a trip.
-    "settled": still slow after the trips, taken as normal now. Else None. MOVED["rate"] / ["base"]: the last 5
+    "boost": stable half-rate at the boss. "settled": still slow after trips. Else None. MOVED["rate"] / ["base"]: the last 5
     minutes' gems per hour and the usual ones."""
     now = mono() if now is None else now
     gap = now - MOVED["seen"] > 30.0          # (the farm wasn't standing: Geto, a rejoin, a pause: a new 5 minutes)
     MOVED["seen"] = now
     g = GEMS.get("last")
+    if farm_blue_enabled() and GEMS.get("fails",0)>=3:
+        MOVED.pop("half", None)
+        MOVED.update(g0=None,t0=None,low=0)
+        return None
     if gap or MOVED["t0"] is None or MOVED["g0"] is None or g is None:
+        MOVED.update(low=0, half=None)
         MOVED.update(t0=now, g0=g)
         return None
     if now - MOVED["t0"] < MOVED_SAMPLE:
@@ -3102,6 +3583,7 @@ def moved_tick(now=None):
     secs, g0 = now - MOVED["t0"], MOVED["g0"]
     MOVED.update(t0=now, g0=g)
     if now - (GEMS.get("last_t") or -1e9) > 60.0 or g < g0:
+        MOVED.update(low=0, half=None)
         return None            # (the gem number wasn't read lately, or the count began again: no note from this)
     rate = (g - g0) * 3600.0 / secs
     rates = MOVED["rates"]
@@ -3111,6 +3593,17 @@ def moved_tick(now=None):
     mid = sorted(rates)
     base = mid[len(mid) // 2] if len(mid) % 2 else (mid[len(mid) // 2 - 1] + mid[len(mid) // 2]) / 2.0
     MOVED.update(base=base, rate=rate)
+    previous = MOVED.pop("half", None)
+    if base > 0 and .44 <= rate / base <= .56 and boost_at_boss(sct, rect):
+        if previous and MOVED["low"] and previous[0] == STREET.get("boss"):
+            normal = (previous[1]+rate)/2
+            MOVED.update(rates=[previous[1], rate], low=0, tries=0, due=False,
+                         base=normal, trip_t=-1e9, keep=False)
+            return "boost"
+        # Expiry can split the first window (e.g. 58%, then 50%). Give the
+        # first actual half-rate sample its own confirmation before a trip.
+        MOVED.update(half=(STREET.get("boss"), rate), low=1)
+        return None
     if base <= 0 or rate >= MOVED_FRACTION * base:
         was = MOVED["tries"]
         MOVED.update(low=0, tries=0)
@@ -3142,8 +3635,19 @@ def farm_post_every(cfg):
     return FARM_POST_MINUTES * 60
 
 
+def active_boss_spot():
+    """Remember the destination reached, even if the next farm selection changes."""
+    spot = STREET.get("boss")
+    return spot if spot in BOSS_SPOTS else gem_spot()
+
+
+def active_boss_name():
+    return BOSS_FARMS[active_boss_spot()][0]
+
+
+
 def farm_name():
-    return (f"{BOSS_FARMS.get(gem_spot(), BOSS_FARMS['ant_boss'])[0]} farm" if afk_mode() else "Camp points" if points_mode() else "Camp farm" if three_camps()
+    return (f"{active_boss_name()} farm" if afk_mode() else "Camp points" if points_mode() else "Camp farm" if three_camps()
             else "Rooftop farm")
 DEFAULT_CAMPS = [[0.151, 0.362], [0.656, 0.085], [0.740, 0.325], [0.893, 0.818]]  # (from your recording)
 OLD_FARMS = {"camps3": ("My 3 camps", [0, 1, 3]), "camps4": ("Rooftop 4 camps", [0, 1, 2, 3])}
@@ -3420,12 +3924,96 @@ def gems_from_lines(lines, img=None):
     return right[0][0]
 
 
+def rc_option(key):
+    return (SHARED.get("cfg") or {}).get(key) is True
+
+
+def farm_blue_enabled():
+    return FARM_BLUE_COUNTER and rc_option("gem_check")
+
+FARM_BLUE_COUNTER = True
+
+_FARM_ART=None
+def farm_blue_total(strip,width,height):
+    # A blue hexagon and the complete number must agree.
+    global _FARM_ART
+    if strip is None or height<300 or width<400:return None
+    if _FARM_ART is None:
+        import base64,io
+        with np.load(io.BytesIO(base64.b64decode(_DEFENSE_PICTURES)),allow_pickle=False) as bank:
+            art={k:bank[k] for k in ['balance_gem']+['balance_'+str(i) for i in range(10)]}
+        _FARM_ART=art,_defense_events().balance_digits
+    art,digits=_FARM_ART
+    from types import SimpleNamespace
+    sy=720./height
+    ratios=[sy]
+    if abs(1280./width/sy-1)>.015:ratios.append(1280./width)
+    totals=set()
+    for sx in ratios:
+        row=strip if sx==sy==1 else cv2.resize(strip,None,fx=sx,fy=sy,interpolation=cv2.INTER_CUBIC)
+        gray=cv2.cvtColor(row,cv2.COLOR_BGR2GRAY)
+        if gray.shape[0]<48 or gray.shape[1]<110:continue
+        scores=cv2.matchTemplate(gray[:58],art['balance_gem'],cv2.TM_CCOEFF_NORMED)
+        candidates=[]
+        for _ in range(5):
+            _,score,_,(x,y)=cv2.minMaxLoc(scores)
+            if score<.82:break
+            scores[:,max(0,x-19):x+20]=0
+            if y<1 or x+64>=gray.shape[1]:continue
+            icon=cv2.cvtColor(row[y:y+18,x+5:x+23,:3],cv2.COLOR_BGR2HSV)
+            if cv2.countNonZero(cv2.inRange(icon,(102,90,28),(119,255,255)))>=75:
+                candidates.append((x,y))
+        if len(candidates)>1 or scores.max()>=.82:return None
+        if not candidates:continue
+        x,y=candidates[0]
+        # Match the original glyphs under uniform dimming. Never invent a hidden
+        # digit by accepting a shorter text-only answer over a cursor.
+        roi=gray[y-1:y+20,x+27:x+162]
+        if roi.shape[1]<32:continue
+        white=float(np.percentile(roi[:,:55],98))
+        if white<48:continue
+        if white<185:
+            gray=cv2.convertScaleAbs(gray,alpha=min(4.6,225./white))
+        view=SimpleNamespace(refs=art,gray=gray)
+        answer=digits(view,x,y)
+        if answer is None or not 0<=answer<=999999999:
+            continue
+        # Resizing can make the opening of a 5 resemble a 6. Compare two
+        # opposite subpixel alignments of the same digits, never another icon.
+        if '5' in str(answer) or '6' in str(answer):
+            region=gray[y-1:y+20,x:x+164]
+            votes=[answer]
+            for offset in (-.4,.4):
+                shift=np.float32([[1,0,offset],[0,1,0]])
+                sample=cv2.warpAffine(region,shift,(region.shape[1],region.shape[0]),
+                                      flags=cv2.INTER_CUBIC,borderMode=cv2.BORDER_REPLICATE)
+                other=digits(SimpleNamespace(refs=art,gray=sample),0,1)
+                if other is not None:
+                    votes.append(other)
+            agreed=next((n for n in votes if votes.count(n)>=2),None)
+            if agreed is None:
+                continue
+            if agreed!=answer:
+                # Both offsets must agree, with the same length and every
+                # other digit unchanged. Never repair missing characters.
+                original,changed=str(answer),str(agreed)
+                if len(original)!=len(changed) or any(
+                        a!=b and {a,b}!={'5','6'} for a,b in zip(original,changed)):
+                    continue
+            answer=agreed
+        totals.add(answer)
+    return next(iter(totals)) if len(totals)==1 else None
+
+
 def read_gems(sct, rect):
-    """The gem total from the bottom bar (read with OCR), or None."""
+    """The blue gem total from the bottom bar, or None if unclear."""
     w, h = rect["width"], rect["height"]
     box = {"left": rect["left"] + int(0.15 * w), "top": rect["top"] + int(0.78 * h),
            "width": int(0.7 * w), "height": int(0.17 * h)}
     img = grab(sct, box)
+    if farm_blue_enabled():
+        try:return farm_blue_total(img,w,h)
+        except Exception:return None
     img = cv2.resize(img, None, fx=1.6, fy=1.6, interpolation=cv2.INTER_CUBIC)   # (small digits)
     try:
         return gems_fix(gems_from_lines(exact_lines(img), img))
@@ -3581,6 +4169,7 @@ GEMS = {"start": None, "start_t": 0.0, "last": None, "last_t": 0.0, "checked": 0
 
 
 def gems_reset():
+    GEMS.pop("blue_drop", None)
     GEMS.update(start=None, start_t=0.0, last=None, last_t=0.0, checked=0.0, told=0.0, hist=[], fails=0,
                 up_t=mono())
 
@@ -3604,12 +4193,29 @@ def gems_tick(sct, rect):
         return
     GEMS["checked"] = now
     v = read_gems(sct, rect)
+    if farm_blue_enabled() and v is not None:
+        # Ordinary spending and correction of a bad farm start keep their
+        # original three-read check. An extreme drop from the session total
+        # needs three additional agreeing samples before that check begins.
+        last = SGEMS.get("last")
+        if last is not None and last - v > SGEMS_STEP:
+            low, seen = GEMS.get("blue_drop", (v, 0))
+            seen = seen + 1 if abs(v - low) <= SGEMS_STEP else 1
+            GEMS["blue_drop"] = (v, seen)
+            if seen <= 3:
+                v = None
+        else:
+            GEMS.pop("blue_drop", None)
     session_gems(v, now)
     if v is None or (GEMS["last"] is not None and not (GEMS["last"] <= v <= GEMS["last"] + 20000)):
         GEMS["fails"] += 1     # (misread, or gems were spent: ignore it; three in a row: start counting again)
         # (v63, a member's log: 1,810, the currency after the gems, was the third in a row and the farm's count
         #  started from it: "+15,472 in 0m". Now only from a total the session count agrees with, see gems_fit)
         if GEMS["fails"] >= 3 and v is not None and gems_fit(v):
+            if farm_blue_enabled():
+                # A new baseline must not inflate the five-minute boss movement estimate.
+                moved_reset()
+                GEMS.update(first=v,up_t=now)
             GEMS.update(start=v, start_t=now, last=v, last_t=now, hist=[(now, v)], fails=0)
         elif GEMS["fails"] == 6 and v is None:
             log("!! Gems/hour: can't read the gem number in the bottom bar")
@@ -3746,6 +4352,11 @@ def goto_find(sct, rect, words, region=None, exact=False):
         hit = logic.has_phrase(lines, w, 0.8)
         if hit:
             a, b, c, d = word_in_piece(hit[0], hit[1], w)      # (v40: the word itself, not the middle of a longer piece)
+            if w == "travel":
+                probe = getattr(_TRAVEL_PROBE, "click", None)
+                if probe is not None:
+                    probe["read"] = hit[0]
+                    probe["box"] = (box["left"] + a, box["top"] + b, box["left"] + c, box["top"] + d)
             return box["left"] + (a + c) // 2, box["top"] + (b + d) // 2
     return None
 
@@ -3968,6 +4579,7 @@ def street_mode(on, kind="street"):
     cfg = SHARED.get("cfg")
     if cfg is None:
         return
+    STREET.pop("boss", None)
     if on:
         if STREET["prev"] is None:
             STREET["prev"] = (cfg.get("farm_mode", "sway"), cfg.get("camp_set"))
@@ -4029,6 +4641,8 @@ def roof_trip(hwnd, rect, in_champion=False, who="Go to gem spot"):
         elif not town_travel(sct, rect, "Champion City", "champion", who=who):
             return False
         if not town_travel(sct, rect, "Curse City", "curse", who=who):
+            return False
+        if not on_foot_for_walk(sct, hwnd, rect, who):
             return False
     if not focus(hwnd):
         log(f"!! {who}: couldn't bring Roblox to the front")
@@ -4161,6 +4775,8 @@ def ant_trip(hwnd, rect, who="Go to gem spot", direct=False, farm="ant_boss"):
             return False
         if not town_travel(sct, rect, town, tkey, who=who):
             return False
+        if not route_ready(hwnd, rect):
+            return False
         if not focus(hwnd):
             log(f"!! {who}: couldn't bring Roblox to the front")
             return False
@@ -4186,6 +4802,14 @@ def ant_trip(hwnd, rect, who="Go to gem spot", direct=False, farm="ant_boss"):
             log(f"{who}: on the mount (the button says Dismount): G, off it before the Boss marker")
             play_timed([[0.0, "g", 0.1]])
             pause(0.8)
+        before_click = rect.copy()
+        if not route_ready(hwnd, rect):
+            return False
+        if rect != before_click:
+            # Reacquire the marker at the new origin. Never click an old coordinate.
+            spot = desert_boss_marker(sct, rect) if farm == "desert_boss" else boss_marker(sct, rect)
+            if not spot:
+                return False
         t_click = mono()
         memo_key = "boss-target" if farm == "ant_boss" else f"boss-target-{farm}"     # (v70: each town's own)
         first = memo_get(memo_key, rect)
@@ -4199,6 +4823,15 @@ def ant_trip(hwnd, rect, who="Go to gem spot", direct=False, farm="ant_boss"):
             being read after the click used to count as "moved". Its small word isn't read on every look, and then
             the macro walked and farmed at the landing spot. Now the picture decides in that case: a warp changes
             nearly all of it; standing still it changes by 4 to 9 (measured in his video)."""
+            nonlocal spot
+            if rc_option("verify_window") and client_rect(hwnd) != rect:
+                # Never carry a pre-resize point over to a later click.
+                if not route_ready(hwnd, rect):
+                    return None, None
+                spot = spot_ = (desert_boss_marker(sct, rect) if farm == "desert_boss"
+                                else boss_marker(sct, rect, wide=True))
+                if not spot:
+                    return None, None
             tried["idx"] = (first + tried["n"]) % len(BOSS_TARGETS)
             tried["n"] += 1
             before = scene_now(sct, rect)
@@ -4221,6 +4854,8 @@ def ant_trip(hwnd, rect, who="Go to gem spot", direct=False, farm="ant_boss"):
             log(f"{who}: clicking the Boss marker (it warps to the boss)" + (f", try {attempt + 1}" if attempt else "")
                 + where())
             warped, again = warp_click(spot)
+            if warped is None:
+                return False
             if warped:
                 break
             spot = again or spot
@@ -4234,6 +4869,8 @@ def ant_trip(hwnd, rect, who="Go to gem spot", direct=False, farm="ant_boss"):
                 focus(hwnd)
                 spot = (boss_marker(sct, rect, wide=True) if farm != "desert_boss" else None) or spot
                 warped, again = warp_click(spot)
+                if warped is None:
+                    return False
                 if not warped:
                     spot = again or spot
             if not warped:
@@ -4246,6 +4883,11 @@ def ant_trip(hwnd, rect, who="Go to gem spot", direct=False, farm="ant_boss"):
                 f"{rect['width']}x{rect['height']} window). That place is tried first from now on")
         if tried["idx"] != first:
             memo_set(memo_key, rect, tried["idx"])
+        if farm == "ant_boss":
+            if not on_foot_for_walk(sct, hwnd, rect, who):
+                return False
+        elif not route_ready(hwnd, rect):
+            return False
         log(f"{who}: {step_said}")
         focus(hwnd)
         if any(k[1] == "mount" for k in step):
@@ -4266,6 +4908,7 @@ def ant_trip(hwnd, rect, who="Go to gem spot", direct=False, farm="ant_boss"):
         if not on_now:
             log(f"!! {who}: auto attack couldn't be seen on yet: the farm looks at the Auto button again in 10 s")
     street_mode(True, "ant")
+    STREET["boss"] = farm
     log(f"{who}: at the boss in {town}" + (" with auto attack on" if on_now else "") + ": farming from here")
     return True
 
@@ -4274,6 +4917,8 @@ def gem_trip(hwnd, rect, in_champion=False, who="Go to gem spot", spot=None, roo
     """To the farm picked under Auto gem farm. The street: the whole trip up to twice; if it doesn't work out (camps
     not found, Sakura-Dori sign not found), the Cursed Street 30 minutes farm instead (after 30 minutes the street
     is tried again). True when it is at a farm. spot / roof_min: a queue step's own farm and minutes (30 at most)."""
+    if not route_ready(hwnd, rect):
+        return False
     spot = spot or gem_spot()
     roof_min = max(1.0, min(float(roof_min or ROOF_MINUTES), ROOF_MINUTES))
     if spot in BOSS_SPOTS:
@@ -4305,7 +4950,123 @@ def gem_trip(hwnd, rect, in_champion=False, who="Go to gem spot", spot=None, roo
     return False
 
 
-def goto_gem_spot():
+def scroll_travel_list(rect, ticks):
+    """Re-anchor the mouse for each page so the map never receives a wheel by mistake."""
+    hwnd = foreground_roblox()
+    if not hwnd or client_rect(hwnd) != rect:
+        return False
+    x = rect["left"] + round(rect["width"]*.14)
+    y = rect["top"] + round(rect["height"]*.55)
+    def on_list():
+        pt = wintypes.POINT()
+        return (foreground_roblox() == hwnd and client_rect(hwnd) == rect
+                and user32.GetCursorPos(ctypes.byref(pt))
+                and abs(pt.x-x) < rect["width"]*.09 and abs(pt.y-y) < rect["height"]*.17)
+    for _ in range(3):
+        check_stop()
+        if foreground_roblox() != hwnd:
+            return False
+        # The game can still be hovering the map after Windows reports the new cursor position.
+        # Move within the list over several frames, then let the hover settle before scrolling.
+        for dx, dy, rest in ((-14, -6, .06), (-4, -2, .06), (4, 2, .06), (0, 0, .15)):
+            check_stop()
+            if foreground_roblox() != hwnd or client_rect(hwnd) != rect:
+                return False
+            _mouse_to(x + round(dx * rect["width"] / 1280), y + round(dy * rect["height"] / 720))
+            pause(rest)
+        if on_list():
+            for i in range(0, abs(ticks), 3):
+                if not on_list():
+                    return False
+                scroll(min(3, abs(ticks)-i)*(1 if ticks>0 else -1), .01)
+            return True
+    return False
+
+
+def find_champion_list(sct, rect, town, who):
+    """Look on overlapping pages. Only click a name read inside the list."""
+    region = (0, .15, .28, .99)
+    hwnd = foreground_roblox()
+    def valid():
+        check_stop()
+        return hwnd and foreground_roblox() == hwnd and client_rect(hwnd) == rect
+    def find():
+        pt = goto_find(sct, rect, [town.lower()], region) or fast_missed(sct, rect, [town.lower()], region)
+        if pt:
+            return pt
+        # The home city has a second line. Accept its subtitle only in the
+        # Travel list, with a verified Travel heading, never on the world map.
+        title = goto_find(sct, rect, ["travel"], (0, .06, .27, .18), exact=True)
+        if not title:
+            return None
+        for text,(a,b,c,d) in lines_in(sct, rect, region, up=2, exact=True):
+            if logic.normalize(text) in ("championcity", "homebase", "championcityhomebase"):
+                return (a+c)//2, (b+d)//2
+    last, stable = None, 0
+    for page in range(46):
+        if not valid():
+            return False
+        pt = find()
+        if pt and valid() and (0 < pt[0]-rect["left"] < .28*rect["width"]
+                              and .15*rect["height"] < pt[1]-rect["top"] < .99*rect["height"]):
+            click_quick(*pt)
+            GOTO_LAST["pt"] = pt
+            log(f"{who}: found Champion City in Travel.")
+            return True
+        frame = grab(sct, rect)
+        h, w = frame.shape[:2]
+        strip = cv2.resize(frame[int(.18*h):int(.92*h),int(.04*w):int(.27*w)], (72,128))
+        stable = stable+1 if last is not None and cv2.absdiff(last,strip).mean() < 1.4 else 0
+        if stable >= 3:
+            break
+        last = strip
+        if not valid() or not scroll_travel_list(rect, 80 if page == 0 else -3):
+            return False
+        pause(.4 if not page else .27)
+    return False
+
+
+def recover_gem_trip(first=None, in_champion=False, who="Go to gem spot", after_rejoin=False):
+    """A failed trip never hands farm controls an unverified location."""
+    failures = 0
+    while True:
+        check_stop()
+        hwnd = first or foreground_roblox() or find_roblox_window()
+        first = hwnd if after_rejoin else None
+        try:
+            rect = client_rect(hwnd) if hwnd and focus(hwnd) else None
+            if rect and gem_trip(hwnd, rect, in_champion=in_champion, who=who):
+                return True
+        except Stopped:
+            raise
+        except Exception as exc:
+            log(f"!! {who}: trip error ({type(exc).__name__}).")
+        if not rc_option("retry_trips") and not after_rejoin:
+            return False
+        in_champion = False
+        failures += 1
+        wait = min(180, 5 * 2**min(failures - 1, 6))
+        log(f"{who}: trip failed. Retrying in {wait}s. Stop still works.")
+        cfg = SHARED.get("cfg") or {}
+        if failures == 3 or failures % 6 == 0:
+            try:
+                rejoin_webhook(cfg, "Gem trip recovery", "Still looking for the gem farm. Retrying.", 0xFFB020)
+            except Exception:
+                pass
+        pause(wait)
+        retry = SHARED.get("gem_reconnect")
+        if (retry and failures % 3 == 0 and rejoin_uri(cfg.get("rejoin_link"))
+                and (not False or cfg.get('rejoin_on'))):
+            try:
+                first = retry(hwnd)
+                in_champion = bool(first)
+            except Stopped:
+                raise
+            except Exception as exc:
+                log(f"{who}: rejoin unavailable ({type(exc).__name__}). Retrying the trip.")
+
+
+def goto_gem_spot(resume_hwnd=None):
     """End key: Travel > Champion City, then Travel > Curse City (each time waiting for the loading screen), then
     walk to the gem spot. End again stops it."""
     if DEFENSE["on"]:
@@ -4313,7 +5074,7 @@ def goto_gem_spot():
     GOTO["on"] = True
     STOP.clear()
     try:
-        hwnd = foreground_roblox() or find_roblox_window()
+        hwnd = resume_hwnd or manual_client()
         if hwnd is None or not focus(hwnd):
             log("!! Go to gem spot: can't find the Roblox window")
             return
@@ -4325,7 +5086,7 @@ def goto_gem_spot():
             + (f"Travel > Champion City > {BOSS_FARMS[gem_spot()][0]}, then the Boss marker. "
                if gem_spot() in BOSS_SPOTS else "Travel > Champion City > Curse City, then the walk. ")
             + f"{keep(gem_key_name())} again stops it.")
-        ok = gem_trip(hwnd, rect)
+        ok = recover_gem_trip(hwnd) if rc_option("retry_trips") else gem_trip(hwnd, rect)
         mode = (SHARED.get("cfg") or {}).get("farm_mode", "sway")
         if ok and mode in ("camps3", "points", "afk") and not (ENABLED or FARMING):
             log(f"Go to gem spot: starting the farm (like {keep(hotkey_name('farm'))})")
@@ -4791,6 +5552,8 @@ def town_travel(sct, rect, town, key, open_menu=True, who="Go to gem spot"):
     on Travel, so no loading screen came) is tried again from the Travel button. If the first try did get there
     after all, the second finds the town's button saying "Return" and that counts as arrived."""
     for attempt in (1, 2, 3):
+        if not route_ready(None, rect):
+            return False
         if town_travel_once(sct, rect, town, key, open_menu or attempt > 1, who):
             return True
         if in_raid_seen():              # (v34: this is a raid: trying the trip again can't work)
@@ -4810,27 +5573,82 @@ def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot")
 
     def open_travel():
         chat_close(sct, rect, who)      # (an open chat window covers the Travel button)
-        # (the Travel button: click the middle of its square (the globe), not the word under it)
-        left = lines_in(sct, rect, (0, 0.1, 0.2, 0.8))
-        hit = logic.has_phrase(left, "travel", 0.8)
-        if not hit and logic.has_phrase(left, "forfeit", 0.85):
-            in_raid_told(who)           # (v34: a raid's buttons: no Travel there, and Store sits in its place)
+        for attempt in range(3):
+            probe = {}
+            if attempt == 1:
+                hold_key("m", 0.05)      # toggles the menu, so require the town HUD below first
+            else:
+                # Read again for the third try. Never learn the point of a missed click.
+                left = lines_in(sct, rect, TRAVEL_LEFT)
+                hit = logic.has_phrase(left, "travel", 0.8)
+                if not hit and logic.has_phrase(left, "forfeit", 0.85):
+                    in_raid_told(who)
+                    return False
+                _TRAVEL_PROBE.click = probe
+                try:
+                    if hit:
+                        UI_ICONS["at"] = None
+                        a, b, c, d = word_in_piece(hit[0], hit[1], "travel")
+                        probe.update(read=hit[0], box=(a, b, c, d))
+                        target = ((a + c) // 2, int(b - 1.6 * (d - b)))
+                        places["button"] = target
+                        click_quick(*target)
+                    else:
+                        ui_icons_look(sct, rect, who)
+                        goto_click(sct, rect, "travel", ["travel"], region=TRAVEL_LEFT, quick=True)
+                        fx, fy = GOTO_SPOTS["travel"]
+                        target = GOTO_LAST["pt"] or (rect["left"] + int(fx * rect["width"]),
+                                                    rect["top"] + int(fy * rect["height"]))
+                finally:
+                    _TRAVEL_PROBE.click = None
+            deadline = mono() + 1.5
+            for look in range(11):
+                if holiday_menu_seen(sct, rect):
+                    return True
+                remaining = deadline - mono()
+                if remaining <= 0 or look == 10:
+                    break
+                pause(min(0.15, remaining))
+            places.pop("button", None)
+            if attempt == 1:
+                detail = "pressed M"
+            else:
+                # Keep unrelated text out of the log, even when the reader merges multiple labels.
+                label = " ".join(word for word in probe.get("read", "").split()
+                                 if logic.has_phrase([(word, None)], "travel", 0.8) or word.lower() == "summon")
+                detail = (f"read {label[:32] or 'unclear'!r}, box {probe.get('box')}, "
+                          f"target {target}, cursor at click {probe.get('cursor')}, "
+                          f"window origin {(rect['left'], rect['top'])}")
+            log(f"{who}: Travel try {attempt + 1} not confirmed ({detail})")
+            # Use a fresh read. An unreadable menu can still be open.
+            left = lines_in(sct, rect, TRAVEL_LEFT)
+            if logic.has_phrase(left, "forfeit", 0.85):
+                in_raid_told(who)
+                return False
+            words = set(re.findall(r"[a-z]+", " ".join(text for text, _ in left).lower()))
+            if len(words & {"summon", "store", "quests", "items", "index", "mounts"}) < 2:
+                return True              # keep the normal destination search, never toggle blindly
+        log(f"!! {who}: the Travel menu didn't open")
+        return False
+
+    def click_planet():
+        # The town HUD can mention Champion City in a quest at the same screen location.
+        if not holiday_menu_seen(sct, rect):
             return False
-        if hit:
-            UI_ICONS["at"] = None       # (v41: the name is read: not the icons-only UI, or no longer)
-            a, b, c, d = word_in_piece(hit[0], hit[1], "travel")     # (v40: "Travel Summon" read as one piece)
-            places["button"] = ((a + c) // 2, int(b - 1.6 * (d - b)))
-            click_quick(*places["button"])
-        else:
-            ui_icons_look(sct, rect, who)                            # (v41: is it the icons-only UI?)
-            goto_click(sct, rect, "travel", ["travel"], region=(0, 0.1, 0.2, 0.8), quick=True)
-        pause(0.7)                      # (the menu's list slides in: 0.5 s in his video; was 1.5)
+        on_map = goto_find(sct, rect, [town.lower()], HOLIDAY_MAP)
+        if not on_map:
+            return False
+        pt = (on_map[0], on_map[1] + int(round(HOLIDAY_PLANET_DOWN * rect["height"])))
+        click_quick(*pt)
+        # Champion City uses the list cache. A planet is never a list card.
+        GOTO_LAST["pt"] = None if key == "champion" else pt
         return True
 
     if open_menu:
-        if key not in MAP_FIRST and travel_fast(sct, rect, town, key, who):
+        cached = travel_fast(sct, rect, town, key, who) if key not in MAP_FIRST else None
+        if cached is True:
             return True     # (v70: not for a town clicked on the map: its remembered place isn't a list card)
-        if in_raid_seen() or not open_travel():
+        if in_raid_seen() or (cached != "search_list" and not open_travel()):
             return False
     reopened = 0
     region = (0.3, 0.55, 0.9, 0.95)
@@ -4841,44 +5659,43 @@ def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot")
         # (the town's card in the list on the left: always clickable; the names on the map are only labels)
         found = False
         if key in MAP_FIRST:
-            # v70 (XinRosa's tests, Dec 19 09:22 and 09:28: "it cant find desert"; 09:29: "hover mouse over the left
-            # areas, then scroll down and left click Desert Race"): the list scrolled down at once, Desert Race clicked
-            # there; its planet on the map (her Watch only run of 09:24) when that isn't read
-            _mouse_to(rect["left"] + int(0.14 * rect["width"]), rect["top"] + int(0.55 * rect["height"]))
-            pause(0.1)
-            scroll(-10, 0.01)
-            pause(0.4)
-            found = goto_click(sct, rect, key, [town.lower()], region=(0, 0.15, 0.3, 1.0), quick=True)
-            on_map = None if found else goto_find(sct, rect, [town.lower()], HOLIDAY_MAP)
-            if on_map:
-                pt = (on_map[0], on_map[1] + int(round(HOLIDAY_PLANET_DOWN * rect["height"])))
-                click_quick(*pt)
-                GOTO_LAST["pt"] = pt
-                found = True
+            # Desert Race is on the map even when its card is below the visible list.
+            found = click_planet()
+            if not found:
+                if rc_option("search_travel"):
+                    if not scroll_travel_list(rect, -10):
+                        return False
+                else:
+                    _mouse_to(rect["left"] + int(0.14 * rect["width"]), rect["top"] + int(0.55 * rect["height"]))
+                    pause(0.1)
+                    scroll(-10, 0.01)
+                pause(0.4)
         if not found:
-            found = goto_click(sct, rect, key, [town.lower()], region=(0, 0.15, 0.3, 1.0), quick=True)
-        if not found:
+            found = goto_click(sct, rect, key, [town.lower()], region=HOLIDAY_LIST, quick=True,
+                               tries=1 if key == "champion" else 6)
+        if not found and key == "champion":
+            found = click_planet()
+        if not found and town.lower()=="champion city" and rc_option("search_travel"):
+            found=find_champion_list(sct,rect,town,who)
+        elif not found:
             # v70 (XinRosa's test, Dec 19 09:19, standing in Desert Race: "it was going crazy in travel": the list
             # opens scrolled down there, Champion City above its top; and Desert Race is below the list's end when
             # it opens at the top): the list is scrolled up, then down, and read again each time
             _mouse_to(rect["left"] + int(0.14 * rect["width"]), rect["top"] + int(0.55 * rect["height"]))
             pause(0.1)
             for notches in (10, -10):
-                scroll(notches, 0.01)
+                if rc_option("search_travel"):
+                    if not scroll_travel_list(rect, notches):
+                        return False
+                else:
+                    scroll(notches, 0.01)
                 pause(0.4)
                 found = goto_click(sct, rect, key, [town.lower()], region=(0, 0.15, 0.3, 1.0), quick=True)
                 if found:
                     log(f"{who}: {town} found in the Travel list after scrolling it " + ("up" if notches > 0 else "down"))
                     break
         if not found:
-            # v70 (game v2.0: Desert Race is below the list's end, "You'd have to scroll down on the left to see
-            # Desert Race, or click on it in the middle", XinRosa Dec 19): its name on the map, the planet under it
-            on_map = goto_find(sct, rect, [town.lower()], HOLIDAY_MAP)
-            if on_map:
-                pt = (on_map[0], on_map[1] + int(round(HOLIDAY_PLANET_DOWN * rect["height"])))
-                click_quick(*pt)
-                GOTO_LAST["pt"] = pt
-                found = True
+            found = click_planet()
         if not found:
             if open_menu and reopened < 2:
                 # (right after landing somewhere the game can ignore the first click on Travel, so the menu
@@ -4930,9 +5747,10 @@ def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot")
         log(f"!! {who}: {town}'s Travel button never showed up")
         close_travel_menu(sct, rect)
         return False
-    if not travel_wait(sct, rect, town, who):
-        # (no loading screen = the trip didn't happen: the menu may still be open. Don't walk off.)
-        log(f"!! {who}: no loading screen after clicking Travel: didn't get to {town}")
+    landed = travel_wait(sct, rect, town, who)
+    if not landed:
+        if landed is False:
+            log(f"!! {who}: no loading screen after clicking Travel: didn't get to {town}")
         close_travel_menu(sct, rect)
         return False
     # (it worked: these three places are clicked straight away from now on, see travel_fast)
@@ -4946,19 +5764,40 @@ MAP_FIRST = ("desert",)     # v70: towns clicked on the Travel menu's map first 
 TRAVEL_QUICK = {"on": False}    # v32: set by Auto raid's way in (enter_raid) for its two trips, see travel_fast / travel_wait
 
 
+LOADING_TOWNS = ("Champion City", "Blue Planet", "Pirate Town", "Land of Ninjas", "Curse City", "Ant Invasion", "Desert Race")
+
+
+def loading_town(sct, rect):
+    lines = lines_in(sct, rect, (0.25, 0.2, 0.75, 0.85))
+    if logic.has_phrase(lines, "travel", 0.85) or logic.has_phrase(lines, "return", 0.85):
+        return None    # the open Travel map is dark too
+    names = [n for n in LOADING_TOWNS if logic.has_phrase(lines, n.lower(), 0.85)]
+    return names[0] if len(names) == 1 else None
+
+
 def travel_wait(sct, rect, town, who, first=8.0):
     """After the click on a town's Travel button: the loading screen (plain dark blue with the game's logo; measured
     brightness ~32) seen, then gone, then the landing (the camera flies in with the game's buttons hidden: landed =
     the Travel button is back on the left). True when landed. False when no loading screen came within `first`
-    seconds: the trip didn't happen."""
+    seconds. None when the loading screen identified a different town twice."""
     mid = {"left": rect["left"] + rect["width"] // 4, "top": rect["top"] + rect["height"] // 4,
            "width": rect["width"] // 2, "height": rect["height"] // 2}
     t0, seen = mono(), False
+    looks, other = 6 if town in LOADING_TOWNS else 0, []
     while mono() - t0 < 20:
         gray = cv2.cvtColor(grab(sct, mid), cv2.COLOR_BGR2GRAY)
         loading = float(gray.mean()) < 45 and float(gray.std()) < 42
         if loading:
             seen = True
+            if looks:
+                looks -= 1
+                name = quick_try(loading_town, sct, rect)
+                if name == town:
+                    looks, other = 0, []
+                elif name:
+                    other.append(name)
+                    if other[-2:] == [name, name]:
+                        looks = 0
         elif seen:
             break                       # (loading screen gone)
         elif mono() - t0 > first:
@@ -4974,6 +5813,9 @@ def travel_wait(sct, rect, town, who, first=8.0):
     #  what follows there, the M key or the turn to the Raids sign, is checked and done again if it didn't take.
     #  The other trips keep 0.6: a recorded walk starts right after them.)
     pause(0.2 if TRAVEL_QUICK["on"] else 0.6)
+    if len(other) > 1 and other[-1] == other[-2]:
+        log(f"!! {who}: the loading screen said {other[-1]}, not {town}: a wrong click. Going to {town} again")
+        return None
     log(f"{who}: in {town}, landed after {mono() - t0:.1f}s")
     return True
 
@@ -5126,6 +5968,10 @@ def travel_fast(sct, rect, town, key, who):
         if not travel_town_there(sct, rect, town, pts[1]):
             log(f"{who}: {town} isn't where it was in the Travel list (the list sits differently this time): "
                 "reading the Travel menu instead")
+            if key == "champion" and rc_option("search_travel") and (
+                    travel_menu_open(sct, rect) or goto_find(sct, rect, ["travel"], (0,.06,.27,.18), exact=True)):
+                spot_forget(rect, names[1])
+                return "search_list"
             close_travel_menu(sct, rect)
             return False
     click_snap(*pts[1])
@@ -5138,9 +5984,10 @@ def travel_fast(sct, rect, town, key, who):
         close_travel_menu(sct, rect)
         return False
     click_snap(*pts[2])
-    if travel_wait(sct, rect, town, who, first=2.5):
+    landed = travel_wait(sct, rect, town, who, first=2.5)
+    if landed:
         return True
-    if back:
+    if back and landed is False:
         # (Champion City / Blue Planet: Return is all it takes, as in the reading way. No loading screen came,
         #  as it should be: nothing is forgotten and the menu isn't opened a second time)
         log(f"{who}: already in {town}: Return (back to its spawn)")
@@ -5152,7 +5999,7 @@ def travel_fast(sct, rect, town, key, who):
 
 
 def travel_menu_open(sct, rect):
-    return goto_find(sct, rect, ["coming soon", "home base"], (0, 0.15, 0.3, 1.0)) is not None
+    return holiday_menu_seen(sct, rect)
 
 # v41: where the Travel menu's red X is clicked. It was (0.982, 0.09) of the window = (1257, 65) at 1280x720: on
 # XinRosa's three pictures of the menu (Dec 10) the X's red body is 1211-1253 across and 69-104 down, so that click
@@ -5176,10 +6023,33 @@ RAIDS_LAND_WAIT = 0.6     # v70: after the landing (travel_wait's own 0.6 s on t
 RAID_GATE_STEP = [[0.0, "w", 0.07], [0.0, "d", 0.07]]      # (one small W+D step: only if "Raids / Play" isn't up)
 
 
+def portal_labels(lines, rect):
+    # Only accept two adjacent words in the small in-world interaction bubble.
+    top, bottom = [], []
+    for text,(a,b,c,d) in lines:
+        x=((a+c)/2-rect["left"])/rect["width"]
+        y=((b+d)/2-rect["top"])/rect["height"]
+        if not (.27<x<.77 and .27<y<.76 and 0<c-a<rect["width"]*.16 and 0<d-b<rect["height"]*.09):
+            continue
+        key=logic.normalize(text)
+        if key in ("raidsplay","eraidsplay"):return True
+        if key in ("raids","eraids"):top.append((x,y))
+        if key=="play":bottom.append((x,y))
+    return any(abs(x-u)<.046 and .001<v-y<.058 for x,y in top for u,v in bottom)
+
+
+
 def raids_prompt(sct, rect):
-    """The "E  Raids / Play" prompt at the gate is showing."""
-    lines = lines_in(sct, rect, (0.2, 0.2, 0.95, 0.9))
-    return any(logic.normalize(t) == "play" for t, _ in lines) and logic.has_phrase(lines, "raids", 0.85)
+    """Prefer a matched local pair. Retry a late or joined prompt before moving."""
+    roi = (.25, .24, .79, .79)
+    for i in range(3):
+        check_stop()
+        lines = lines_in(sct, rect, roi, up=2 if i == 1 else 1, exact=i == 2)
+        if portal_labels(lines, rect):
+            return True
+        if i < 2:
+            pause(.08)
+    return False
 
 
 def lines_in(sct, rect, region, up=1, exact=False):
@@ -5426,6 +6296,41 @@ def tier_wanted(raid, cfg=None):
     if PLAYED["raid"] == raid and PLAYED["tier"]:
         return int(PLAYED["tier"])
     return raid_tier(raid, cfg)
+
+
+def rotation_mode():
+    return (SHARED.get("cfg") or {}).get("rotation_skip") is True
+
+
+def picked_queue():
+    return rotation_mode() and QUEUE.get("on") and (not QUEUE.get("auto") or bool(QUEUE.get("label")))
+
+
+def rotation_wait(raid):
+    if not rotation_mode() or raid == "holiday":
+        return None
+    end = RAID_GONE.get("deferred", {}).get((raid, bool(picked_queue())), 0)
+    if time.time() < end:
+        return f"{logic.RAID_NAMES[raid]} is out of rotation. Checking again at " + time.strftime("%H:%M", time.localtime(end))
+    return None
+
+
+def rotation_notice(raid, hwnd):
+    key = (raid, bool(picked_queue()))
+    if rotation_wait(raid):
+        return
+    end = logic.next_hour()
+    RAID_GONE.setdefault("deferred", {})[key] = end
+    QUEUE["raid_retry"] = False
+    text = rotation_wait(raid) or f"{logic.RAID_NAMES[raid]} is out of rotation. Checking again later"
+    text += ". Next queue step or idle farm." if key[1] else ". Continuing with the next task or idle farm."
+    log("!! " + text)
+    try:
+        threading.Thread(target=rejoin_webhook, daemon=True, args=(
+            SHARED.get("cfg") or {}, f"⚠️ {logic.RAID_NAMES[raid]} is out of rotation", text, 0xFFB020, hwnd)).start()
+    except Exception:
+        log("Rotation notice unavailable. Continuing.")
+
 
 
 def raid_fallbacks(raid, cfg=None):
@@ -6677,6 +7582,8 @@ def holiday_to_upgrades(sct, rect, who, word="upgrades", name="Upgrades", place=
     "raids", "Raids", "Champion City's Raids landing")."""
     icon = None
     for attempt in range(3):
+        if not route_ready(None, rect):
+            return False
         if not holiday_travel_open(sct, rect, who):
             return False
         icon = holiday_icon(sct, rect, 0.5, word) if attempt else None      # (a click before may have taken after all)
@@ -6864,6 +7771,97 @@ def inventory_x_there(img):
     return float(red.mean()) >= 0.2
 
 
+FARM_TEAM = {"missed": 0}          # (steps in a row that the Main team couldn't be put back on)
+
+
+def farm_teams(cfg=None):
+    """(the gem farm's team, the Main team), or None while the gem farm has no team of its own."""
+    cfg = SHARED.get("cfg") or {} if cfg is None else cfg
+
+    def number(key, default):
+        raw = str(cfg.get(key, default))
+        return int(raw) if raw in {str(n) for n in range(1, 11)} else 0
+    farm, main = number("farm_team", 0), number("main_team", 1)
+    return (farm, main) if farm and main and farm != main else None
+
+
+def farm_team_note(team):
+    """Kept in the settings file: a Stop, a crash or a closed macro must never hide that the farm team is on."""
+    cfg = SHARED.get("cfg")
+    if cfg is None or int(cfg.get("farm_team_on") or 0) == team:
+        return
+    cfg["farm_team_on"] = team
+    save_user_config({"farm_team_on": team})
+
+
+def farm_team_first(hwnd, rect, who):
+    """Before the trip to the gem farm (Auto raid and the Queue). A team that can't be put on never stops the farm."""
+    teams = farm_teams()
+    if not teams or int((SHARED.get("cfg") or {}).get("farm_team_on") or 0) == teams[0]:
+        return
+    try:
+        if not hwnd or foreground_roblox() != hwnd:
+            return
+        farm_team_note(teams[0])            # (first: whatever comes of it, Main is checked before the next raid)
+        with mss.MSS() as sct:
+            if screen_disconnect(sct, rect):
+                return
+            tried = {}
+            got = team_switch(sct, hwnd, rect, teams[0], who, note=tried)
+        if got:
+            FARM_TEAM["missed"] = 0
+            log(f"{who}: gem farm team {teams[0]} is on")
+            return
+        if not tried.get("clicked"):
+            farm_team_note(0)               # (its row was never clicked: your team can't have changed)
+    except Stopped:
+        raise
+    except Exception as exc:
+        log(f"!! {who}: gem farm team: {type(exc).__name__}")
+    log(f"!! {who}: gem farm team {teams[0]} couldn't be put on. Farming with the team that is on.")
+
+
+def main_team_ready(hwnd, rect, who, *, raid_landing=False):
+    """Before a raid, the Holiday Raid, the Tower, Geto and Defense: the Main team instead of the gem farm's team.
+    At a raid landing retry in place. After nine failed attempts, continue with the current team."""
+    cfg = SHARED.get("cfg") or {}
+    on = int(cfg.get("farm_team_on") or 0)
+    if not on:
+        return True
+    raw = str(cfg.get("main_team", 1))
+    main = int(raw) if raw in {str(n) for n in range(1, 11)} else 1
+    if main == on:
+        farm_team_note(0)
+        return True
+    for n in range(3):
+        check_stop()
+        if n:
+            pause(1.0)
+        if not hwnd or not route_ready(hwnd, rect) or not focus(hwnd):
+            return False
+        with mss.MSS() as sct:
+            if screen_disconnect(sct, rect):
+                return False
+            if n == 1 and not raid_landing:
+                # (enemies around you can keep the game from changing the team: once more from Champion City)
+                log(f"{who}: the Main team didn't go on here. Trying it from Champion City.")
+                reset_to_champion(sct, hwnd, rect)
+            got = team_switch(sct, hwnd, rect, main, who)
+            if got:
+                FARM_TEAM["missed"] = 0
+                farm_team_note(0)
+                restored_team(sct, hwnd, rect, who, got, f"{who}: the Main team (team {main}) is back on")
+                return True
+    FARM_TEAM["missed"] += 1
+    if FARM_TEAM["missed"] >= 3:
+        # (never standing still because of a team: the raid goes on, and the next one tries it again)
+        FARM_TEAM["missed"] = 0
+        log(f"!! {who}: the Main team (team {main}) couldn't be put back on, 9 tries. Going in with the team that is on.")
+        return True
+    log(f"!! {who}: the Main team (team {main}) couldn't be put back on after the gem farm. Trying again before going in.")
+    return False
+
+
 def main_team_first(sct, rect, who):
     """v54 (XinRosa, Dec 14, her RDP: after the Holiday Raid's last win the raids that followed were played with her
     Loot team). Wherever a raid's results screen is left with Return: if the Loot team is still on (the step that
@@ -6935,14 +7933,21 @@ def loot_switch(sct, rect, which, who, hwnd=None):
             LOOT["untouched"] = True
     elif got:
         LOOT["on"] = False
-        log(f"{who}: Loot team: the Main team (team {team}) is back on" if team == teams[1] else
-            f"{who}: Loot team: team {team} (your team-swap team, the one that was on) is back on")
-        if got == "on":
-            ability_after_swap(sct, hwnd, rect, who)
+        restored_team(sct, hwnd, rect, who, got,
+                      f"{who}: Loot team: the Main team (team {team}) is back on" if team == teams[1] else
+                      f"{who}: Loot team: team {team} (your team-swap team, the one that was on) is back on")
     else:
         log(f"!! {who}: Loot team: " + (f"the Main team (team {team})" if team == teams[1] else f"team {team}")
             + " couldn't be put back on")
     return got
+
+
+def restored_team(sct, hwnd, rect, who, got, message):
+    """Only trigger abilities when restoring the team actually changed it."""
+    if got:
+        log(message)
+        if got == "on":
+            ability_after_swap(sct, hwnd, rect, who)
 
 
 def holiday_keys_told(keys, rows):
@@ -7033,6 +8038,10 @@ def holiday_gate(sct, hwnd, rect, who, at_gate, mark, dropped):
             return False
         mark("trips")
         if not focus(hwnd):
+            return False
+        if not main_team_ready(hwnd, rect, who, raid_landing=True):
+            return False
+        if not on_foot_for_walk(sct, hwnd, rect, who):
             return False
         holiday_play(HOLIDAY_WALK, who, "the walk to the gate")
         mark("walk to the gate")
@@ -7442,6 +8451,11 @@ HOLIDAY_BAR_EVERY = 0.35    # seconds between two reads of the bar by the Standa
 HOLIDAY_SKULL_STEP = 3     # v63: two skull reads in a row this close agree on the higher one (see holiday_bar)
 
 
+def fresh_room_bar():
+    """Keep the chosen reader, discard all evidence from a different room or run."""
+    HOLIDAY_BAR.update(at=-1e9, last=(None, None), agreed=(None, None))
+
+
 def holiday_bar(img):
     """The Holiday Raid's top bar: (the skull's number or None, the area counter as (area, of) or None). By the
     shapes of its digits (holiday_bar_shapes), as always, on every PC where that tells the counter.
@@ -7481,7 +8495,13 @@ def holiday_bar(img):
                (tuple(hud["area"]) if hud.get("area") else None)) if hud else (None, None)
         if got[1] is None:
             got = (got[0], pin_pill_area(img))
-        was, agreed = HOLIDAY_BAR["last"], list(HOLIDAY_BAR["agreed"])
+        was = HOLIDAY_BAR["last"]
+        # A different number invalidates the old agreement immediately. Never pair
+        # a new room with the old skull, even if the two counts are close.
+        agreed = [None, None]
+        if got[1] is not None and got[1] != was[1]:
+            HOLIDAY_BAR.update(last=got, agreed=(None, None))
+            return None, None
         for i in (0, 1):
             if got[i] is None:
                 agreed[i] = None
@@ -7585,18 +8605,94 @@ def holiday_part_due(part, skull, area):
 
 
 class CurseLastRoom:
-    """One short continuation along the final W, only on the built-in route."""
-    def __init__(self):
+    """Observe one room at a time. The original final-room call still works."""
+    def __init__(self, total=7, movement="w", room=7):
+        self.legacy = room == 7 and total == 7
+        self.total, self.direction, self.room = total, movement, room
+        self.changed = self.activity = mono()
+        self.peak = 0
+        self.candidate = None
+        self.repeats = 0
         self.progress = self.next = mono()
         self.standard_at = self.next
         self.low = self.standard = None
         self.seen = 0
         self.tried = False
+        self.after = None
+        self.readable = self.last_drop = self.last_value = None
+        self.wait_start = mono()
+        self.cleared = False
+        self.track = (SHARED.get("cfg") or {}).get("room_progress") is True
+        self.picture = False
+
+    def save_stall(self, image, who):
+        if self.picture or (SHARED.get("cfg") or {}).get("room_picture") is not True:
+            return
+        self.picture = True
+        try:
+            # Only the counter pills survive. Exclude chat, names, links and all world pixels.
+            crop=cv2.resize(image,(1280,720),interpolation=cv2.INTER_AREA)
+            clean=np.zeros_like(crop)
+            for a,b in ((497,584),(688,780)):
+                clean[40:81,a:b]=crop[40:81,a:b]
+            ok,buf=cv2.imencode(".png",clean)
+            if not ok:raise ValueError()
+            folder=ROOT/"local-room-checks"
+            if folder.is_symlink() or folder.resolve()!=folder.absolute():raise ValueError()
+            folder.mkdir(exist_ok=True)
+            path=folder/(f"room{self.room or 0}-"+str(time.time_ns())+".png")
+            with path.open("xb") as handle:handle.write(buf.tobytes())
+            log(f"{who}: Room {self.room or '?'} stalled. Private picture in local-room-checks/{path.name}")
+        except Exception:
+            log(f"{who}: Room {self.room or '?'} picture unavailable. Check free space.")
+
+    def clear(self, who, reason):
+        if self.tried and not self.cleared:
+            self.cleared = True
+            log(f"{who}: Room {self.room or '?'} cleared {mono()-self.after:.1f}s after short {self.direction.upper()} ({reason}).")
+
+    def overdue(self, sct, rect, who):
+        if not self.track or self.cleared or self.low == 0:
+            return False
+        now = mono()
+        # Only use the shorter deadline with a positive, recently read count.
+        known = self.readable is not None and now - self.readable <= 2.5
+        if known and self.after is None:
+            return False
+        anchor = max(self.after or self.wait_start, self.last_drop or self.wait_start)
+        if self.readable is None:
+            anchor = self.wait_start
+        if now-anchor < (90 if known else 180):
+            return False
+        fresh = grab(sct, rect)
+        lines = read_lines(fresh)
+        if any(logic.has_phrase(lines, t, .78) for t in
+               ("choose a card", "fight boss", "victory", "defeat", "results", "retry", "respawn", "disconnected")):
+            return False
+        self.sample(fresh, who)
+        if self.cleared or self.low == 0 or self.standard == 0 or self.seen < 2:
+            return False
+        if self.last_drop and mono() - self.last_drop < 90:
+            return False
+        if not self.last_value and self.last_value is not None:
+            return False
+        if self.last_value is None:
+            if mono()-max(anchor, self.readable or 0) < 180:
+                return False
+            why = "skull unreadable for 180s"
+        else:
+            if self.after is None or mono() - max(self.after, self.last_drop or 0) < 90:
+                return False
+            why = f"skull still {self.last_value}, no drop for 90s"
+        self.save_stall(fresh, who)
+        label = f"short {self.direction.upper()} did not clear the room" if self.tried else "no safe move"
+        log(f"!! {who}: Room {self.room or '?'} {label}. {why}. Trying Forfeit.")
+        return True
 
     def sample(self, image, who):
         self.next = mono() + 1.
         skull, area = holiday_bar(image)
-        if area != (7, 7):
+        if area != (self.room, self.total):
             self.seen = 0
             self.standard = None
             return False
@@ -7620,19 +8716,28 @@ class CurseLastRoom:
             except Exception as exc:
                 self.standard = None
                 self.standard_at = mono() + 8.
-                log(f"{who}: Room 7 backup read failed ({type(exc).__name__}). Watching the bar.")
+                log(f"{who}: Room {self.room or '?'} backup read failed ({type(exc).__name__}). Watching the bar.")
         elif skull is not None:
             self.standard = None
+        if self.track:
+            previous = self.last_value
+            self.last_value = skull
+            if skull is not None:
+                self.readable = mono()
+                if skull == 0:
+                    self.clear(who, "zero enemies")
+                if (self.low is not None and skull < self.low) or (previous is not None and skull < previous):
+                    self.last_drop = self.progress = mono()
         if skull is not None and (self.low is None or skull < self.low):
             if self.low is not None:
                 self.progress = mono()
             self.low = skull
-            log(f"{who}: Room 7 skull {skull}.")
+            log(f"{who}: Room {self.room or '?'} skull {skull}.")
         return (self.seen >= 2 and self.low != 0 and self.standard != 0
                 and not self.tried and mono() - self.progress >= 20.)
 
     def check(self, sct, rect, image, who):
-        if self.tried or self.low == 0 or mono() < self.next or not self.sample(image, who):
+        if (self.tried and not self.track) or self.low == 0 or mono() < self.next or not self.sample(image, who):
             return
         # Re-read immediately before moving. A card or results overlay can
         # appear between the slow read above and the next movement.
@@ -7645,13 +8750,75 @@ class CurseLastRoom:
                ("choose a card", "fight boss", "victory", "defeat", "retry", "return", "forfeit match",
                 "respawn", "leave run", "disconnected")):
             return
-        if not self.sample(fresh, who) or foreground_roblox() != hwnd:
+        if not self.direction or not self.sample(fresh, who) or foreground_roblox() != hwnd:
             return
         check_stop()
+        self.save_stall(fresh, who)
         self.tried = True
-        log(f"{who}: Room 7 stalled for {mono()-self.progress:.0f}s after part 8 "
-            f"(lowest skull {self.low}). Moving forward for 0.35s once.")
-        hold_key("w", .35)
+        log(f"{who}: Room {self.room or '?'} stalled for {mono()-self.progress:.0f}s on approach "
+            f"(lowest skull {self.low}). Short {self.direction.upper()} for 0.35s once.")
+        hold_key(self.direction, .35)
+        self.after = mono()
+
+
+    def observe(self, sct, rect, image, who, skull, area):
+        if SHARED.get("progress"):
+            SHARED["progress"].bar(area, skull)
+        now = mono()
+        if area and area[1] == self.total and 1 <= area[0] <= self.total:
+            number = area[0]
+            if self.room is None:
+                self.room = number
+            if number != self.room:
+                self.repeats = self.repeats + 1 if self.candidate == number else 1
+                self.candidate = number
+                if self.repeats >= 2 and number > self.room:
+                    self.clear(who, "next room")
+                    self.__init__(self.total, self.direction, number)
+                return
+            self.repeats = 0
+        if skull is not None and 0 <= skull <= 999:
+            if self.peak and skull < self.peak:
+                self.activity = self.progress = self.last_drop = now
+            self.peak = skull
+        if self.track:
+            self.check(sct, rect, image, who)
+        if mono()-self.progress >= 20 and not self.cleared:
+            self.save_stall(image, who)
+
+    def timeout(self, sct, rect, who):
+        if not self.track:
+            return False
+        if self.overdue(sct, rect, who):
+            return True
+        # A missing area or a zero that never leads to a transition has a bounded fallback too.
+        now = mono()
+        if now-max(self.progress, self.activity, self.after or 0, self.last_drop or 0) < HOLIDAY_STUCK:
+            return False
+        fresh = grab(sct, rect)
+        skull, area = holiday_bar(fresh)
+        if skull is not None and self.peak and skull < self.peak:
+            self.last_drop = self.progress = now
+            return False
+        if area and self.room and area[1] == self.total and area[0] > self.room:
+            self.observe(sct, rect, fresh, who, skull, area)
+            return False
+        lines = read_lines(fresh)
+        if any(logic.has_phrase(lines, t, .78) for t in
+               ("choose a card", "fight boss", "victory", "defeat", "results", "retry", "respawn", "disconnected")):
+            return False
+        self.save_stall(fresh, who)
+        log(f"!! {who}: Room {self.room or '?'} did not advance for three minutes. Trying recovery.")
+        return True
+
+
+def room_watch(total, previous):
+    cfg = SHARED.get("cfg") or {}
+    if not (cfg.get("room_progress") is True or cfg.get("room_picture") is True):
+        return None
+    moves = [k for k in previous if len(k)==3 and k[1] in ("w","a","s","d")]
+    direction = max(moves, key=lambda k:k[0]+k[2])[1] if moves else None
+    return CurseLastRoom(total, direction, None)
 
 
 def holiday_card(sct, rect, who="Holiday Raid", last_room=None):
@@ -7677,11 +8844,17 @@ def holiday_card(sct, rect, who="Holiday Raid", last_room=None):
                 return True
             if last_room and first is None and not clicks:
                 try:
-                    last_room.check(sct, rect, image, who)
+                    if last_room.track or (SHARED.get("cfg") or {}).get("room_picture"):
+                        last_room.observe(sct, rect, image, who, *holiday_bar(image))
+                    if not last_room.track and last_room.room == 7 and last_room.direction == "w" and last_room.legacy:
+                        last_room.check(sct, rect, image, who)
+                    if last_room.timeout(sct, rect, who):
+                        return False
                 except Exception as exc:
                     last_room.next = mono() + 2.
-                    log(f"{who}: Room 7 check failed ({type(exc).__name__}). Watching for cards.")
-            if mono() - t0 > HOLIDAY_PART_WAIT and not clicks:
+                    log(f"{who}: Room check failed ({type(exc).__name__}). Watching for cards.")
+            monitored = last_room and last_room.track and first is None and not clicks
+            if mono() - t0 > HOLIDAY_PART_WAIT and not clicks and not monitored:
                 skull, area = holiday_bar(grab(sct, rect))
                 log(f"!! {who}: the card screen didn't come within {HOLIDAY_PART_WAIT / 60:g} minutes (the bar now: "
                     f"skull {skull}, area {area}). This raid is left.")
@@ -7693,7 +8866,7 @@ def holiday_card(sct, rect, who="Holiday Raid", last_room=None):
                     + (f"{area[0]}/{area[1]}" if area else "not told") + ")")
                 if (skull, area) != bar_was:
                     moved, bar_was = mono(), (skull, area)
-                elif mono() - moved > HOLIDAY_STUCK:    # (as in a part's wait: stuck, Forfeit, in again)
+                elif not monitored and mono() - moved > HOLIDAY_STUCK:    # (as in a part's wait: stuck, Forfeit, in again)
                     log(f"!! {who}: nothing has changed for {HOLIDAY_STUCK / 60:g} minutes while waiting for the card "
                         "screen: Forfeit, and in again from the start")
                     return False
@@ -7708,6 +8881,8 @@ def holiday_card(sct, rect, who="Holiday Raid", last_room=None):
             pause(0.15)
             continue
         gone = 0
+        if last_room and last_room.track:
+            last_room.clear(who, 'card screen')
         first = first if first is not None else mono()
         if mono() - last < 5.0:             # (a card was just clicked: the screen takes a moment to go)
             pause(0.15)
@@ -9465,7 +10640,15 @@ def holiday_chest_step(sct, rect, who="Holiday Raid"):
         log(f"!! {who}: E opened nothing at the small chest ({logic.SMALL_E_MOST + 1} presses). The small chest comes "
             "with the results, without the Loot team this time: send me the log.")
         return False
-    log(f"!! {who}: E opened nothing here. Stopping: open the chests yourself, and send me the log.")
+    if rc_option("late_results"):
+        log(f"{who}: Checking once more for the chest, then continuing to Results.")
+        for _ in range(6):
+            check_stop()
+            late=read_lines(grab(sct,rect))
+            if any(logic.has_phrase(late,label,.82) for label in ("items obtained","raid completed")):return True
+            if logic.has_phrase(late,"results",.85):break
+            pause(.16)
+    else:log(f"!! {who}: E opened nothing here. Check the results.")
     return False
 
 
@@ -11064,13 +12247,18 @@ HOLIDAY_COIN = {"on": False}    # this run of the Holiday Raid is a Coin Farm ru
 def holiday_parts_play(hwnd, rect, who="Holiday Raid"):
     """Test build: plays HOLIDAY_PARTS in the raid that has just started. True when all of it was played. False
     when it stopped; HOLIDAY_RUN["lost"] says whether that was because the raid was lost."""
+    fresh_room_bar()
     HOLIDAY_RUN.update(lost=False, look=0.0, seen=0, t0=mono(), no_chest=False, coin=False, late=[])
     with mss.MSS() as sct:
         n = 0
+        previous = []
         for part in holiday_parts():        # (v51: Default, or Default (2): Raids & Paths, Holiday Raid path)
+            if not route_ready(hwnd, rect):
+                return False
             if part.get("cards"):
-                if not holiday_card(sct, rect, who):
+                if not (holiday_card(sct, rect, who, room_watch(HOLIDAY_AREAS, previous)) if (SHARED.get("cfg") or {}).get("room_progress") or (SHARED.get("cfg") or {}).get("room_picture") else holiday_card(sct, rect, who)):
                     return False
+                previous = []
                 continue
             if part.get("fight"):
                 if not holiday_fight_boss(sct, rect, who):
@@ -11108,17 +12296,35 @@ def holiday_parts_play(hwnd, rect, who="Holiday Raid"):
                 continue
             n += 1
             want, at = part["area"], part["skull"]
+            watch = room_watch(HOLIDAY_AREAS, previous)
+            previous = part["keys"]
             if want is not None:
+                fresh_room_bar()
                 when = (f"the top bar shows area {want}/{HOLIDAY_AREAS}" if at is None else
                         f"area {want}'s skull is at 0" if at == 0 else f"the skull in area {want} is down to {at}")
                 log(f"{who}: part {n} plays when {when}: watching the top bar")
-                t0, looked, said, seen, past, skull, area = mono(), mono(), mono(), 0, 0, None, None
+                late = LateRoomCheck()
+                t0, looked, said, seen, skull, area = mono(), mono(), mono(), 0, None, None
                 moved, bar_was = mono(), None
                 while seen < HOLIDAY_SURE:
-                    skull, area = holiday_bar(grab(sct, rect))
+                    image = grab(sct, rect)
+                    skull, area = holiday_bar(image)
+                    due_now = holiday_part_due(part, skull, area)
+                    confirmed_late = late.confirmed(sct, rect, area if due_now == "late" else None, who, n)
+                    if due_now == "late" and not confirmed_late:
+                        # Do not use a suspect future room as the last known room or advance the route.
+                        skull, area = None, None
+                        if watch and watch.timeout(sct, rect, who):
+                            return False
+                    if watch and due_now == "play":
+                        watch.clear(who, "next part")
+                    elif watch and due_now is None:
+                        watch.observe(sct, rect, image, who, skull, area)
+                        if watch.timeout(sct, rect, who):
+                            return False
                     if (skull, area) != bar_was and skull is not None and area is not None:
                         moved, bar_was = mono(), (skull, area)
-                    if mono() - moved > HOLIDAY_STUCK:
+                    if not (watch and watch.track) and mono() - moved > HOLIDAY_STUCK:
                         # (XinRosa, Dec 12: "after 3 minutes, nothing is happening, no area opening, skull counter
                         #  not changing or anything. The macro will click red forfeit and double confirmation green
                         #  forfeit ... it will spawn in champ city so it will retry from beginning")
@@ -11128,12 +12334,11 @@ def holiday_parts_play(hwnd, rect, who="Holiday Raid"):
                         return False
                     due = holiday_part_due(part, skull, area)
                     seen = seen + 1 if due == "play" else 0
-                    past = past + 1 if due == "late" else 0
-                    if past >= HOLIDAY_SURE:
+                    if confirmed_late:
                         log(f"!! {who}: the top bar is at area {area[0]}/{HOLIDAY_AREAS} already (skull {skull}): "
                             f"part {n}'s moment has passed. This raid is left.")
                         return False
-                    if mono() - t0 > HOLIDAY_PART_WAIT:
+                    if not (watch and watch.track) and mono() - t0 > HOLIDAY_PART_WAIT:
                         log(f"!! {who}: part {n}'s moment didn't come within {HOLIDAY_PART_WAIT / 60:g} minutes (the "
                             f"bar now: skull {skull}, area {area}). This raid is left.")
                         return False
@@ -11155,6 +12360,8 @@ def holiday_parts_play(hwnd, rect, who="Holiday Raid"):
             else:
                 log(f"{who}: part {n} (" + ("from the start" if n == 1 else f"right after part {n - 1}") + ")")
             t_part = mono()
+            if not route_ready(hwnd, rect):
+                return False
             holiday_play(part["keys"], who, f"part {n}")
             log(f"{who}: part {n} played ({mono() - t_part:.1f}s)")
             if n <= 4 and AUTO_VERIFY["at"] is not None:
@@ -11279,6 +12486,66 @@ logic.SEG_RAIDS.update(SEG_PATHS)
 SEG_MOUNT_BOX = (0.84, 0.82, 1.0, 1.0)     # "Retreat R / Dash Q / Mount G" at the bottom right
 
 
+class LateRoomCheck:
+    """A repeated cached value is one observation. Leaving needs a fresh second check."""
+    def __init__(self):
+        self.area = self.sample = None
+        self.count = 0
+        self.retry_at = self.report_at = -1e9
+
+    def confirmed(self, sct, rect, area, who, n):
+        if area != self.area:
+            self.count, self.area, self.sample = 0, area, None
+        if area is None:
+            return False
+        # Shape matches use this frame. The text fallback may be polled
+        # several times between actual reads of the HUD.
+        # Only an agreed text reading has a cache timestamp. The count of
+        # failed shape reads survives a reset and says nothing about this frame.
+        stamp = HOLIDAY_BAR["at"] if HOLIDAY_BAR["agreed"][1] is not None else None
+        if stamp is not None and stamp == self.sample:
+            return False
+        self.sample = stamp
+        self.count += 1
+        if self.count < HOLIDAY_SURE or mono() < self.retry_at:
+            return False
+        check_stop()
+        # Always require fresh readings. The optional room protection also
+        # cross-checks the image before permitting an early exit.
+        if not rc_option("room_progress"):
+            return True
+        hwnd = foreground_roblox()
+        if not hwnd or client_rect(hwnd) != rect:
+            self.count = 0
+            return False
+        pause(.12)
+        if foreground_roblox() != hwnd or client_rect(hwnd) != rect:
+            self.count = 0
+            return False
+        fresh = grab(sct, rect)
+        try:
+            shape = holiday_bar_shapes(fresh)[1]
+            pin = pin_pill_area(fresh)
+            hud, _ = read_hud(fresh, read=standard_lines, fast=False)
+            full = hud.get("area")
+            checks = [tuple(value) for value in (shape, pin, full) if value]
+        except Stopped:
+            raise
+        except Exception:
+            checks = []
+        check_stop()
+        if (len(checks) >= 2 and all(value == area for value in checks)
+                and foreground_roblox() == hwnd and client_rect(hwnd) == rect):
+            return True
+        if mono() >= self.report_at:
+            log(f"{who}: Room {area[0]}/{area[1]} unclear before part {n}. Checking again before leaving.")
+            self.report_at = mono() + 15
+        self.count = 0
+        self.retry_at = mono() + .5
+        fresh_room_bar()
+        return False
+
+
 def seg_part_due(part, skull, area, total=SEG_AREAS):
     """holiday_part_due for the new raids' 7 rooms."""
     if not area or area[1] != total:
@@ -11310,12 +12577,79 @@ def mounted_now(sct, rect):
     return None
 
 
+def on_foot_for_walk(sct, hwnd, rect, who):
+    """Only for approaches recorded on foot. No toggle on an ambiguous HUD."""
+    if not route_ready(hwnd, rect):
+        return False
+    if not rc_option("walk_on_foot"):
+        return True
+    hwnd = hwnd or foreground_roblox()
+    if not hwnd or not focus(hwnd):
+        return False
+    deadline = mono() + 6.0
+    prev = None
+    presses = unknown = 0
+    seen_mount = False
+    retry_at = 0.0
+    while mono() < deadline:
+        check_stop()
+        if QUEUE.get("on") and QUEUE.get("stop"):
+            raise Stopped()
+        if foreground_roblox() != hwnd or not route_ready(hwnd, rect):
+            return False
+        state = mounted_now(sct, rect)
+        check_stop()
+        if foreground_roblox() != hwnd:
+            return False
+        if rc_option("verify_window") and client_rect(hwnd) != rect:
+            # The HUD may have moved during recognition. Discard both samples.
+            prev = None
+            continue
+        seen_mount |= state is True
+        unknown = unknown + 1 if state is None else 0
+        if unknown >= 5 and not seen_mount:
+            log(f"{who}: couldn't read Mount. Walking without pressing G.")
+            return True
+        if state is False and prev is False:
+            if presses:
+                log(f"{who}: on foot. Continuing.")
+            return True
+        if state is True and prev is True and presses < 2 and mono() >= retry_at:
+            # A slow change must not turn the first G into a double toggle.
+            if QUEUE.get("on") and QUEUE.get("stop"):
+                raise Stopped()
+            log(f"{who}: Dismount is visible. Getting off before walking.")
+            play_timed([[0.0, "g", 0.10]])
+            presses += 1
+            retry_at = mono() + 1.8
+            prev = None
+        else:
+            prev = state
+        pause(.12)
+    check_stop()
+    if not seen_mount and foreground_roblox() == hwnd and route_ready(hwnd, rect):
+        log(f"{who}: Mount unclear. Walking without pressing G.")
+        return True
+    log(f"!! {who}: couldn't confirm you're on foot. Skipping this walk. Check the Mount button.")
+    return False
+
+
 def seg_play(sct, rect, keys, who, what):
     """A part's keys (holiday_play); a "mount" key is the G of her recording. XinRosa, Dec 19: "it presses it where
     i exactly pressed it, not at the beginning". So the mount button is read BEFORE the part starts (a read takes
     time: done at the G's moment it could make the G late), then the whole part plays as recorded, the G at its own
     moment, or without it when the button says "Dismount" (already on the mount: a G would get off it)."""
-    if any(k[1] == "mount" for k in keys):
+    if any(k[1] == "dismount" for k in keys):
+        # An own path that also gets off the mount. Each G only when it is needed.
+        state, sent = mounted_now(sct, rect), []
+        for at, k, held in keys:
+            if k in ("mount", "dismount"):
+                if state is (k == "mount"):
+                    continue
+                state, k = k == "mount", "g"
+            sent.append([at, k, held])
+        keys = sent
+    elif any(k[1] == "mount" for k in keys):
         state = mounted_now(sct, rect)
         if state:
             log(f"{who}: {what}: already on the mount (the button says Dismount): no G in this part")
@@ -11335,6 +12669,40 @@ SEG_LEFT_MOST = 3       # a queue's raid step: this many raids in a row left wit
 _PATH_NOTICES = set()
 
 
+def seven_begin(raid, pt, part, base):
+    import seven_paths
+    return seven_paths.begin(sys.modules[__name__], raid, pt, part, base)
+
+
+def seven_off(raid, why="layout"):
+    if (raid, why) not in _PATH_NOTICES:
+        _PATH_NOTICES.add((raid, why))
+        if why != "failed":                 # (that one was told when it happened)
+            log(f"{logic.RAID_NAMES.get(raid, raid)}: your own path is missing or this raid has a new layout. "
+                "Playing the built-in path.")
+
+
+def seven_choice(raid, cfg):
+    """Your own path for this raid (Raids & Paths), or None: the built-in one."""
+    picks = cfg.get("segment_pick")
+    if raid not in SEG_PATHS or not (isinstance(picks, dict) and picks.get(raid)):
+        return None
+    try:
+        import seven_paths
+        return seven_paths.selected(cfg, raid, SEG_PATHS[raid], SEG_AREAS, lambda why="layout": seven_off(raid, why))
+    except Exception:
+        seven_off(raid)
+        return None
+
+
+def seven_path(raid, cfg):
+    own = seven_choice(raid, cfg)
+    if own is not None:
+        import seven_paths
+        return seven_paths.merged(SEG_PATHS[raid], own, SEG_AREAS)
+    return SEG_PATHS.get(raid)
+
+
 def note_old_pick(cfg, raid):
     key = str(cfg.get(logic.RAID_PATH_KEYS[raid], ""))
     if not key.startswith("my:") and not (raid == "curse" and key == "slow"):
@@ -11350,8 +12718,14 @@ def seg_raid_run(hwnd, rect, raid, who="Raid macro"):
     when it stopped: lost (its results window: HOLIDAY_RUN["lost"]: the raid macro takes it from there),
     disconnected, or a moment that never came / stuck: then it leaves the raid with Forfeit (it stands in Champion
     City; the log says why)."""
+    if not route_ready(hwnd, rect):
+        return False
+    choice = seven_choice(raid, SHARED.get("cfg") or {})
     parts = SEG_PATHS.get(raid)
-    if parts:
+    if choice is not None:
+        import seven_paths
+        parts = seven_paths.merged(parts, choice, SEG_AREAS)
+    elif parts:
         note_old_pick(SHARED.get("cfg") or {}, raid)
     name = logic.RAID_NAMES.get(raid, raid)
     who = f"{who}: {name}"
@@ -11369,11 +12743,23 @@ def seg_raid_run(hwnd, rect, raid, who="Raid macro"):
             # every raid's start: the Auto button is read, T if it is off, looked at again after part 1. After the
             # first raid (Retry) it is on already: no T when the button can't be read.)
             raid_in(sct, hwnd, rect, who, again=SEG_RUN["raids"] > 1)
-        ok = seg_parts_play(sct, rect, parts, who)
+        if choice is not None:
+            log(f"{who}: your own path \"{choice['name']}\"")
+        try:
+            ok = seg_parts_play(sct, rect, parts, who)
+        except Exception as exc:
+            if choice is None:
+                raise
+            log(f"!! {who}: your own path stopped ({type(exc).__name__}).")
+            ok = False
+        if choice is not None and ok:
+            seven_paths.passed(raid, choice)
         if ok or HOLIDAY_RUN["lost"]:
             return ok
         if screen_disconnect(sct, rect):
             return False
+        if choice is not None and route_ready(hwnd, rect):
+            seven_paths.failed(sys.modules[__name__], raid, choice)      # (only what the path itself couldn't finish)
         log(f"{who}: leaving this raid (Forfeit)")
         try:
             landed = reset_to_champion(sct, hwnd, rect)
@@ -11407,16 +12793,21 @@ SEG_SKULL_WAIT = 2.5
 
 def seg_parts_play(sct, rect, parts, who):
     """The parts, cards and Fight Boss of a segment path (holiday_parts_play's way, with 7 rooms)."""
+    fresh_room_bar()
     n, part_end = 0, None
     last_area = (1, SEG_AREAS)          # (v71: the room last told by the bar: the raid starts in room 1)
+    previous = []
     for part in parts:
+        if not route_ready(None, rect):
+            return False
         if part.get("cards"):
-            if parts is CURSE_SEG_PARTS and n == 8:
-                HOLIDAY_BAR.update(at=-1e9, last=(None, None), agreed=(None, None))
+            fresh_room_bar()
+            if (parts is CURSE_SEG_PARTS or getattr(parts, "raid", None) == "curse") and n == 8:
                 if not holiday_card(sct, rect, who, CurseLastRoom()):
                     return False
-            elif not holiday_card(sct, rect, who):
+            elif not (holiday_card(sct, rect, who, room_watch(SEG_AREAS, previous)) if (SHARED.get("cfg") or {}).get("room_progress") or (SHARED.get("cfg") or {}).get("room_picture") else holiday_card(sct, rect, who)):
                 return False
+            previous = []
             continue
         if part.get("fight"):
             if not holiday_fight_boss(sct, rect, who):
@@ -11424,20 +12815,36 @@ def seg_parts_play(sct, rect, parts, who):
             continue
         n += 1
         want, at = part["area"], part["skull"]
+        watch = room_watch(SEG_AREAS, previous)
+        previous = part["keys"]
         if at is not None and part_end is not None and mono() - part_end < SEG_PART_GAP:
             pause(SEG_PART_GAP - (mono() - part_end))       # (v71: never right on the heels of the part before)
         if want is not None:
-            if parts is CURSE_SEG_PARTS:
-                # The previous room's zero must not trigger a new leg during the next OCR sample.
-                # Keep the reader's fallback mode but require new samples after moving or picking a card.
-                HOLIDAY_BAR.update(at=-1e9, last=(None, None), agreed=(None, None))
+            fresh_room_bar()
             when = (f"the top bar shows room {want}/{SEG_AREAS}" if at is None else
                     f"room {want} is cleared (its skull at 0)" if at == 0 else f"the skull in room {want} is down to {at}")
             log(f"{who}: part {n} plays when {when}: watching the top bar")
-            t0, looked, said, seen, past, skull, area = mono(), mono(), mono(), 0, 0, None, None
+            late = LateRoomCheck()
+            t0, looked, said, seen, skull, area = mono(), mono(), mono(), 0, None, None
             moved, bar_was, t_zero = mono(), None, None
             while seen < HOLIDAY_SURE:
-                skull, area = holiday_bar(grab(sct, rect))
+                image = grab(sct, rect)
+                skull, area = holiday_bar(image)
+                if SHARED.get("progress"):
+                    SHARED["progress"].bar(area, skull)
+                due_now = seg_part_due(part, skull, area)
+                confirmed_late = late.confirmed(sct, rect, area if due_now == "late" else None, who, n)
+                if due_now == "late" and not confirmed_late:
+                    # Do not use a suspect future room as the last known room or advance the route.
+                    skull, area = None, None
+                    if watch and watch.timeout(sct, rect, who):
+                        return False
+                if watch and due_now == "play":
+                    watch.clear(who, "next part")
+                elif watch and due_now is None:
+                    watch.observe(sct, rect, image, who, skull, area)
+                    if watch.timeout(sct, rect, who):
+                        return False
                 if area is not None and area[1] == SEG_AREAS:
                     last_area = area
                 elif area is None and at is not None and skull is not None:
@@ -11447,7 +12854,7 @@ def seg_parts_play(sct, rect, parts, who):
                     area = last_area
                 if (skull, area) != bar_was and skull is not None and area is not None:
                     moved, bar_was = mono(), (skull, area)
-                if mono() - moved > HOLIDAY_STUCK:
+                if not (watch and watch.track) and mono() - moved > HOLIDAY_STUCK:
                     log(f"!! {who}: nothing has changed for {HOLIDAY_STUCK / 60:g} minutes while part {n} waits (the "
                         f"bar: skull {skull}, room " + (f"{area[0]}/{area[1]}" if area else "not told") + ")")
                     return False
@@ -11457,12 +12864,11 @@ def seg_parts_play(sct, rect, parts, who):
                 elif due != "play":
                     t_zero = None
                 seen = seen + 1 if due == "play" else 0
-                past = past + 1 if due == "late" else 0
-                if past >= HOLIDAY_SURE:
+                if confirmed_late:
                     log(f"!! {who}: the top bar is at room {area[0]}/{SEG_AREAS} already (skull {skull}): part {n}'s "
                         "moment has passed. This raid is left.")
                     return False
-                if mono() - t0 > HOLIDAY_PART_WAIT:
+                if not (watch and watch.track) and mono() - t0 > HOLIDAY_PART_WAIT:
                     log(f"!! {who}: part {n}'s moment didn't come within {HOLIDAY_PART_WAIT / 60:g} minutes (the bar "
                         f"now: skull {skull}, room {area}). This raid is left.")
                     return False
@@ -11492,8 +12898,12 @@ def seg_parts_play(sct, rect, parts, who):
         else:
             log(f"{who}: part {n} (" + ("from the start" if n == 1 else f"right after part {n - 1}") + ")")
         t_part = mono()
+        if not route_ready(None, rect):
+            return False
         seg_play(sct, rect, part["keys"], who, f"part {n}")
         part_end = mono()
+        if SHARED.get("progress"):
+            SHARED["progress"].mark(("part", n))
         log(f"{who}: part {n} played ({mono() - t_part:.1f}s)")
         if n <= 4 and AUTO_VERIFY["at"] is not None:
             was, AUTO_VERIFY["at"] = AUTO_VERIFY.get("blue"), None
@@ -11656,6 +13066,10 @@ HOLIDAY_ON_TEXT = ("from here on it goes like Auto raid (F4): the raid picked on
                    "picked there or \"Holiday Raid first\" is ticked. F4 stops it.")
 
 
+class HolidayRetry(Exception):
+    pass
+
+
 def holiday_test(inside=False):
     """F4 / Auto raid with the Holiday Raid picked on Raids & Paths: the way in on your tier, the parts of
     HOLIDAY_PARTS, the results window: Retry while wins are left, Return when none are, and then (v51) Auto raid's
@@ -11675,134 +13089,169 @@ def holiday_test(inside=False):
     STOP.clear()
     go_on = False                   # (v51: its wins are used up: Auto raid's loop takes over, see below)
     try:
-        hwnd = foreground_roblox() or find_roblox_window()
-        start_window(hwnd)                  # (the one window size, as every start does)
-        if hwnd is None or not focus(hwnd):
-            log("!! Auto raid: can't find the Roblox window")
-            return
-        rect = client_rect(hwnd)
-        if rect is None:
-            return
-        tier = raid_tier("holiday")
-        stop = keep(hotkey_name("autoraid"))
-        if inside:
-            if game_auto_on():
-                log(f"Holiday Raid. Completing this solo run, then checking Auto Raid on Tier {tier}.")
-            else:
-                log(f"Holiday Raid: played from here ({keep(hotkey_name('raid'))} was pressed inside it): {parts} of the "
-                "path from the start with both cards, Fight Boss, the boss part, the chests (Both chests; Small chest: "
-                "straight to the results) and the results window: Retry while wins are left, Return when none are "
-                f"left, and then it goes on like Auto raid ({stop}): the raid picked on Raids & Paths and the gem "
-                f"farm. {keep(hotkey_name('raid'))} or {stop} stops it.")
-            with mss.MSS() as s9:
-                if not holiday_wait_start(s9, hwnd, rect, retry=False):
-                    return
-                # (only from its start: the path's part 1 begins where the character spawns)
-                seen, area = 0, None
-                for _ in range(12):
-                    _skull, area = holiday_bar(grab(s9, rect))
-                    at_start = area is not None and tuple(area) == (1, HOLIDAY_AREAS)
-                    seen = seen + 1 if area is not None and not at_start else 0
-                    if seen >= HOLIDAY_SURE or at_start:
-                        break
-                    pause(0.1)
-                if seen >= HOLIDAY_SURE:
-                    log(f"!! Holiday Raid: this raid is at area {area[0]}/{area[1]} already. The macro can only play it "
-                        "from its start: press the key right after you spawn (before you move), or let "
-                        f"{stop} walk in and play it (Holiday Raid picked on Raids & Paths). The macro is off.")
-                    return
-        else:
-            log(f"Auto raid: Holiday Raid Tier {tier}: the way in (Blue Planet > the Champion City planet > "
-                f"Upgrades > the walk > E), then {parts} of the path with both cards, Fight Boss, the boss part, the "
-                "chests (Both chests; Small chest: straight to the results) and the results window: Retry while wins "
-                "are left (the raid is played again, also after a lost one), Return when none are left, and then the "
-                f"gem farm until its wins are back. {stop} stops it.")
-        if game_auto_on():
-            if holiday_auto_session(hwnd, rect, tier, inside=inside):
-                go_on = "raid"
-            return
-        HOLIDAY_COIN["on"] = bool((SHARED.get("cfg") or {}).get("holiday_coin"))
-        if holiday_coin():
-            log(f"Holiday Raid: Coin Farm is on (Raids & Paths): every raid is left with Forfeit when its boss stage "
-                f"is there, and entered again on Tier {tier}. No win is used, so it goes on until you stop it ({stop}).")
-        agains = total = coins = 0
-        first = bool(inside)
+        hwnd = None
+        failures = 0
+        entry_failures = 0
         while True:
-            rect = client_rect(hwnd) or rect
-            if first:
-                first = False                   # (already in the raid: no way in)
-            elif not enter_raid(hwnd, rect, "holiday", tier):
-                with mss.MSS() as s9:
-                    why = screen_disconnect(s9, client_rect(hwnd) or rect)
-                if HOLIDAY_GATE["none"] and not holiday_coin():
-                    # v51 (XinRosa, Dec 13: "It should just go gem farm tbh ... When not doing anything > gem farm";
-                    # asked which way, she picked "Carry on like F4 does"): no wins left isn't the end any more
-                    log("Auto raid: the Holiday Raid has no wins left today (they refill at 08:00 UTC): " + HOLIDAY_ON_TEXT)
-                    go_on = True
+            check_stop()
+            entering = False
+            try:
+                if hwnd and (hwnd not in find_roblox_windows() or _peer_window(hwnd)):
+                    hwnd = None
+                hwnd = hwnd or foreground_roblox() or find_roblox_window()
+                start_window(hwnd)                  # (the one window size, as every start does)
+                if hwnd is None or not focus(hwnd):
+                    raise HolidayRetry("Roblox is not ready")
+                rect = client_rect(hwnd)
+                if rect is None:
+                    raise HolidayRetry("Roblox is minimized")
+                tier = raid_tier("holiday")
+                stop = keep(hotkey_name("autoraid"))
+                if inside:
+                    if game_auto_on():
+                        log(f"Holiday Raid. Completing this solo run, then checking Auto Raid on Tier {tier}.")
+                    else:
+                        log(f"Holiday Raid: played from here ({keep(hotkey_name('raid'))} was pressed inside it): {parts} of the "
+                        "path from the start with both cards, Fight Boss, the boss part, the chests (Both chests; Small chest: "
+                        "straight to the results) and the results window: Retry while wins are left, Return when none are "
+                        f"left, and then it goes on like Auto raid ({stop}): the raid picked on Raids & Paths and the gem "
+                        f"farm. {keep(hotkey_name('raid'))} or {stop} stops it.")
+                    with mss.MSS() as s9:
+                        if not holiday_wait_start(s9, hwnd, rect, retry=False):
+                            raise HolidayRetry("could not confirm the start")
+                        # (only from its start: the path's part 1 begins where the character spawns)
+                        seen, area = 0, None
+                        for _ in range(12):
+                            _skull, area = holiday_bar(grab(s9, rect))
+                            at_start = area is not None and tuple(area) == (1, HOLIDAY_AREAS)
+                            seen = seen + 1 if area is not None and not at_start else 0
+                            if seen >= HOLIDAY_SURE or at_start:
+                                break
+                            pause(0.1)
+                        if seen >= HOLIDAY_SURE:
+                            log(f"!! Holiday Raid: this raid is at area {area[0]}/{area[1]} already. The macro can only play it "
+                                "from its start: press the key right after you spawn (before you move), or let "
+                                f"{stop} walk in and play it (Holiday Raid picked on Raids & Paths). The macro is off.")
+                            return
+                else:
+                    log(f"Auto raid: Holiday Raid Tier {tier}: the way in (Blue Planet > the Champion City planet > "
+                        f"Upgrades > the walk > E), then {parts} of the path with both cards, Fight Boss, the boss part, the "
+                        "chests (Both chests; Small chest: straight to the results) and the results window: Retry while wins "
+                        "are left (the raid is played again, also after a lost one), Return when none are left, and then the "
+                        f"gem farm until its wins are back. {stop} stops it.")
+                if game_auto_on():
+                    if not holiday_auto_session(hwnd, rect, tier, inside=inside):
+                        raise HolidayRetry("lost the Holiday run or its landing")
+                    go_on = "raid"
                     return
-                log("Auto raid: the Holiday Raid has no wins left today. The macro is off." if HOLIDAY_GATE["none"] else
-                    "!! Auto raid: disconnected on the way into the Holiday Raid" if why else
-                    "!! Auto raid: didn't get into the Holiday Raid (the lines above say where it stopped). The macro is off.")
-                return
-            how, raids = holiday_raids(hwnd, rect, tier)
-            total += raids
-            if how == "tier":
-                # v66: the tier was changed on the Discord panel: Return was clicked; in again with the new tier
-                # (also after F7 inside a Holiday Raid: from here the way in is walked, as after a Forfeit)
-                tier, agains = raid_tier("holiday"), 0
-                log(f"Holiday Raid: the tier was changed on the Discord panel: in again on Tier {tier}")
-                with mss.MSS() as s9:
-                    holiday_landing(s9, client_rect(hwnd) or rect, "Auto raid")
-                continue
-            if how == "coin":
-                tier, TIER_SWAP["on"] = raid_tier("holiday"), False   # (v66: a tier picked on the panel: the next run)
-                coins, agains = coins + 1, 0
-                log(f"Holiday Raid: Coin Farm: run {coins} is done (left at the boss, no win used): in again on Tier {tier}")
-                continue
-            if how == "return" and not holiday_coin():
-                # v51: as above (the raid macro's key inside it, and F4 with it picked): Return was clicked, the wait
-                # for Champion City as "Holiday Raid first" does it, then Auto raid's loop
-                log(f"Holiday Raid: {total} raid{'s' if total != 1 else ''} played, no wins left until they refill "
-                    "(08:00 UTC): Return is clicked. " + HOLIDAY_ON_TEXT)
-                with mss.MSS() as s9:
-                    holiday_landing(s9, client_rect(hwnd) or rect, "Auto raid")
-                go_on = "raid"
-            elif how == "return":
-                log(f"Holiday Raid: {total} raid{'s' if total != 1 else ''} played, no wins left: Return is clicked "
-                    "and the macro stops here.")
-            # v51 (a member, Dec 13: "the results window didn't come within 90s after the chests. Stopping here." "and
-            # then I get dced after 20 mins"; her rule: "When not doing anything > gem farm"): a run that went wrong
-            # isn't the end either: the Holiday Raid is put off as "Holiday Raid first" does it (half an hour; the
-            # third time for the day) and Auto raid's loop takes over: it farms gems and comes back to it. Not with
-            # Coin Farm (the loop would play it for wins).
-            if how != "forfeit":
-                if how == "failed" and not holiday_coin():
-                    holiday_put_off(f"it stopped in raid {total + 1} (the !! line above says where)")
-                    log("Holiday Raid: the macro doesn't stop there: " + HOLIDAY_ON_TEXT)
-                    go_on = "raid"
-                break
-            if inside:
+                HOLIDAY_COIN["on"] = bool((SHARED.get("cfg") or {}).get("holiday_coin"))
                 if holiday_coin():
-                    log("Holiday Raid: this raid was left with Forfeit (the !! line above says where it stopped). The macro "
-                        f"stops here: {stop} with the Holiday Raid picked on Raids & Paths walks in and plays it.")
-                else:
-                    holiday_put_off("this raid was left with Forfeit (the !! line above says where it stopped)")
-                    log("Holiday Raid: the macro doesn't stop there: " + HOLIDAY_ON_TEXT)
-                    go_on = "raid"
+                    log(f"Holiday Raid: Coin Farm is on (Raids & Paths): every raid is left with Forfeit when its boss stage "
+                        f"is there, and entered again on Tier {tier}. No win is used, so it goes on until you stop it ({stop}).")
+                agains = total = coins = 0
+                first = bool(inside)
+                while True:
+                    rect = client_rect(hwnd) or rect
+                    if first:
+                        first = False                   # (already in the raid: no way in)
+                    else:
+                        entering = True
+                    if entering and not enter_raid(hwnd, rect, "holiday", tier):
+                        with mss.MSS() as s9:
+                            why = screen_disconnect(s9, client_rect(hwnd) or rect)
+                        if HOLIDAY_GATE["none"] and not holiday_coin():
+                            # v51 (XinRosa, Dec 13: "It should just go gem farm tbh ... When not doing anything > gem farm";
+                            # asked which way, she picked "Carry on like F4 does"): no wins left isn't the end any more
+                            log("Auto raid: the Holiday Raid has no wins left today (they refill at 08:00 UTC): " + HOLIDAY_ON_TEXT)
+                            go_on = True
+                            return
+                        if why:
+                            entering = False  # Offline time is not a failed trip to the gate.
+                        raise HolidayRetry("disconnected at entry" if why else "entry did not finish")
+                    entering = False
+                    entry_failures = 0
+                    how, raids = holiday_raids(hwnd, rect, tier)
+                    total += raids
+                    if how == "tier":
+                        # v66: the tier was changed on the Discord panel: Return was clicked; in again with the new tier
+                        # (also after F7 inside a Holiday Raid: from here the way in is walked, as after a Forfeit)
+                        tier, agains = raid_tier("holiday"), 0
+                        log(f"Holiday Raid: the tier was changed on the Discord panel: in again on Tier {tier}")
+                        with mss.MSS() as s9:
+                            holiday_landing(s9, client_rect(hwnd) or rect, "Auto raid")
+                        continue
+                    if how == "coin":
+                        tier, TIER_SWAP["on"] = raid_tier("holiday"), False   # (v66: a tier picked on the panel: the next run)
+                        coins, agains = coins + 1, 0
+                        log(f"Holiday Raid: Coin Farm: run {coins} is done (left at the boss, no win used): in again on Tier {tier}")
+                        continue
+                    if how == "return" and not holiday_coin():
+                        # v51: as above (the raid macro's key inside it, and F4 with it picked): Return was clicked, the wait
+                        # for Champion City as "Holiday Raid first" does it, then Auto raid's loop
+                        log(f"Holiday Raid: {total} raid{'s' if total != 1 else ''} played, no wins left until they refill "
+                            "(08:00 UTC): Return is clicked. " + HOLIDAY_ON_TEXT)
+                        with mss.MSS() as s9:
+                            holiday_landing(s9, client_rect(hwnd) or rect, "Auto raid")
+                        go_on = "raid"
+                    elif holiday_coin() and how != "forfeit":
+                        raise HolidayRetry("Coin Farm lost the raid")
+                    if how != "forfeit":
+                        if how == "failed" and not holiday_coin():
+                            holiday_put_off(f"it stopped in raid {total + 1} (the !! line above says where)")
+                            log("Holiday Raid: the macro doesn't stop there: " + HOLIDAY_ON_TEXT)
+                            go_on = "raid"
+                        break
+                    if inside:
+                        if holiday_coin():
+                            raise HolidayRetry("Coin Farm needs a fresh entry")
+                        else:
+                            holiday_put_off("this raid was left with Forfeit (the !! line above says where it stopped)")
+                            log("Holiday Raid: the macro doesn't stop there: " + HOLIDAY_ON_TEXT)
+                            go_on = "raid"
+                        break
+                    agains = 1 if raids else agains + 1
+                    if agains >= HOLIDAY_AGAINS:
+                        if holiday_coin():
+                            raise HolidayRetry("Coin Farm needs a fresh entry")
+                        else:
+                            log(f"!! Holiday Raid: left with Forfeit {HOLIDAY_AGAINS} times in a row without finishing a raid: "
+                                "send me the log.")
+                            holiday_put_off(f"left with Forfeit {HOLIDAY_AGAINS} times in a row without finishing a raid")
+                            log("Holiday Raid: the macro doesn't stop there: " + HOLIDAY_ON_TEXT)
+                            go_on = "raid"
+                        break
+                    log(f"Holiday Raid: in again from the start (try {agains + 1} of {HOLIDAY_AGAINS})")
                 break
-            agains = 1 if raids else agains + 1
-            if agains >= HOLIDAY_AGAINS:
-                if holiday_coin():
-                    log(f"!! Holiday Raid: left with Forfeit {HOLIDAY_AGAINS} times in a row without finishing a raid. The "
-                        "macro stops here: send me the log.")
-                else:
-                    log(f"!! Holiday Raid: left with Forfeit {HOLIDAY_AGAINS} times in a row without finishing a raid: "
-                        "send me the log.")
-                    holiday_put_off(f"left with Forfeit {HOLIDAY_AGAINS} times in a row without finishing a raid")
-                    log("Holiday Raid: the macro doesn't stop there: " + HOLIDAY_ON_TEXT)
-                    go_on = "raid"
-                break
-            log(f"Holiday Raid: in again from the start (try {agains + 1} of {HOLIDAY_AGAINS})")
+            except Stopped:
+                raise
+            except Exception as exc:
+                check_stop()
+                failures += 1
+                inside = False
+                reason = str(exc) if isinstance(exc, HolidayRetry) else type(exc).__name__
+                if entering and not holiday_coin():
+                    entry_failures += 1
+                    if entry_failures >= HOLIDAY_TRIES:
+                        holiday_put_off(f"entry failed {entry_failures} times", today=True)
+                        raid_menu_close(hwnd, rect, "Auto raid")
+                        check_stop()
+                        go_on = True  # No raid was played, so do not reconnect after a raid.
+                        return
+                wait = min(60, 5 * 2 ** min(failures-1, 4))
+                log(f"!! Holiday Raid: {reason}. Retrying in {wait}s.")
+                pause(wait)
+                try:
+                    cfg = SHARED.get("cfg") or {}
+                    reconnect = SHARED.get("holiday_reconnect")
+                    if reconnect and rejoin_uri(cfg.get("rejoin_link")) and (
+                            failures % 3 == 0 or not hwnd or "disconnect" in reason or "lost" in reason):
+                        hwnd = reconnect(hwnd) or hwnd
+                    else:
+                        local_recovery(hwnd)
+                except Stopped:
+                    raise
+                except Exception as err:
+                    log(f"Holiday Raid: waiting to recover ({type(err).__name__}).")
     except Stopped:
         log("Holiday Raid: stopped. The macro is off." if inside else "Auto raid: stopped.")
     except Exception as exc:
@@ -11823,6 +13272,115 @@ def holiday_test(inside=False):
                              name="autoraid").start()
 
 
+def raid_entry_view(sct, rect, lines=()):
+    """Read the real bar, never infer an area from elapsed time or from Forfeit alone."""
+    frame = grab(sct, rect)
+    if loading_img(frame):
+        return None
+    hud, _ = read_hud(frame)
+    title = hud.get("title")
+    area = hud.get("area")
+    if (not title or not area) and READER["use"] == "fast":
+        slower, _ = read_hud(frame, read=standard_lines, fast=False)
+        if slower.get("title") and title and slower["title"][0] != title[0]:
+            return None
+        if (slower.get("title") and title and title[0] == "segment" and title[1]
+                and slower["title"][1] and slower["title"] != title):
+            return None
+        if area and slower.get("area") and tuple(area) != tuple(slower["area"]):
+            return None
+        title = slower.get("title") or title
+        area = slower.get("area") or area
+    outer = logic.parse_hud(lines) if lines else {}
+    other = outer.get("title")
+    if other and other[0] != "segment":
+        return None
+    if other and title and title[0] == "segment" and other[1] and title[1] and other != title:
+        return None
+    title = title or other
+    if not title or title[0] != "segment":
+        return None
+    if not area:
+        area = holiday_bar_shapes(frame)[1] or pin_pill_area(frame)
+    if not area or area[1] != SEG_AREAS or not 1 <= area[0] <= SEG_AREAS:
+        return None
+    if outer.get("area") and tuple(outer["area"]) != tuple(area):
+        return None
+    if area[0] == 1 and (title[1] not in (None, 1) or (other and other[1] not in (None, 1))):
+        return None
+    return area[0]
+
+
+def raid_entry_probe(sct, rect, lines):
+    """Keep the countdown fast. If it passed, use the same HUD as the raid player."""
+    label = logic.parse_hud(lines)
+    title, area = label.get("title"), label.get("area")
+    if title and title[0] == "boss":
+        return None
+    if not title and (not area or tuple(area) == (1, SEG_AREAS)) and logic.has_phrase(lines, "starting in", 0.8):
+        return 1
+    if title and title[0] == "stage" and title[1] == 1 and not area:
+        return 1
+    return raid_entry_view(sct, rect, lines)
+
+
+def late_room_exit(sct, hwnd, rect, room, who):
+    """A fresh matching room, raid controls and the game's confirmation are all required."""
+    if not 2 <= room <= SEG_AREAS:
+        return None
+    check_stop()
+    if not focus(hwnd) or client_rect(hwnd) != rect or screen_disconnect(sct, rect):
+        return None
+    if not raid_buttons(sct, rect):
+        if READER["use"] != "fast":
+            return None
+        left = lines_in(sct, rect, (0, .1, .2, .8), exact=True)
+        if not logic.has_phrase(left, "forfeit", .85) or logic.has_phrase(left, "travel", .8):
+            return None
+    point = (goto_find(sct, rect, ["forfeit"], TRAVEL_LEFT)
+             or fast_missed(sct, rect, ["forfeit"], TRAVEL_LEFT))
+    if not point or point[0] >= rect["left"] + rect["width"] * .25:
+        return None
+    if raid_entry_view(sct, rect) != room:
+        return None
+    check_stop()
+    if foreground_roblox() != hwnd or client_rect(hwnd) != rect:
+        return None
+    if QUEUE.get("on") and QUEUE.get("stop"):
+        raise Stopped()
+    log(f"{who}: already in room {room}/7. Leaving with Forfeit to restart in room 1.")
+    SEG_RUN["confirm_missed"] = False
+    if raid_forfeit_confirm(sct, hwnd, rect, point, who) and wait_champion(sct, rect):
+        log(f"{who}: back in Champion City. Trying the raid again.")
+        return "room_retry"
+    log(f"!! {who}: couldn't confirm the return to town. Recovering the raid.")
+    return "load_rejoin"
+
+
+def raid_entry_lines(sct, rect):
+    try:
+        return lines_in(sct, rect, (.25, 0, .75, .35))
+    except Exception:
+        # The independent bar read can still succeed on this frame.
+        return []
+
+
+def raid_entry_after_start(sct, hwnd, rect, lines, who):
+    try:
+        room = raid_entry_probe(sct, rect, lines)
+        if room == 1:
+            if not logic.has_phrase(lines, "starting in", .8):
+                log(f"{who}: found room 1 after the countdown. Starting the raid path.")
+            return True
+        if room:
+            return late_room_exit(sct, hwnd, rect, room, who)
+    except Exception as exc:
+        if mono() - RAID_PENDING.get("entry_error", -1e9) >= 10:
+            RAID_PENDING["entry_error"] = mono()
+            log(f"{who}: checking the raid screen again ({type(exc).__name__}).")
+    return None
+
+
 def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, origin=None, skip=(), game_auto=False):
     """Blue Planet > Champion City (resets the camera), turn to the Raids sign, warp, walk to the gate (W+D), E,
     the raid's card, your tier, Select Raid, Start; then T (auto attack) once the raid starts. True when in.
@@ -11832,6 +13390,11 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
     straight to E and the raid menu. origin = the raid asked for first, skip = the raids that kept the team out on
     this way in."""
     who = "Auto raid"
+    if not route_ready(hwnd, rect):
+        return False
+    # Combat at the farm blocks team changes. A pending switch also invalidates a cached portal position.
+    if at_gate and (SHARED.get("cfg") or {}).get("farm_team_on"):
+        at_gate = False
     asked = origin or raid          # (v42: the raid this way in began with)
     if raid != "holiday" and not game_auto:
         # v70 (the review of Dec 19; XinRosa 10:29: "there is no path for fire clan or curse city as of right now"): a
@@ -12018,6 +13581,10 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
             if not focus(hwnd):
                 return False
             pause(RAIDS_LAND_WAIT)
+            if not main_team_ready(hwnd, rect, who, raid_landing=True):
+                return False
+            if not on_foot_for_walk(sct, hwnd, rect, who):
+                return False
             play_timed(RAID_GATE_WALK)
             # (XinRosa 07:53, her video of F4: "Missed twice ... it almost missed": the two dashes ended at the
             # portal's left edge. Its "E Raids / Play" prompt is looked for right after them; when it isn't there,
@@ -12028,7 +13595,8 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
                     if step:
                         log(f"{who}: at the raids' portal after {step} small step(s)")
                     break
-                log(f"{who}: no 'Raids / Play' after the dashes: one small step closer")
+                if step == 0:
+                    log(f"{who}: moving closer to the raid portal.")
                 play_timed(RAID_GATE_STEP)
                 pause(0.3)
         # v46: the Holiday Raid's gate opens that raid's own window (tiers, Select Raid): no raid menu, no card
@@ -12066,7 +13634,8 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
                 for step in range(4):
                     if raids_prompt(sct, rect):
                         break
-                    log(f"{who}: no 'Raids / Play' yet: one small step closer")
+                    if step == 0:
+                        log(f"{who}: checking the raid portal again.")
                     play_timed(RAID_GATE_STEP)
                     pause(0.4)
                 play_timed([[round(0.14 * i, 2), "e", 0.07] for i in range(3)])
@@ -12140,10 +13709,12 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
                 else:
                     RAID_GONE.update(raid=asked, t=mono())   # (v42: the raid asked for first, see queue_raid)
                     rule_say(skip, None)
-                    log(f"!! {who}: {raid_name} isn't in the raid menu right now: the game rotates its raids, and it "
+                    if not rotation_mode() or skip: log(f"!! {who}: {raid_name} isn't in the raid menu right now: the game rotates its raids, and it "
                         f"isn't one of today's" + (", and neither is any other raid of your priority list" if others
                                                    else "") + ". No raids until one is back.")
-                if (swap or not skip) and RAID_GONE.get("told") != (picked, raid if swap else None):
+                if rotation_mode() and not swap and not skip:
+                    rotation_notice(asked, hwnd)
+                elif (swap or not skip) and RAID_GONE.get("told") != (picked, raid if swap else None):
                     # (v28, XinRosa: today she found out by chance, hours later. Once, with the menu in the picture,
                     #  until the raid is back or the raid it plays instead changes)
                     RAID_GONE["told"] = (picked, raid if swap else None)
@@ -12436,6 +14007,8 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
         # button where Travel is in a town): while the loading screen is still up at 90 s the wait goes on, for up
         # to RAID_LOAD_MOST seconds in all.
         t0, looked, told, entered, load_seen = mono(), mono(), False, False, None
+        guard = raid in logic.SEG_RAIDS and rc_option("raid_entry")
+        last_bar = -1e9
         panel_read = dark_seen = started
         while True:
             waited = mono() - t0
@@ -12451,6 +14024,16 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
                     rule = raid_rule_in(lines_in(sct, rect, RULE_PANEL, up=2, exact=True))
                 if rule:
                     break
+            if guard and QUEUE.get("on") and QUEUE.get("stop"):
+                raise Stopped()
+            if guard and waited >= RAID_LOAD_MOST:
+                check_stop()
+                # A real loading screen can clear right on the deadline. Read the final frame first.
+                if still_loading(sct, rect):
+                    pause(.25)
+                    if still_loading(sct, rect):
+                        log(f"!! {who}: still loading after {RAID_LOAD_MOST:.0f}s. Rejoining for the same raid.")
+                        return "load_rejoin"
             if waited >= 90:
                 if waited < RAID_LOAD_MOST and still_loading(sct, rect):
                     load_seen = mono()
@@ -12459,13 +14042,30 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
                         log(f"{who}: the raid is still loading after 90s: waiting on (for up to "
                             f"{RAID_LOAD_MOST / 60:g} minutes in all)")
                 elif load_seen is None or waited >= RAID_LOAD_MOST or mono() - load_seen > RAID_AFTER_LOAD:
+                    if guard:
+                        lines = raid_entry_lines(sct, rect)
+                        outcome = raid_entry_after_start(sct, hwnd, rect, lines, who)
+                        if outcome is True:
+                            entered = True
+                        elif outcome:
+                            return outcome
                     break               # (no loading screen at 90 s: as before. Or: it is gone and still no raid)
             if mono() - looked > 10:
                 looked = mono()
                 if dropped():
                     return False
-            lines = lines_in(sct, rect, (0.25, 0.0, 0.75, 0.35))
-            if (logic.has_phrase(lines, "starting in", 0.8) or logic.has_phrase(lines, "raid stage", 0.8)
+            lines = raid_entry_lines(sct, rect) if guard else lines_in(sct, rect, (0.25, 0.0, 0.75, 0.35))
+            if guard:
+                # Avoid a second full read on every loading frame on slow PCs.
+                if mono() - last_bar >= .7 or logic.has_phrase(lines, "starting in", .8) or logic.has_phrase(lines, "raid segment", .8):
+                    last_bar = mono()
+                    outcome = raid_entry_after_start(sct, hwnd, rect, lines, who)
+                    if outcome is True:
+                        entered = True
+                        break
+                    if outcome:
+                        return outcome
+            elif (logic.has_phrase(lines, "starting in", 0.8) or logic.has_phrase(lines, "raid stage", 0.8)
                     or logic.has_phrase(lines, "stage 1", 0.85)
                     or (raid == "holiday" and (logic.has_phrase(lines, "raid segment", 0.8)          # (v46: its top
                                                or logic.has_phrase(lines, "segment 1", 0.85)))):   # bar's title)
@@ -13348,6 +14948,8 @@ def geto_run(hwnd, rect, who="Geto", in_champion=False, give_up_at=None, timed_f
     if GETO_INFO["due"] is None:
         # (v63, XinRosa: "in logs it can say Going to geto to check if hes alive and remember his spawn time")
         log(f"{who}: going to Geto to check if he's alive and remember his spawn time")
+    if not main_team_ready(hwnd, rect, who):
+        return False
     with mss.MSS() as sct:
         # (Champion City first: it resets the camera for the walk. Skipped when the raid's Return just put us
         # there: that is the same spot with the same camera.)
@@ -13365,6 +14967,8 @@ def geto_run(hwnd, rect, who="Geto", in_champion=False, give_up_at=None, timed_f
                 return False
             if not town_travel(sct, rect, "Curse City", "curse", who=who):
                 return False
+            if not route_ready(hwnd, rect):
+                return False
             if not focus(hwnd):
                 log(f"!! {who}: couldn't bring Roblox to the front")
                 return False
@@ -13374,9 +14978,13 @@ def geto_run(hwnd, rect, who="Geto", in_champion=False, give_up_at=None, timed_f
                 if auto_attack_on(sct, rect)[0] is not None:
                     break
                 pause(0.3)
+            if not on_foot_for_walk(sct, hwnd, rect, who):
+                return False
             off = set_auto_attack(sct, rect, False, who)      # (off for the walk: no stopping to fight on the way)
             log(f"{who}: walking to Geto (your recording, 20s)"
                 + (f": walk {attempt} of {GETO_TRIES}" if attempt > 1 else ""))
+            if not route_ready(hwnd, rect):
+                return False
             items_off()     # (v49: a raid's Items Obtained window isn't waited for any more: Geto's own uses the same band)
             play_timed(GETO_WALK)
             # v48: auto attack on once the character stands, 2 s after the walk's last dash (see GETO_WALK)
@@ -13513,7 +15121,8 @@ def geto_run(hwnd, rect, who="Geto", in_champion=False, give_up_at=None, timed_f
                 searched = True
                 log(f"{who}: no rewards after 4s (the chest is out of reach?): walking around it, pressing E")
                 focus(hwnd)
-                play_timed(GETO_SEARCH)
+                if on_foot_for_walk(sct, hwnd, rect, who):
+                    play_timed(GETO_SEARCH)
                 last_e = mono()
             pause(0.6)
         log(f"!! {who}: no rewards window ({mono() - t2:.0f}s after he died)")
@@ -13528,10 +15137,10 @@ def geto_test():
     STOP.clear()
     try:
         hwnd = foreground_roblox() or find_roblox_window()
-        if hwnd is None or not focus(hwnd):
+        if hwnd is None or (rc_option("verify_window") and not step_window(hwnd)) or not focus(hwnd):
             log("!! Geto: can't find the Roblox window")
             return
-        rect = client_rect(hwnd)
+        rect = step_window(hwnd)
         if rect is None:
             return
         log("Geto: Champion City > Curse City, then your walk to Geto. F5 stops it.")
@@ -13614,7 +15223,7 @@ def bot_mode(want_raid=None, want_farm=None):
 
 
 def leave_results(sct, rect, who="Queue"):
-    """On a raid's results screen: Return (to Champion City, a public server). True if it went back (or there
+    """On a raid's results screen: take Return to Champion City. True if it went back (or there
     was no results screen)."""
     lines = lost_seen(sct, rect, lines_in(sct, rect, (0.0, 0.5, 1.0, 1.0)))      # (v40: see lost_seen)
     ret = next((r for t, r in lines if logic.normalize(t) == "return"), None)
@@ -13668,6 +15277,54 @@ def queue_rejoin(reason, planned):
             REJOIN.pop("pending", None)
 
 
+def local_recovery(hwnd, allow_exit=True):
+    """No server link. Only use a fresh, visible game dialog on our client."""
+    check_stop()
+    if not hwnd or hwnd not in find_roblox_windows() or not focus(hwnd):
+        return False
+    rect = step_window(hwnd)
+    def safe():
+        check_stop()
+        return bool(rect and foreground_roblox() == hwnd and client_rect(hwnd) == rect
+                    and is_uncovered(hwnd, rect))
+    if not safe():
+        return False
+    with mss.MSS() as sct:
+        if screen_disconnect(sct, rect):
+            # Text on the bottom of the disconnect dialog, never Leave.
+            box = (.22, .48, .78, .77)
+            point = goto_find(sct, rect, ["reconnect"], box, exact=True)
+            if not point or not safe() or not screen_disconnect(sct, rect):
+                return False
+            again = goto_find(sct, rect, ["reconnect"], box, exact=True)
+            if not again or max(abs(a-b) for a,b in zip(point,again)) > 8 or not safe():
+                return False
+            log("Disconnected. Using Roblox Reconnect and waiting for Travel.")
+            fresh_room_bar()
+            click_at(*again)
+            end = mono()+90
+            while mono() < end:
+                pause(2)
+                if not safe():
+                    return False
+                if travel_button_seen(sct, rect) and not screen_disconnect(sct, rect) and safe():
+                    return True
+            return False
+        if not allow_exit:
+            return False
+        if raid_buttons(sct, rect) and safe():
+            point = goto_find(sct, rect, ["forfeit"], TRAVEL_LEFT)
+            if point and safe() and raid_forfeit_confirm(sct, hwnd, rect, point, "Raid recovery"):
+                fresh_room_bar()
+                return wait_champion(sct, rect)
+            return False
+        # Closed results or the full results panel. Never click a generic Return.
+        if (goto_find(sct, rect, ["results", "retry"], (0,0,1,1))
+                and not travel_button_seen(sct, rect) and safe()):
+            return reset_to_champion(sct, hwnd, rect)
+    return False
+
+
 class QueueRecovery:
     """One retry history per running queue. Skipped steps are not progress."""
     def __init__(self):
@@ -13682,9 +15339,9 @@ class QueueRecovery:
             delay = 0 if self.streak == 1 else min(300, 15 * 2 ** min(5, self.streak - 2))
             linked = bool(rejoin_uri(cfg.get("rejoin_link")))
             if not linked:
-                delay = max(delay, 30)
+                delay = min(30, delay)
             status = (f"Rejoining in {delay}s." if linked else
-                      f"No usable server link in Tune. Retrying in place in {delay}s.")
+                      f"No server link. Checking Reconnect or raid exit in {delay}s.")
             msg = f"{reason}. Recovery {self.streak}. {status} The queue stays on."
             log("Queue: " + msg)
             if self.streak == 2 or self.streak % 5 == 0 or (not linked and self.streak == 1):
@@ -13695,6 +15352,18 @@ class QueueRecovery:
             if delay:
                 qwait(delay)
             if not linked:
+                try:
+                    if ENABLED or FARMING:
+                        qwait(5)
+                        continue
+                    if local_recovery(find_roblox_window()):
+                        log("Queue: back in the game. Retrying this step.")
+                        return True
+                except Stopped:
+                    raise
+                except Exception as exc:
+                    log(f"Queue: can't confirm recovery ({type(exc).__name__}). Retrying.")
+                qwait(30)
                 return False
             try:
                 if queue_rejoin(reason, True):
@@ -13832,6 +15501,7 @@ def chests_out(sct, rect, who):
         daily = logic.daily_left_in(top)
         if daily is not None:
             break
+    AUTO_GAME["menu_balance"] = daily
     if daily is None or daily[0] > GAME_AUTO_KEEP:
         return False
     game_auto_rest(who, daily[0], game_auto_refill(top))
@@ -13947,8 +15617,7 @@ def game_auto_start(sct, rect, who, raid, raid_name, tier):
                 WEBHOOK["progress"] = mono()
                 log(f"Holiday Raid Tier {tier}. Auto Raid running.")
                 return "holiday_auto", plan
-            AUTO_GAME.update(clear=None, cleared=None, left=None, said=mono(), on=(raid, int(tier)), seen=None,
-                             counted=None)
+            game_auto_begin(raid, tier, AUTO_GAME.pop("menu_balance", None))
             WEBHOOK["progress"] = mono()
             log(f"{who}: {raid_name}: the game's Auto Raid is running (Start Auto Raid). The macro watches it.")
             return "on"
@@ -13967,12 +15636,201 @@ def game_auto_start(sct, rect, who, raid, raid_name, tier):
 def game_auto_counts(lines):
     """From the running window's line "3 cleared • 56 left today • 12:34 elapsed": (cleared, left), each or None."""
     text = " ".join(t for t, _r in lines)
-    cleared = re.search(r"\b([\dOo]+)\s*(?:raids\s*)?cleared", text)
+    cleared = re.search(r"\b([\dOo]+)\s*(?:raids?\s*)?cleared", text, re.I)
     left = re.search(r"\b([\dOo]+)\s*left\s*tod", text, re.I)
 
     def num(m):
         return int(m.group(1).replace("O", "0").replace("o", "0")) if m else None
     return num(cleared), num(left)      # (the reader gives a lone 0 as the letter O: "O cleared")
+
+
+def game_auto_begin(raid, tier, menu):
+    # The menu starts a new zero-clear entry. A stale low read must not cap it.
+    first = 0 if menu else None
+    if menu:
+        day = holiday_day()
+        span = AUTO_GAME.get("credited_span") if AUTO_GAME.get("total") else None
+        # Only a replay of an actual uninterrupted block of payments can overlap.
+        if AUTO_GAME.get("paid_day") != day or not span or not span[1] < menu[0] <= span[0]:
+            AUTO_GAME["credited_span"] = None
+        AUTO_GAME.update(paid_day=day, paid_left=menu[0])
+    AUTO_GAME.update(clear=None, cleared=first, left=menu[0] if menu else None,
+                     said=mono(), on=(raid, int(tier)), seen=None, counted=first,
+                     entry=menu, before_zero=None, candidate=None, sure=False,
+                     last_pair=None, repeats=0, last_sum=None, sums=0)
+
+
+def game_auto_confirm(cleared, left):
+    """Accept one observation and return only the newly confirmed wins."""
+    state = AUTO_GAME
+    state["sure"] = False
+    state["pre_refill"] = ()
+    cap = (state.get("entry") or (0, 60))[1]
+    prev, balance = state.get("counted"), state.get("left")
+    anchored = prev is not None and balance is not None
+    pair = (cleared, left)
+    state["repeats"] = state.get("repeats", 0) + 1 if state.get("last_pair") == pair else 1
+    twice = cleared is not None and state.get("seen") == cleared
+    state.update(last_pair=pair, seen=cleared)
+    complete = (cleared is not None and cleared >= 0 and left is not None and 0 <= left <= cap)
+    if complete and cleared + left > 2 * cap:
+        complete = False
+    observed = cleared + left if complete else None
+    state["sums"] = state.get("sums", 0) + 1 if observed is not None and state.get("last_sum") == observed else 1
+    state["last_sum"] = observed
+    if cleared is None or cleared < 0:
+        return 0
+
+    gain = 0
+    refill = False
+    old = state.get("before_zero")
+    if not anchored:
+        if not complete or state["repeats"] < 3:
+            return 0
+    else:
+        expected = prev + balance
+        if left is None and twice:
+            # A single stray zero need not break inference on the next real clear.
+            anchor = old if old and cleared >= old else prev
+            if 0 <= cleared - anchor <= 3 and cleared <= anchor + balance:
+                left = anchor + balance - cleared
+                observed = anchor + balance
+        if observed is None or observed > 2 * cap:
+            return 0
+        delta = cleared - prev
+        if cleared == 0 and prev and left == balance:
+            # A counter restart spends nothing. Keep the old sum for a stray zero.
+            state["before_zero"] = prev
+        elif old and observed == old + balance and cleared >= old:
+            if cleared - old > 3 and state["repeats"] < 3:
+                return 0
+            gain = cleared - old
+        elif observed == expected and delta >= 0:
+            if delta > 3 and state["repeats"] < 3:
+                return 0
+            gain = delta
+        elif observed > expected and observed >= prev + cap and 0 <= delta <= 3:
+            if state["sums"] < 3:
+                return 0
+            refill = True
+            gain = delta
+        elif observed != expected:
+            # A dropped digit can persist for a whole raid. A new baseline needs
+            # this same sum at two clear counts and three identical current pairs.
+            candidate = state.get("candidate")
+            if not candidate or candidate[0] != observed:
+                state["candidate"] = (observed, cleared)
+                return 0
+            if candidate[1] == cleared or state["repeats"] < 3:
+                return 0
+            # No back pay for the gap. A corrected low start must allow future wins.
+            if left > state.get("paid_left", cap):
+                state.update(paid_left=left, credited_span=None)
+        else:
+            return 0
+
+    if cleared:
+        state["before_zero"] = None
+    state.update(cleared=cleared, counted=cleared, left=left, candidate=None, sure=True)
+    span = state.get("credited_span")
+    unpaid = min(state.get("paid_left", cap), span[1] if span else cap)
+    # If a clear and the refill happened between looks, cap - left is the
+    # post-refill part. Keep the previous day's balance for the earlier wins.
+    if refill and gain > cap - left:
+        before = min(balance, gain - (cap - left))
+        end = balance - before
+        start_left = min(balance, unpaid)
+        state["pre_refill"] = tuple(range(start_left - 1, end - 1, -1))
+        gain = cap - left
+    day = holiday_day()
+    if refill or state.get("paid_day") != day:
+        span, unpaid = None, cap
+        state.update(paid_day=day, paid_left=cap, credited_span=None)
+    # Even a replayed menu cannot pay the same clear twice after a rejoin.
+    gained = min(gain, max(0, unpaid - left))
+    if gained:
+        high = span[0] if span and span[1] == left + gained else left + gained
+        state.update(paid_left=left, credited_span=(high, left))
+    gained += len(state["pre_refill"])
+    state["total"] += gained
+    return gained
+
+
+def reward_update(cfg, sct, rect, title, detail):
+    """Freeze the visible reward before Return. Encoding and sending run off the game loop."""
+    url = cfg.get("webhook_url", "")
+    if not webhook_ok(url):
+        return
+    frame = None
+    if cfg.get("webhook_shot", True):
+        try:
+            frame = sct.grab(rect)
+        except Exception:
+            pass
+
+    def post():
+        try:
+            image = None
+            if frame is not None:
+                try:
+                    bgr = cv2.cvtColor(np.asarray(frame), cv2.COLOR_BGRA2BGR)
+                    ok, buf = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                    if ok:
+                        image = buf.tobytes()
+                except Exception:
+                    pass
+            embed = {"title": title, "description": detail, "color": 0x7EE081,
+                     "footer": {"text": "Champions Raid Macro - by XinRosa"}}
+            if image is not None:
+                embed["image"] = {"url": "attachment://raid.jpg"}
+            webhook_post(url, {"embeds": [embed]}, image)
+        except Exception:
+            log("!! Could not send the reward update. The run continues.")
+    threading.Thread(target=post, daemon=True, name="reward-update").start()
+
+
+def game_auto_wins(gained, left, raid, tier, sct, rect):
+    # The receipt is already committed. Never replay it after a stats or network error.
+    brain, stats, cfg = SHARED.get("brain"), SHARED.get("stats"), SHARED.get("cfg") or {}
+    if brain is None or not gained:
+        return
+    total = (AUTO_GAME.get("entry") or (0, 60))[1]
+    name = logic.RAID_NAMES.get(raid, "Raid")
+    prior = AUTO_GAME.pop("pre_refill", ())
+    after = gained - len(prior)
+    for remaining in prior + tuple(range(left + after - 1, left - 1, -1)):
+        try:
+            brain.runs += 1
+            brain.session["wins"] += 1
+            brain.last_result, brain.last_run_seconds, brain.last_timed = "win", None, False
+            brain.daily_mode, brain.daily_left = True, (remaining, total)
+            if isinstance(stats, dict):
+                stats["raids"] = stats.get("raids", 0) + 1
+                stats["wins"] = stats.get("wins", 0) + 1
+            WEBHOOK.update(streak=0, progress=mono(), stuck_told=False)
+            if not webhook_ok(cfg.get("webhook_url", "")):
+                continue
+            if cfg.get("webhook_mode", "raids") == "raids":
+                WEBHOOK["since"] += 1
+                if WEBHOOK["since"] < max(1, int(cfg.get("webhook_raids", 5) or 5)):
+                    continue
+                WEBHOOK["since"] = 0
+            else:
+                if mono() - WEBHOOK["last"] < max(1., float(cfg.get("webhook_minutes", 30) or 30)) * 60:
+                    continue
+                WEBHOOK["last"] = mono()
+            detail = (f"{remaining}/{total} Small Chests left today"
+                      f"\nWins this session: {brain.session['wins']}")
+            if isinstance(stats, dict):
+                detail += f" · All time: {stats['wins']}"
+            reward_update(cfg, sct, rect, f"Auto Raid won - {name} Tier {tier}", detail)
+        except Exception:
+            log("!! Could not update Auto Raid stats or Discord. The raid continues.")
+    if isinstance(stats, dict):
+        try:
+            STATS_FILE.write_text(json.dumps(stats), encoding="utf-8")
+        except Exception:
+            log("!! Could not save raid stats. The raid continues.")
 
 
 def game_auto_watch(hwnd, rect, who="Auto raid", leave=None, raid=None, tier=None):
@@ -13996,6 +15854,8 @@ def game_auto_watch(hwnd, rect, who="Auto raid", leave=None, raid=None, tier=Non
                 log(f"{who}: the macro stops: the game's Auto Raid keeps running in the game (Stop Auto Raid stops it)")
                 return None
             rect = client_rect(hwnd) or rect
+            if not route_ready(hwnd, rect):
+                return False
             lines = lines_in(sct, rect, GAME_AUTO_WINDOW)
             running = (game_auto_phrase(lines, "stop auto raid") or logic.has_phrase(lines, "anti-afk is active", 0.8)
                        or logic.has_phrase(lines, "next small chest", 0.8))
@@ -14004,27 +15864,19 @@ def game_auto_watch(hwnd, rect, who="Auto raid", leave=None, raid=None, tier=Non
                 gone_since = None
                 WEBHOOK["progress"] = mono()        # (not "Macro stuck?": the game is raiding)
                 cleared, left = game_auto_counts(lines)
-                if cleared is not None:
-                    if cleared == AUTO_GAME["seen"]:
-                        # (v71: counted once two looks in a row say it: a misread is never counted)
-                        prev = AUTO_GAME["counted"]
-                        if prev is None or cleared < prev:
-                            AUTO_GAME["total"] += cleared       # (a fresh start of the game's counter: from 0)
-                        elif cleared > prev:
-                            AUTO_GAME["total"] += cleared - prev
-                        AUTO_GAME["counted"] = cleared
-                    AUTO_GAME["seen"] = cleared
-                if cleared is not None and cleared != AUTO_GAME["cleared"]:
-                    if AUTO_GAME["cleared"] is not None:
-                        restarts, AUTO_GAME["agains"] = 0, 0       # (it clears raids: it runs fine)
-                        log(f"{who}: the game's Auto Raid: {cleared} cleared" +
-                            (f", {left} Small Chests left today" if left is not None else ""))
-                    AUTO_GAME.update(cleared=cleared, left=left if left is not None else AUTO_GAME["left"])
+                if cleared is None and left is None:
+                    more = holiday_auto_retry_counts(sct, rect)
+                    cleared, left = more["cleared"], more["left"]
+                gained = game_auto_confirm(cleared, left)
+                left = AUTO_GAME["left"] if AUTO_GAME["sure"] else None
+                if gained:
+                    restarts, AUTO_GAME["agains"] = 0, 0
+                    game_auto_wins(gained, left, raid, tier, sct, rect)
+                    log(f"{who}: the game's Auto Raid: {cleared} cleared, {left} Small Chests left today")
                 if left is not None and left <= GAME_AUTO_KEEP:
                     stop = game_auto_phrase(lines, "stop auto raid")
                     log(f"{who}: the game's Auto Raid: {left} Small Chest{'s' if left != 1 else ''} left today: "
                         "Stop Auto Raid (it stops at " + str(GAME_AUTO_KEEP) + " for now)")
-                    AUTO_GAME["left"] = left
                     if stop:
                         a, b, c, d = stop[1]
                         click_quick((a + c) // 2, (b + d) // 2)
@@ -14040,7 +15892,11 @@ def game_auto_watch(hwnd, rect, who="Auto raid", leave=None, raid=None, tier=Non
                         pause(1.5)
                     continue
             elif done:
-                left = game_auto_counts(lines)[1]
+                cleared, left = game_auto_counts(lines)
+                gained = game_auto_confirm(cleared, left)
+                left = AUTO_GAME["left"] if AUTO_GAME["sure"] else None
+                if gained:
+                    game_auto_wins(gained, left, raid, tier, sct, rect)
                 if left is None:
                     left = AUTO_GAME["left"]
                 log(f"{who}: the game's Auto Raid has stopped (its results" +
@@ -14053,6 +15909,7 @@ def game_auto_watch(hwnd, rect, who="Auto raid", leave=None, raid=None, tier=Non
                 pause(1.0)
                 top = lines_in(sct, rect, GAME_AUTO_TOP)        # (Back to Raids: the raid menu, its top line)
                 daily = logic.daily_left_in(top)
+                # The raid menu supersedes a mistaken stop on the running screen.
                 if daily is not None:
                     left = daily[0]
                 if left is not None and left <= GAME_AUTO_KEEP:
@@ -14074,6 +15931,8 @@ def game_auto_watch(hwnd, rect, who="Auto raid", leave=None, raid=None, tier=Non
                 close_menu(sct, rect)
                 return True
             else:
+                # A missing screen breaks any consecutive observation streak.
+                game_auto_confirm(None, None)
                 why = screen_disconnect(sct, rect)
                 if why:
                     log(f"!! {who}: disconnected while the game's Auto Raid ran ({why})")
@@ -14144,7 +16003,25 @@ def raid_late(hwnd, rect):
     try:
         with mss.MSS() as sct:
             now_rect = client_rect(hwnd) or rect
-            if not raid_running(sct, now_rect):
+            if rc_option("raid_entry"):
+                lines = raid_entry_lines(sct, now_rect)
+                result = raid_entry_after_start(sct, hwnd, now_rect, lines, "Auto raid")
+                if result is not True:
+                    if result:
+                        return result
+                    # Never retry Travel over the raid controls or assume a room on a single bad read.
+                    if raid_buttons(sct, now_rect) or (mono() - RAID_PENDING["t"] < 5 and still_loading(sct, now_rect)):
+                        log("Auto raid: raid controls visible but room unconfirmed. Checking again.")
+                        for _ in range(4):
+                            pause(.4)
+                            result = raid_entry_after_start(sct, hwnd, now_rect, (), "Auto raid")
+                            if result:
+                                break
+                        if result is not True:
+                            return result or "load_rejoin"
+                    else:
+                        return False
+            elif not raid_running(sct, now_rect):
                 return False
             log("Auto raid: a raid is running in the game after all (it loaded late): playing it, no second way in")
             return raid_in(sct, hwnd, now_rect, "Auto raid")
@@ -14388,6 +16265,8 @@ def tower_prompt(sct, rect):
 
 def tower_to_portal(sct, rect, who):
     """In the tower hall (where the warp lands): D to the portal until its prompt shows ("Elemental Tower / Play")."""
+    if not on_foot_for_walk(sct, None, rect, who):
+        return False
     play_timed([[0.0, "d", TOWER_D]])
     pause(0.3)
     for step in range(4):
@@ -14552,6 +16431,32 @@ def tower_claim_find(sct, rect, who):
         pause(0.4)
 
 
+def tower_reward(sct, rect):
+    # A repeated Claimed panel after a rejoin is still the same reward.
+    try:
+        run = TOWER.get("reward")
+        if not run or run.get("reported") or run["day"] != holiday_day():
+            return
+        run["reported"] = True
+        before = run.get("before")
+        team, floor = run.get("team"), run.get("floor")
+        left = before - 1 if isinstance(before, int) and 1 <= before <= TOWER_RUNS else None
+        if TOWER.get("reported_day") != run["day"]:
+            TOWER.update(reported_day=run["day"], reported_teams=set(), reported_left=set())
+        if ((team is not None and team in TOWER["reported_teams"])
+                or (left is not None and left in TOWER["reported_left"])):
+            return
+        if team is not None:
+            TOWER["reported_teams"].add(team)
+        if left is not None:
+            TOWER["reported_left"].add(left)
+        reward_update(SHARED.get("cfg") or {}, sct, rect, "Elemental Tower - rewards claimed",
+                      f"Team {team or 'unknown'} · Floor reached: {floor or 'unknown'}"
+                      f"\nClaims left today: {left if left is not None else 'unknown'}")
+    except Exception:
+        log("!! The Tower update was unavailable. The run continues.")
+
+
 def tower_claim(sct, rect, who):
     """The "Run Over" window is up: Claim, the question's Claim, then Return. True once Return was clicked.
     v69: or only the run's banner is up: the Results button opens the window first (tower_claim_find)."""
@@ -14567,6 +16472,8 @@ def tower_claim(sct, rect, who):
             for text, _r in lines:
                 m = re.search(r"([0-9])\s*/\s*3\s*left", text, re.I)
                 if m:
+                    if TOWER.get("reward") and 1 <= int(m.group(1)) <= TOWER_RUNS:
+                        TOWER["reward"]["before"] = int(m.group(1))
                     log(f"{who}: claiming ({m.group(1)}/3 left today before this one)")
             cancel = next(((a, b, c, d) for t, (a, b, c, d) in lines if logic.normalize(t) == "cancel"), None)
             for text, (a, b, c, d) in lines:
@@ -14590,6 +16497,7 @@ def tower_claim(sct, rect, who):
         lines = lines_in(sct, rect, (0.3, 0.6, 0.7, 0.88))
         if not any(logic.normalize(t) == "claimed" for t, _r in lines):
             continue
+        tower_reward(sct, rect)
         for text, (a, b, c, d) in lines:
             if logic.normalize(text) == "return" and 0.38 <= ((a + c) / 2 - rect["left"]) / rect["width"] <= 0.62:
                 click_at((a + c) // 2, (b + d) // 2)
@@ -14742,6 +16650,10 @@ def tower_session(hwnd, rect, who="Elemental Tower", step=False):
         + (f" ({', '.join(str(t) for t in st['tired'] if t in teams)} tired today)" if any(t in teams for t in st["tired"]) else "")
         + (f", {st['left']} claims left" if st["left"] is not None else "")
         + (f", Forfeit at floor {floor_out}" if floor_out < 50 else ", each run until it is lost"))
+    if not main_team_ready(hwnd, rect, who):        # (if not: its own team goes on next anyway)
+        with mss.MSS() as sct:
+            if screen_disconnect(sct, rect):
+                return False
     switched = runs = 0
     at_portal = False
     try:
@@ -14749,6 +16661,8 @@ def tower_session(hwnd, rect, who="Elemental Tower", step=False):
             while tower_due(cfg, step=True):
                 team = tower_next_team(cfg)
                 rect = client_rect(hwnd) or rect
+                if not route_ready(hwnd, rect):
+                    return False
                 full = lines_in(sct, rect, (0.0, 0.0, 1.0, 1.0)) if not at_portal and not runs else []
                 if full and (tower_runover_seen(full, rect) or (logic.has_phrase(full, "retry", 0.8) and tower_word(
                         full, "claim", (0.35, 0.60, 0.65, 0.78), rect) is not None)
@@ -14758,6 +16672,14 @@ def tower_session(hwnd, rect, who="Elemental Tower", step=False):
                     # (v64b, her test of 07:58: the macro started on a tower run's Run Over window (its Claim not
                     #  pressed yet): its rewards are claimed first, never Return without them)
                     log(f"{who}: a tower run's Run Over window is up: its rewards are claimed first")
+                    # Use the interrupted team's run, never the next team on the list.
+                    pending = TOWER.get("reward") or {}
+                    if pending.get("day") != holiday_day():
+                        text = " ".join(t for t, _ in full)
+                        tm = re.search(r"\bteam\s*#?\s*(\d{1,2})\b", text, re.I)
+                        fl = re.search(r"floor reached\D{0,6}(\d{1,2})\b", text, re.I)
+                        TOWER["reward"] = dict(day=holiday_day(), before=tower_today()["left"],
+                            team=int(tm[1]) if tm else None, floor=int(fl[1]) if fl and 1 <= int(fl[1]) <= 50 else None)
                     if not tower_claim(sct, rect, who):
                         return tower_give_up(sct, hwnd, rect, "the rewards of the run on screen couldn't be claimed",
                                              switched, after, who)
@@ -14839,7 +16761,9 @@ def tower_session(hwnd, rect, who="Elemental Tower", step=False):
                         tower_keep(tired=team)
                         tower_close(sct, rect)
                         continue
+                TOWER["reward"] = dict(day=holiday_day(), team=team, before=tower_today()["left"])
                 how, floor = tower_fight(sct, rect, who, floor_out)
+                TOWER["reward"]["floor"] = floor
                 if how != "over":
                     if screen_disconnect(sct, rect):
                         return False
@@ -14868,6 +16792,57 @@ def tower_session(hwnd, rect, who="Elemental Tower", step=False):
         return True
     finally:
         TRAVEL_QUICK["on"] = False
+
+
+class RaidDeadline:
+    """One solo worker run. Re-reading a frozen button isn't progress."""
+    def __init__(self, brain):
+        self.runs = brain.runs
+        self.last = self.start = mono()
+        self.milestones = set()
+        self.room = self.lowest = 0
+        self.stage = None
+        self.wait_until = None
+
+    def mark(self, key):
+        if key not in self.milestones:
+            self.last = mono()
+            self.milestones.add(key)
+            return True
+        return False
+
+    def bar(self, area, skull):
+        if not isinstance(area, (tuple, list)) or len(area) != 2:
+            return
+        n, total = area
+        if type(n) != int or type(total) != int or not 1 <= n <= total <= 100 or n < self.room:
+            return
+        if n > self.room:
+            self.room, self.lowest, self.last = n, 1000, mono()
+        if type(skull) == int and 0 <= skull < self.lowest:
+            self.lowest, self.last = skull, mono()
+
+    def expired(self, brain):
+        now = mono()
+        if brain.runs > self.runs:
+            self.__init__(brain)
+        stage = getattr(brain, "stage", None)
+        if stage in (1, 2, 3, "seg", "boss") and self.mark(stage):
+            self.stage, self.room, self.lowest = stage, 0, 0
+        for attr in ("victory_at", "results_seen", "win_seen", "confirmed_at"):
+            if getattr(brain, attr, None) is not None:
+                self.mark(attr)
+        if (SHARED.get("hud_t") or -1) > self.start:
+            hud = SHARED.get("hud") or {}
+            self.bar(hud.get("area"), hud.get("enemies"))
+        # Stay and Retry intentionally holds Results until a known refill.
+        until = getattr(brain, "stay_until", None)
+        if until and self.wait_until is None:
+            self.wait_until = now + min(86400, max(0, until - time.time())) + 120
+        if REJOINING["on"] or PAUSE["on"] or (
+                until and self.wait_until and now < self.wait_until):
+            self.last = now
+        return now - self.last >= 300
 
 
 def queue_raid(hwnd, rect, step):
@@ -14907,11 +16882,21 @@ def queue_raid(hwnd, rect, step):
     # was dropped, and its gem farm then ran "until xx:00": no raids for that whole hour. Now the way in is tried
     # up to 3 times (each a fresh landing in Champion City), and if it still fails the gem farm only fills
     # RAID_RETRY_MIN minutes before the raid is tried again.
+    if rotation_wait(raid):
+        return "skipped"
     game_auto = game_auto_on()     # (v70: any raid: a cleared tier needs no path)
     gate = bool(AUTO_GAME.pop("gate", False)) and game_auto      # (v70: standing at the raids' portal: E only)
     for attempt in range(1, RAID_TRIES + 1):
         got_in = enter_raid(hwnd, rect, raid, tier, others=raid_fallbacks(raid), game_auto=game_auto,
                             at_gate=gate and attempt == 1)
+        if got_in == "load_rejoin":
+            return "load_rejoin"
+        if got_in == "room_retry":
+            if attempt == RAID_TRIES:
+                return "load_rejoin"
+            raid, tier = ENTERED.get("key") or raid, ENTERED.get("tier") or tier
+            gate = False
+            continue
         if got_in == "out":
             return True                 # (v70: GAME_AUTO_KEEP chests left: no raid until the refill)
         if got_in == "auto":
@@ -14949,9 +16934,20 @@ def queue_raid(hwnd, rect, step):
             break
         if STOP.is_set() or QUEUE["stop"]:
             return False
-        if raid_late(hwnd, rect):       # (v34: the raid is running after all: it is played, no second way in)
+        late = raid_late(hwnd, rect)
+        if late == "load_rejoin":
+            return "load_rejoin"
+        if late == "room_retry":
+            if attempt == RAID_TRIES:
+                return "load_rejoin"
+            raid, tier = ENTERED.get("key") or raid, ENTERED.get("tier") or tier
+            gate = False
+            continue
+        if late:
             break
         raid_menu_close(hwnd, rect)
+        if rotation_wait(raid):
+            return "skipped"
         if brain.raids_out():
             return False
         if RAID_GONE["raid"] == raid and mono() - RAID_GONE["t"] < 120:
@@ -14990,7 +16986,28 @@ def queue_raid(hwnd, rect, step):
     try:
         brain.left_at = None
         bot_mode(want_raid=True)
+        # Bound the handoff as well as the load. seg_start clears entered_at when the path begins.
+        progress = SHARED["progress"] = RaidDeadline(brain)
+        entry = getattr(brain, "entered_at", None)
+        if entry is not None and not rc_option("raid_entry"):
+            entry = None
         while getattr(brain, "left_at", None) is None:
+            if progress.expired(brain):
+                check_stop()
+                log("!! Queue: no raid progress for 5 minutes. Recovering this step.")
+                bot_mode(want_raid=False)
+                check_stop()
+                return ("stalled", step_rest(step, brain.runs - runs0, t0))
+            if entry is not None:
+                if brain.entered_at != entry or brain.stage not in (None, "seg"):
+                    entry = None
+                elif (brain.stage is None and mono() - entry >= 90 and not REJOINING["on"]
+                      and not REJOIN.get("pending") and not PAUSE["on"]):
+                    if QUEUE["stop"] or STOP.is_set():
+                        raise Stopped()
+                    log("!! Queue: no confirmed starting room after 90s. Recovering this raid.")
+                    bot_mode(want_raid=False)
+                    return "load_rejoin"
             if not ENABLED and not REJOINING["on"] and not REJOIN.get("pending"):
                 if QUEUE["stop"] or STOP.is_set():
                     raise Stopped()
@@ -15049,6 +17066,7 @@ def queue_raid(hwnd, rect, step):
             QUEUE["raid_retry"] = True
         return True
     finally:
+        SHARED.pop("progress", None)
         brain.leave_fn = None
         QUEUE["raid_key"] = None
 
@@ -15071,6 +17089,13 @@ def step_rest(step, done, since):
 def step_idle(step):
     """Why this step of the queue can't do anything right now (a line for the log), or None when it can."""
     brain = SHARED.get("brain")
+    if step.get("type") == "raid" and rotation_mode():
+        selected = raid_choice()[0]
+        if selected == "holiday" and holiday_picked_auto() and holiday_done():
+            selected = holiday_hourly()[0]
+        delay = rotation_wait(selected)
+        if delay:
+            return delay
     if step.get("type") == "raid" and game_auto_on() and raid_choice()[0] == "holiday" and not holiday_picked_auto():
         return "Holiday Raid is done for today" if holiday_done() else None
     if (step.get("type") == "raid" and (SHARED.get("cfg") or {}).get("defense_idle")
@@ -15137,6 +17162,8 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
     """A gem step of the queue. minutes 0 = non-stop; "until": "hour" = until the next xx:00; until_fn (the queue's
     own filler when nothing else can run): until it says so."""
     cfg = SHARED.get("cfg") or {}
+    if not route_ready(hwnd, rect):
+        return False
     roof_step = False                        # (the "Cursed Street farm: N min" step is gone: a saved one farms the
     spot = gem_spot()                        # picked farm for its minutes)
     roof = False
@@ -15167,18 +17194,21 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
         # v26: this step follows a gem step that ended a moment ago (Geto in between was skipped): it still stands
         # at the boss, so no trip (it used to travel "to" Ant Invasion from Ant Invasion: about 50 s, every time)
         if spot in BOSS_SPOTS and mono() - GEM_STOOD["t"] < 20:
-            log(f"Queue: gem farm: still standing at the boss in {BOSS_FARMS[spot][0]}: no trip, farming on")
+            reached = GEM_STOOD.get("spot") or spot
+            log(f"Queue: gem farm: still standing at the boss in {BOSS_FARMS[reached][0]}: no trip, farming on")
             # v63 (a member's log, Dec 15: the second gem step in a row "still standing at the boss" turned on "Farm
             # sway" (his F6 farm: A 1s, D 1s) instead of the Ant Invasion farm, and 10 minutes later the stuck alert
             # said "No camp done": the last gem step's end had put his F6 farm mode back, and only the trip
             # (gem_trip) sets the Ant Invasion one): set here too
             street_mode(True, "ant")
+            STREET["boss"] = reached
             with mss.MSS() as sct:
                 set_auto_attack(sct, rect, True, "Queue: gem farm")
             ROOF["until"] = None
             return True
         # (in the queue always straight to Ant Invasion: after a raid's Return you are in Champion City anyway,
         # and from Curse City (Geto) it is one Travel as well)
+        farm_team_first(hwnd, rect, "Queue: gem farm")
         return gem_trip(hwnd, rect, in_champion=True, who="Queue: gem farm", spot=spot,
                         roof_min=roof_min if roof_step else None)
     def hour_left():
@@ -15219,6 +17249,7 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
     bot_mode(want_farm=True)
     farm = SHARED.get("farm") or {}
     told = t_farm = mono()
+    next_check, bad = t_farm + 15, 0
     geto_at = 0.0
     away = False                               # (the step ended at Geto, not standing at the farm)
     while True:
@@ -15293,16 +17324,36 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
             log(f"Queue: gem farm {int((mono() - t_farm) // 60)} min"
                 + (f" of {minutes:.0f}" if minutes else f", until {time.strftime('%H:%M', time.localtime(hour_end))}"
                    if hour_end else " (non-stop)" if until_fn is None else ""))
-        qwait(2.0)
+        # With a link and Auto rejoin enabled, the farm worker already watches.
+        if mono() >= next_check:
+            next_check = mono() + 15
+            if REJOINING["on"] or REJOIN.get("pending") or (cfg.get("rejoin_on") and cfg.get("rejoin_link")):
+                bad = 0
+            else:
+                client = find_roblox_window()
+                view = client_rect(client) if client else None
+                # A missed enumeration alone is not evidence the client closed.
+                why = "Roblox closed" if not client and not client_rect(hwnd) else None
+                if view and foreground_roblox() == client and is_uncovered(client, view):
+                    with mss.MSS() as sct:
+                        why = screen_disconnect(sct, view)
+                bad = bad + 1 if why else 0
+                if bad >= 2:
+                    bot_mode(want_farm=False)
+                    street_mode(False)
+                    GEM_STOOD["t"] = -1e9
+                    return "farm_disconnect"
+        qwait(min(2.0, max(0.0, next_check - mono())))
     mins = int((mono() - t_farm) // 60)
     log(f"Queue: gem step done ({mins} min)")
     try:
         farm_webhook(cfg, hwnd, farm, f"Queue \u00b7 gem farm step done \u00b7 {mins} min")
     except Exception as exc:
         log(f"!! Webhook (gem farm): {type(exc).__name__}: {exc}")
+    reached = active_boss_spot()
     bot_mode(want_farm=False)
     if spot in BOSS_SPOTS and not roof and not away:
-        GEM_STOOD["t"] = mono()
+        GEM_STOOD.update(t=mono(), spot=reached)
     return True
 
 
@@ -15376,7 +17427,7 @@ def queue_label():
     return QUEUE.get("label") or ("Auto raid" if QUEUE.get("auto") else "Queue")
 
 
-def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False):
+def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False, resume_index=0):
     """The queue's loop. auto: Auto raid (F4) instead of your queue: AUTO_RAID_LOOP's two steps. preset: one of
     QUEUE_PRESETS instead (from the Discord panel). played: (raid, tier) the raid macro was playing when it handed
     over to Auto raid's loop: its raids go into that one (only for this run of the loop). after_raid (v51): the loop
@@ -15395,7 +17446,8 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                  force_geto=bool(force_geto))
     STOP.clear()
     raid_blocks_forget()        # (v46: a new start tries every raid again: your team may have been changed)
-    start_window(foreground_roblox() or find_roblox_window())      # (v32: the one window size; v43: side by side)
+    QUEUE["client"] = foreground_roblox() or find_roblox_window()
+    start_window(QUEUE["client"])      # (v32: the one window size; v43: side by side)
     if once:
         log(f"{label} is ON (F5 or Stop ends it): its runs for your teams, then the macro is off.")
     elif preset:
@@ -15419,27 +17471,40 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
         log((f"Holiday Raid. Keeping one win. After that, " if game_auto_on() else
              f"Auto raid: the Holiday Raid is the picked raid: it is played whenever it has wins; while it has none, ") +
             f"your hourly raids ({logic.RAID_NAMES[h_raid]} Tier {h_tier}, the first on your priority list) and the gem farm.")
-    fails, i, prev = 0, 0, ("raid" if after_raid else None)
+    start_at = resume_index if type(resume_index) is int and 0 <= resume_index < len(steps) else 0    # (after a crash)
+    fails, i, prev = 0, start_at, ("raid" if after_raid else None)
     recovery = QueueRecovery()
     skipped = 0
+
+    remaining = {}
+
+    def priority_missing():
+        nonlocal fails, prev, skipped
+        fails += 1
+        log(f"!! Queue: can't find the Roblox window ({fails}/3).")
+        if fails >= 3:
+            recovery.rejoin("Three queue steps failed in a row")
+            fails, prev, skipped = 0, None, 0
+        else:
+            qwait(10)
 
     def run_steps():
         nonlocal fails, i, prev, skipped
         while True:
             if QUEUE["stop"]:
                 raise Stopped()
-            step = steps[i % len(steps)]
+            step = remaining.get(i, steps[i % len(steps)])
             if tower_due(cfg) and not once and (tower_first(cfg) == "tower" or not holiday_due(cfg)):
                 # v64 (XinRosa, Dec 16: "at 11 am it finishes what its doing with the raid or walking to geto, or
                 # whatever, then goes to elemental tower to do 3 attempts"): before any step, as the Holiday Raid; when
                 # both have something to do, the one picked on the Elemental Tower tab goes first
                 QUEUE["step"] = "Elemental Tower"
                 hwnd = find_roblox_window()
-                rect = client_rect(hwnd) if hwnd else None
+                rect = step_window(hwnd)
                 if hwnd is None or rect is None or not focus(hwnd):
-                    log("!! Queue: can't find the Roblox window")
-                    qwait(10)
+                    priority_missing()
                     continue
+                fails = 0
                 if not tower_session(hwnd, rect):
                     with mss.MSS() as sct:
                         why = screen_disconnect(sct, client_rect(find_roblox_window() or hwnd) or rect)
@@ -15460,11 +17525,11 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                 # wins are used up: the first thing that loop does is this.)
                 QUEUE["step"] = "Holiday Raid"
                 hwnd = find_roblox_window()
-                rect = client_rect(hwnd) if hwnd else None
+                rect = step_window(hwnd)
                 if hwnd is None or rect is None or not focus(hwnd):
-                    log("!! Queue: can't find the Roblox window")
-                    qwait(10)
+                    priority_missing()
                     continue
+                fails = 0
                 with mss.MSS() as sct:
                     leave_results(sct, rect, "Auto raid")       # (a raid's results screen, won or lost: Return first)
                 if not holiday_session(hwnd, rect):
@@ -15494,13 +17559,17 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                     filler = "Defense Mode" if cfg.get("defense_idle") and not preset else "gem farm"
                     log(f"Queue: nothing to do right now ({idle}): {filler} until then")
                     hwnd = find_roblox_window()
-                    rect = client_rect(hwnd) if hwnd else None
+                    rect = step_window(hwnd)
                     ok = False
                     if hwnd is not None and rect is not None and focus(hwnd):
                         with mss.MSS() as sct:
                             leave_results(sct, rect)
                         ok = queue_gem(hwnd, rect, {"type": "gem", "until": "free"},
                                        until_fn=lambda: any(not step_idle(x) for x in steps))
+                    if ok == "farm_disconnect":
+                        recovery.rejoin("Disconnected during gem farming")
+                        fails, prev, skipped = 0, None, 0
+                        continue
                     if ok is None:
                         return
                     skipped = 0
@@ -15520,7 +17589,7 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                 continue
             skipped = 0
             hwnd = find_roblox_window()
-            rect = client_rect(hwnd) if hwnd else None
+            rect = step_window(hwnd)
             if hwnd is None or rect is None or not focus(hwnd):
                 log("!! Queue: can't find the Roblox window")
                 qwait(10)
@@ -15533,12 +17602,20 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                 if kind != "raid":
                     with mss.MSS() as sct:
                         ok = leave_results(sct, rect)
-                    if ok and prev == "raid" and cfg.get("queue_private"):
-                        log("Queue: back to your private server first (after a raid you land in a public one)")
+                    if ok and prev == "raid" and logic.queue_private_enabled(cfg):
+                        log("Queue: back to your private server first")
                         if queue_rejoin("queue: back to your private server", True):
                             ok = "landed"  # (a rejoin always puts you at Champion City's spawn too)
                             hwnd = find_roblox_window()
-                            rect = client_rect(hwnd) if hwnd else rect
+                            rect = step_window(hwnd)
+                            if rect is None or not focus(hwnd):
+                                qwait(1)
+                                continue
+                        elif rc_option("verify_window") and cfg.get("rejoin_link"):
+                            # The original game might no longer exist. Never reuse its rectangle.
+                            recovery.rejoin("Private server not ready")
+                            prev = None
+                            continue
                 if ok:
                     if kind == "tower":
                         # v64: a Queue step "Elemental Tower": its runs for your teams, until no claims are left
@@ -15558,13 +17635,34 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                             ok = True
                     elif kind == "gem":
                         ok = queue_gem(hwnd, rect, step, in_champion=ok == "landed")
+                        if ok == "farm_disconnect":
+                            recovery.rejoin("Disconnected during gem farming")
+                            fails, prev, skipped = 0, None, 0
+                            continue
                     else:
                         ok = queue_raid(hwnd, rect, step)
+                        if isinstance(ok, tuple) and ok[0] == "stalled":
+                            # Keep a completed raid credited even if its results screen stuck.
+                            if ok[1] is not None:
+                                remaining[i] = ok[1]
+                            else:
+                                remaining.pop(i, None)
+                                i += 1
+                            recovery.rejoin("Raid stalled")
+                            fails, prev, skipped = 0, None, 0
+                            continue
+                        remaining.pop(i, None)
+                        if ok == "load_rejoin":
+                            recovery.rejoin("Raid loading or room check failed")
+                            fails, prev, skipped = 0, None, 0
+                            continue
                         if ok == "rejoin":
                             recovery.rejoin("Forfeit did not return to town")
                             fails, prev, skipped = 0, None, 0
                             continue
-                        if ok and (holiday_due(cfg) or tower_due(cfg)) and not SHARED["brain"].raids_out():
+                        if ok == "skipped" and rotation_mode():
+                            pass
+                        elif ok and (holiday_due(cfg) or tower_due(cfg)) and not SHARED["brain"].raids_out():
                             i -= 1          # (v46: it left for the Holiday Raid with wins of the hour left: this
                             #                  raid step again after it, not the gem farm)
                         elif ok and TIER_SWAP["on"] and not SHARED["brain"].raids_out():
@@ -15610,7 +17708,6 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                     # (v51: a Holiday raid step that was passed over played no raid: the step before it still says
                     # where the character is, so the gem farm after it doesn't go "back to your private server")
                     fails, prev = 0, (prev if ok == "skipped" else "raid" if kind == "tower" else kind)
-                    #                 (v64: the tower's Return lands in a public server too, as a raid's does)
                 else:
                     fails += 1
                     with mss.MSS() as sct:
@@ -15645,25 +17742,58 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                 else:
                     qwait(5)
     except Stopped:
-        log("Queue: stopped.")
+        if not QUEUE.get("stop"):
+            log("Queue: stopped.")
     finally:
         brain = SHARED.get("brain")
         if brain is not None:
             brain.leave_fn = None
-        QUEUE.update(on=False, stop=False, i=None, step=None, auto=False, steps=None, label=None, force_geto=False,
+        # An explicit stop belongs to the game loop until its current action has unwound.
+        # Never clear the cancellation or send a toggle that could start the raid again.
+        stopping = bool(QUEUE.get("stop"))
+        QUEUE.update(on=stopping, stop=stopping, i=None, step=None, auto=False, steps=None, label=None, force_geto=False,
                      raid_retry=False)
+        QUEUE.pop("client", None)
         QUEUE["raid_key"] = None
         TIER_SWAP["on"] = False
         PLAYED.update(raid=None, tier=None)
-        try:
-            if ENABLED:
-                F7_PRESSED.set()
-            if FARMING:
-                FARM_PRESSED.set()
-            else:
-                street_mode(False)   # (stopped on the way to the gem spot: back to the farm mode picked for F6)
-        finally:
-            STOP.clear()
+        if stopping:
+            STOP.set()
+            QUEUE["finishing"] = True
+        else:
+            try:
+                if ENABLED:
+                    F7_PRESSED.set()
+                if FARMING:
+                    FARM_PRESSED.set()
+                else:
+                    street_mode(False)
+            finally:
+                STOP.clear()
+
+
+def finish_queue_stop(switch, farm_switch):
+    """Only called by the game loop, after any held inputs have been released."""
+    if not QUEUE.get("finishing"):
+        return False
+    F7_PRESSED.clear()
+    FARM_PRESSED.clear()
+    AUTO_VERIFY["at"] = None
+    job = REJOIN.get("pending")
+    if isinstance(job, tuple):
+        REJOIN.pop("pending", None)
+        if len(job) > 2:
+            job[2].update(ok=False, done=True)
+    if FARMING:
+        farm_switch(False)
+    else:
+        street_mode(False)
+    if ENABLED:
+        switch(False)
+    STOP.clear()
+    QUEUE.update(on=False, stop=False, finishing=False)
+    log("Queue: stopped.")
+    return True
 
 
 def start_queue():
@@ -15675,6 +17805,7 @@ def start_queue():
     if not queue_list(SHARED.get("cfg") or {}):
         log("!! Queue: it has no steps yet. Add one on the Queue page.")
         return
+    manual_client()
     threading.Thread(target=queue_run, daemon=True, name="queue").start()
 
 
@@ -15697,6 +17828,8 @@ def start_auto_raid_test(played=None, by_hand=True):
     if AUTORAID["on"] or GOTO["on"] or ENABLED or FARMING or GETO["on"] or QUEUE["on"]:
         log("!! Auto raid: stop the raid macro / gem farm / gem trip / queue first")
         return
+    if by_hand:
+        manual_client()
     if by_hand and HOLIDAY_SKIP["day"] is not None and (HOLIDAY_SKIP["fails"] or HOLIDAY_SKIP["until"]):
         # v51 (XinRosa, Dec 13: after three losses in a row she lowered the tier and pressed F4 again, and it went to
         # Curse City: "Why doesnt it check?"; asked, "Yes if you press it yourself"): what went wrong with the
@@ -15723,6 +17856,7 @@ def start_preset(key):
     if AUTORAID["on"] or GOTO["on"] or ENABLED or FARMING or GETO["on"] or QUEUE["on"]:
         log("!! Preset: stop the raid macro / gem farm / gem trip / queue first")
         return
+    manual_client()
     threading.Thread(target=queue_run, kwargs={"preset": key, "once": key == "tower_now"}, daemon=True,
                      name="preset").start()
 
@@ -15736,6 +17870,13 @@ def start_tower_now():
         return
     if TOWER["skip_day"] is not None:
         TOWER.update(skip_day=None, fails=0, until=0.0)       # (started by hand: what went wrong earlier is forgotten)
+    # A manual retry can follow a team edit. The portal checks the current lineup.
+    # Leave the claim count, automatic runs and any run already in progress alone.
+    if not (AUTORAID["on"] or GOTO["on"] or ENABLED or FARMING or GETO["on"] or QUEUE["on"] or REJOINING["on"]):
+        today = tower_today()
+        if today["tired"]:
+            today["tired"].clear()
+            tower_keep()
     start_preset("tower_now")
 
 def goto_run(hwnd, rect, in_champion=False):
@@ -15762,6 +17903,8 @@ def goto_run(hwnd, rect, in_champion=False):
             log("Go to gem spot: walking to the gem spot")
             if not focus(hwnd):
                 log("!! Go to gem spot: couldn't bring Roblox to the front")
+                return False
+            if not on_foot_for_walk(sct, hwnd, rect, "Go to gem spot"):
                 return False
             play_timed(GEM_WALK)
             # part 2: zoom all the way out (the game stops at its limit, so too many notches don't matter). The walk
@@ -15875,7 +18018,7 @@ def goto_retry(hwnd, rect, tries=3, in_champion=False):
             return True
         if attempt < tries:
             log(f"Go to gem spot: that didn't work out: doing the whole trip again ({attempt + 1}/{tries})")
-    log(f"!! Go to gem spot: didn't work {tries} times in a row: stopping here (send me the log / a video)")
+    log(f"!! Go to gem spot: failed {tries} times. Check Travel and your mount.")
     return False
 
 
@@ -15888,7 +18031,11 @@ def farm_webhook(cfg, hwnd, farm, title):
     r_secs = max(1.0, now - farm.get("round_t", now))
     t_secs = max(1.0, now - farm.get("start_t", now))
     afk = afk_mode()
-    rows = [f"🐜 Standing at the boss in **Ant Invasion** ({int(t_secs // 60)}m {int(t_secs % 60):02d}s)"] if afk else [
+    if afk:
+        spot = active_boss_spot()
+        place = BOSS_FARMS[spot][0]
+        icon = "🏜️" if spot == "desert_boss" else "🐜"
+    rows = [f"{icon} Standing at the boss in **{place}** ({int(t_secs // 60)}m {int(t_secs % 60):02d}s)"] if afk else [
             f"🏕 **{farm.get('round_camps', 0)}** camps · ⚔ **{farm.get('round_camps', 0) * 4}** kills this round "
             f"({int(r_secs // 60)}m {int(r_secs % 60):02d}s)"]
     base = farm.get("round_gems") if farm.get("round_gems") is not None else GEMS["start"]
@@ -16356,6 +18503,8 @@ def focus(hwnd):
     """Bring the Roblox window to the front (Windows only lets the foreground process do that: a synthetic Alt
     tap lifts the lock). True once it is in front."""
     check_stop()
+    if _peer_window(hwnd):
+        return False
     game, hwnd = hwnd, dock_top(hwnd)       # (v37: the docked game: its top-level window is the macro's)
     if user32.GetForegroundWindow() == hwnd:
         return dock_keyboard(game) if game != hwnd else True
@@ -16489,6 +18638,10 @@ def crash_watch():
     def main_hook(kind, value, tb):
         try:
             told(kind, value, tb)
+            if CRASH["file"] is not None and kind is not None and not issubclass(kind, (KeyboardInterrupt, SystemExit)):
+                # (told apart from "End task" in Task Manager, which writes nothing: see gamehub.crashed)
+                CRASH["file"].write(f"Fatal Python error: {kind.__name__}\n")
+                CRASH["file"].flush()
         except Exception:
             pass
         old_hook(kind, value, tb)
@@ -19052,6 +21205,10 @@ def holiday_recording_cut(text):
 
 
 def rec_cancel():
+    if (REC["armed"] or (None, None))[1] == "seven":
+        import seven_paths
+        seven_paths.halt(sys.modules[__name__])
+        return
     if REC["armed"]:
         REC.update(armed=None, on=False, last="cancelled")
         log("Recording cancelled: the part is as it was.")
@@ -19865,7 +22022,7 @@ PANEL_CHESTS = (("small", "Small chest", "After the boss: Results, then Retry. N
                 ("both", "Both chests", "After the boss E opens the chests (the Big chest takes a raid key)"))
 PANEL = {"state": "off", "id": None, "chan": None, "last": "", "sig": None, "edited": 0.0, "ask": False,
          "restart": False, "tried": 0.0}
-LOG_MINUTES = 30     # "Send log" on the panel: this much of the log (the window's Send log makes the long one)
+LOG_MINUTES = 12 * 60     # "Send log" on the panel: this much of the log (the window's Send log makes the long one)
 
 
 class WSClosed(Exception):
@@ -20073,7 +22230,7 @@ def panel_body(owner):
         {"type": 1, "components": [button("start", "\u25b6 Start", 3), button("pause", "\u23f8 Pause / Resume", 1),
                                    button("stop", "\u23f9 Stop", 4)]},
         {"type": 1, "components": [button("status", "Status", 2), button("shot", "Screenshot", 2),
-                                   button("log", f"Send log ({LOG_MINUTES} min)", 2),
+                                   button("log", PANEL_LOG_LABEL if rc_option("panel_hours") else "Send log / Enviar log (30 min)", 2),
                                    button("restart", "Restart Roblox", 4),
                                    button("reset", "Reset Character", 2)]},
         {"type": 1, "components": [{"type": 3, "custom_id": "xr:mode", "placeholder": "Switch mode\u2026",
@@ -20171,7 +22328,7 @@ def remote_start(what):
         raise ValueError("something is running: press Stop first")
     if ENABLED or FARMING:
         raise ValueError(("the raid macro" if ENABLED else "the gem farm") + " is on: press Stop first")
-    hwnd = find_roblox_window()
+    hwnd = manual_client()
     if not hwnd:
         raise ValueError("Roblox isn't open: press Restart Roblox, wait until the game is in, then Start")
     if what == "queue" and not queue_list(SHARED.get("cfg") or {}):
@@ -20200,7 +22357,7 @@ def remote_stop():
     """Stop whatever is running (the same as !stop). False if nothing was."""
     if not running_now():
         return False
-    log("Discord: stop asked: stopping. The macro is off.")
+    log("Discord: stop asked: stopping.")
     QUEUE["stop"] = QUEUE["on"]
     RESET["cancel"] = RESET["on"]
     STOP.set()
@@ -20241,6 +22398,8 @@ def restart_idle():
 def restart_idle_once():
     try:
         cfg = SHARED.get("cfg") or {}
+        if rc_option("verify_window"):
+            STOP.clear()
         old = find_roblox_window()
         place = window_place(old) if old else None
         log("Restart Roblox (asked in Discord): closing Roblox and opening your server again")
@@ -20253,14 +22412,23 @@ def restart_idle_once():
             # app's sign-in page four times in a row). Automatic is watched here as in a real rejoin: no Roblox
             # window after REJOIN_APP_AFTER seconds, or the app's sign-in page, and the other way is asked.
             log(f"Restart Roblox: opening your server {REJOIN_VIA.get(way, '')}")
-            STOP.clear()          # (nothing is running, see remote_restart: a stop left over from before isn't this one's)
+            if not rc_option("verify_window"):
+                STOP.clear()
             new, used = rejoin_auto_open(cfg, way, place, again=restart_again)
             if new:
+                if rc_option("verify_window"):
+                    if not step_window(new, rejoined=True, again=restart_again) or not rejoin_view(new, restart_again):
+                        return
                 rejoin_worked(cfg, used)
                 log("Restart Roblox: the game is in" + ("" if used == way else f" ({REJOIN_VIA.get(used, used)})"))
             return
         rejoin_open(cfg)
         t0 = time.monotonic()
+        if rc_option("verify_window"):
+            new = rejoin_wait_game(place, again=restart_again)
+            if new and step_window(new, rejoined=True, again=restart_again):
+                rejoin_view(new, restart_again)
+            return
         while place and time.monotonic() - t0 < 90:      # (the new window goes where the old one was)
             time.sleep(2.0)
             if restart_again():
@@ -20309,24 +22477,101 @@ def remote_restart():
     return "Restarting Roblox: your server opens again. Press Start when the game is in"
 
 
+# This applies to the Discord panel only. Dashboard reports retain their own limit.
+PANEL_LOG_LIMIT = 8 * 1024 * 1024
+PANEL_LOG_NAME = "XinRosa log 12h.txt"
+PANEL_LOG_LABEL = "Send log / Enviar log (12 h)"
+
+
 def recent_log(minutes=LOG_MINUTES):
-    """The last `minutes` of the log as a text file's bytes, private things taken out (like the window's Send log),
-    and how many lines that is."""
+    """Choose full timestamped entries before cleaning them. Include continuation lines."""
+    import io
+    now = time.time()
+    stamp = "%Y-%m-%d %H:%M:%S"
+    lo = time.strftime(stamp, time.localtime(now - minutes * 60))
+    hi = time.strftime(stamp, time.localtime(now))
+    records = io.StringIO()
+    count, keep = 0, False
+    header = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\]")
     try:
-        raw = LOG_FILE.read_bytes()[-1_500_000:]
-    except OSError:
+        with LOG_FILE.open("rb") as stream:
+            # Snapshot the length so a busy game cannot extend this request.
+            remaining = os.fstat(stream.fileno()).st_size
+            while remaining:
+                raw = stream.readline(remaining)
+                remaining -= len(raw)
+                if not raw:
+                    break
+                # An unfinished last entry can contain a partial secret.
+                if not raw.endswith(b"\n"):
+                    break
+                line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+                match = header.match(line)
+                if match:
+                    keep = lo <= match.group(1) <= hi
+                if keep:
+                    records.write(line + "\n")
+                    count += 1
+    except FileNotFoundError:
         return b"", 0
-    since = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - minutes * 60))
-    lines, keeping = [], False
-    for line in scrub(raw.decode("utf-8", errors="replace")).splitlines():
-        stamp = re.match(r"\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\]", line)
-        if stamp:
-            keeping = stamp.group(1) >= since
-        if keeping:
-            lines.append(line)
-    head = (f"XinRosa Macro log, the last {minutes} minutes, made {time.strftime('%Y-%m-%d %H:%M')}. "
-            "Private things are replaced by [words].\n\n")
-    return (head + "\n".join(lines) + "\n").encode("utf-8"), len(lines)
+    if not count:
+        return b"", 0
+    # Only this scrubbed text is eligible for either attachment.
+    data = scrub(records.getvalue())
+    data = re.sub(r"(?i)\bhttps?://[^\s<>]+", "[link]", data)
+    data = re.sub(r"(?i)(?<![\w.+-])[\w.+-]+@[\w.-]+\.[a-z]{2,}\b", "[email]", data)
+    data = re.sub(r"(?i)([a-z]:[\\/]users[\\/])[^\\/\r\n]+", r"\1[you]", data)
+    title = f"XinRosa Macro log  |  {lo} - {hi}\nPrivate details removed. Dados privados removidos.\n\n"
+    return (title + data).encode("utf-8"), count
+
+
+def panel_log_zip(data):
+    import io
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED, compresslevel=5) as logzip:
+        logzip.writestr(PANEL_LOG_NAME if rc_option("panel_hours") else "XinRosa log 30min.txt", data)
+    return ("XinRosa log 12h.zip" if rc_option("panel_hours") else "XinRosa log 30min.zip"), "application/zip", packed.getvalue()
+
+
+def panel_log_job():
+    try:
+        long = rc_option("panel_hours")
+        data, n = recent_log(720 if long else 30)
+        if not n:
+            return ("No log entries in the last 12 hours. Nenhum registro nas últimas 12 horas." if long else "No entries in the last 30 minutes. Nenhum registro nos últimos 30 minutos."), None
+        file = (PANEL_LOG_NAME if long else "XinRosa log 30min.txt", "text/plain; charset=utf-8", data)
+        if len(data) > PANEL_LOG_LIMIT:
+            file = panel_log_zip(data)
+        if not long:return "Last 30 minutes. Últimos 30 minutos.", file
+        return (f"Last 12 hours · Últimas 12 horas · {n} lines / linhas. "
+                "Private details removed. Dados privados removidos."), file
+    except Exception:
+        return "Could not prepare the log. Try again. Não foi possível preparar o log. Tente de novo.", None
+
+
+def panel_send_log(token, chan, d, text, file):
+    """Use a single attachment. Retry a file size rejection only with a smaller ZIP."""
+    path = f"/channels/{chan}/messages"
+    def send(message, part):
+        return discord_call(token, "POST", path,
+                            {"content": message, "allowed_mentions": {"parse": []}}, file=part)
+    limit = d.get("attachment_size_limit")
+    limit = min(PANEL_LOG_LIMIT, limit) if type(limit) is int and limit > 0 else PANEL_LOG_LIMIT
+    if not file:
+        return send(text, None)
+    for _ in range(2):
+        if len(file[2]) <= limit:
+            try:
+                return send(text, file)
+            except urllib.error.HTTPError as exc:
+                if exc.code != 413:
+                    raise
+                exc.close()
+        if file[1] == "application/zip":
+            break
+        file = panel_log_zip(file[2])
+    return send("Even the ZIP is too large. Use Dashboard > Send log. "
+                "Até o ZIP ficou grande demais. Use Dashboard > Send log.", None)
 
 
 def panel_action(what, values):
@@ -20416,13 +22661,8 @@ def panel_action(what, values):
                     else ("Can't see the Roblox window (closed or minimized).", None))
         return "Screenshot: posted below", job
     if what == "log":
-        def job():
-            data, n = recent_log()
-            if not n:
-                return f"Nothing was logged in the last {LOG_MINUTES} minutes.", None
-            return (f"The last {LOG_MINUTES} minutes of the log ({n} lines, private things taken out):",
-                    (f"XinRosa log last {LOG_MINUTES} min.txt", "text/plain; charset=utf-8", data))
-        return f"Log: the last {LOG_MINUTES} minutes, posted below", job
+        if not rc_option("panel_hours"):return "Preparing the last 30 minutes. Preparando os últimos 30 minutos.", panel_log_job
+        return "Preparing the last 12 hours. Preparando as últimas 12 horas.", panel_log_job
     return "Unknown button", None
 
 
@@ -20436,6 +22676,8 @@ def panel_click(token, chan, owner, d):
             return
         user = str(((d.get("member") or {}).get("user") or d.get("user") or {}).get("id") or "")
         answer = f"/interactions/{d['id']}/{d['token']}/callback"
+        if cid == "xr:log" and str(d.get("channel_id") or "") != str(chan):
+            return
         if user != owner:
             discord_call(token, "POST", answer, {"type": 4, "data": {"content": "This panel isn't yours.",
                                                                      "flags": 64}})
@@ -20452,6 +22694,8 @@ def panel_click(token, chan, owner, d):
                          sig=body["content"], edited=time.time())
         if job:
             text, file = job()
+            if cid == "xr:log":
+                return panel_send_log(token, chan, d, text, file)
             discord_call(token, "POST", f"/channels/{here}/messages",
                          {"content": text, "allowed_mentions": {"parse": []}}, file=file)
     except urllib.error.HTTPError as exc:
@@ -20689,17 +22933,128 @@ def make_report():
 
 # --- config and stats --------------------------------------------------------------------------------------------
 
-def load_user_config():
+_CONFIG_LOCK = threading.RLock()
+
+
+def _settings_io(operation):
+    for attempt in range(4):
+        try:
+            return operation()
+        except FileNotFoundError:
+            raise
+        except OSError:
+            if attempt == 3:
+                raise
+            time.sleep(0.05 * (attempt + 1))
+
+
+def _settings_text(path):
     try:
-        return json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        return _settings_io(lambda: path.read_text(encoding="utf-8-sig", errors="surrogateescape"))
+    except FileNotFoundError:
+        # A transient missing-file error is not first use.
+        try:
+            path.stat()
+        except FileNotFoundError:
+            return None
+        raise
+
+
+def _parse_settings(raw):
+    if raw is None:
+        return None
+    raw.encode("utf-8")  # Reject undecodable bytes even inside a quoted value.
+    user = json.loads(raw)
+    if not isinstance(user, dict):
+        raise ValueError("Expected settings")
+    json.dumps(user, allow_nan=False)
+    return user
+
+
+def _backup_settings():
+    try:
+        return _parse_settings(_settings_text(CONFIG_FILE.with_suffix(".json.bak")))
+    except (ValueError, RecursionError):
         return None
 
 
-def save_user_config(changes):
-    user = load_user_config() or {}
-    user.update(changes)
-    CONFIG_FILE.write_text(json.dumps(user, indent=2) + "\n", encoding="utf-8")
+def _read_settings():
+    raw = _settings_text(CONFIG_FILE)
+    if raw is None:
+        return _backup_settings()
+    try:
+        return _parse_settings(raw)
+    except (ValueError, RecursionError):
+        # A partial write must be stable across reads. I/O failures always escape
+        # this branch so a busy or inaccessible file cannot be quarantined.
+        time.sleep(0.10)
+        second = _settings_text(CONFIG_FILE)
+        if raw != second:
+            if second is None:
+                raise OSError("Settings changed")
+            return _parse_settings(second)
+        backup = _backup_settings()
+        restored = backup if backup is not None else {}
+        damaged = CONFIG_FILE.with_suffix(".json.damaged")
+
+        def quarantine():
+            if _settings_text(CONFIG_FILE) != raw:
+                raise OSError("Settings changed")
+            os.replace(CONFIG_FILE, damaged)
+
+        _settings_io(quarantine)
+        _write_settings(CONFIG_FILE, (json.dumps(restored, indent=2) + "\n").encode("utf-8"))
+        log("Settings were damaged. Restored the last good settings." if backup is not None else
+            "Settings were damaged. Starting with the default settings.")
+        return restored
+
+
+def load_user_config():
+    with _CONFIG_LOCK:
+        try:
+            return _read_settings()
+        except (OSError, ValueError, RecursionError):
+            try:
+                return _backup_settings()
+            except OSError:
+                return None
+
+
+def _write_settings(path, data):
+    # Keep the temporary file on this volume. Close it before the Windows rename.
+    fd, tmp = _settings_io(lambda: tempfile.mkstemp(dir=path.parent, prefix=".settings-", suffix=".tmp"))
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        _settings_io(lambda: os.replace(tmp, path))
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+def save_user_config(changes, *, remove=()):
+    def packed(values):
+        return (json.dumps(values, indent=2, allow_nan=False) + "\n").encode("utf-8")
+
+    try:
+        with _CONFIG_LOCK:
+            previous = _read_settings()
+            user = dict(previous or {})
+            user.update(changes)
+            for key in remove:
+                user.pop(key, None)
+            data = packed(user)
+            # Local only. Never include either file in diagnostics or releases.
+            _write_settings(CONFIG_FILE.with_suffix(".json.bak"), packed(previous) if previous is not None else data)
+            _write_settings(CONFIG_FILE, data)
+            return True
+    except (OSError, ValueError, TypeError, RecursionError):
+        log("!! Settings could not be saved. Check the settings file and try again.")
+        return False
 
 
 def load_stats():
@@ -21317,6 +23672,8 @@ def screen_disconnect(sct, rect):
 
 def kill_roblox(hwnd):
     """Close that one Roblox window's program (not any other Roblox you have open)."""
+    if _peer_window(hwnd):
+        return
     pid = wintypes.DWORD()
     user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
     handle = kernel32.OpenProcess(0x0001, False, pid.value)   # PROCESS_TERMINATE
@@ -21355,6 +23712,8 @@ def window_place(hwnd):
 
 def window_put(hwnd, place):
     """Put a window back where `place` says: the same screen and size (maximized again if it was)."""
+    if SIDE.get("layout") is not None:
+        return
     if not hwnd or not place or DOCK.get("on"):     # (v37: with the dock on, the dock takes the new window in)
         return
     x, y, w, h, zoomed = place
@@ -21372,6 +23731,61 @@ def window_put(hwnd, place):
 REJOIN_APP_AFTER = 15.0   # v36: the browser way: Roblox not open this long after the link -> the Roblox app is asked
 
 
+def rejoin_visible(hwnd, rect):
+    """A foreground window can still be covered by another window pinned on top."""
+    return bool(rect and ((rect["width"], rect["height"]) == FIXED_SIZE or usable_client(hwnd, rect))
+                and foreground_roblox() == hwnd and client_rect(hwnd) == rect
+                and is_uncovered(hwnd, rect))
+
+
+def rejoin_view(hwnd, again=None):
+    """Acquire the newly launched client without typing or clicking into another app."""
+    started = mono()
+    warned = False
+    restoring = False
+    while mono() - started < 25:
+        check_stop()
+        if QUEUE.get("on") and QUEUE.get("stop"):
+            raise Stopped()
+        if again and again():
+            return None
+        windows = find_roblox_windows()
+        if hwnd not in windows:
+            return None
+        ignored = REJOIN.get("other_windows")
+        if ignored and (hwnd in ignored[0] or client_pid(hwnd) in ignored[1]):
+            return None
+        top = dock_top(hwnd)
+        if user32.IsIconic(top):
+            user32.ShowWindow(top, SW_RESTORE)
+            pause(.2)
+            continue
+        if foreground_roblox() != hwnd:
+            if not restoring:
+                log("Rejoin: bringing Roblox to the front before checking the game.")
+                restoring = True
+            # Use window activation only. No Alt taps, clicks or permanent topmost flag.
+            user32.BringWindowToTop(top)
+            user32.SetForegroundWindow(top)
+            if foreground_roblox() != hwnd:
+                user32.SwitchToThisWindow(top, True)
+            pause(.15)
+        if foreground_roblox() == hwnd:
+            rect = step_window(hwnd, again=again)
+            if not rect:
+                return None
+            if rejoin_visible(hwnd, rect):
+                if restoring or warned:
+                    log(f"Rejoin: Roblox is in front and visible at {rect['width']}x{rect['height']}.")
+                return rect
+        if not warned and mono() - started >= 5:
+            log("!! Rejoin: Roblox is covered. Bring it to the front or move the window over it. Retrying.")
+            warned = True
+        pause(2 if warned else .5)
+    log("!! Rejoin: Roblox is still covered. Retrying without sending game input.")
+    return None
+
+
 def rejoin_wait_game(place=None, fallback=None, signin=None, again=None):
     """After opening the server: the Roblox window, then the game loaded (its Travel button on the left).
     Returns the window, or None (not in after 4 minutes, or Roblox said it can't join).
@@ -21387,7 +23801,7 @@ def rejoin_wait_game(place=None, fallback=None, signin=None, again=None):
     while mono() - t0 < 90:
         if again is not None and again():
             return None
-        hwnd = find_roblox_window()
+        hwnd = joining_client()
         if hwnd:
             break
         if fallback is not None and mono() - t0 >= REJOIN_APP_AFTER:
@@ -21403,22 +23817,42 @@ def rejoin_wait_game(place=None, fallback=None, signin=None, again=None):
         log("!! Rejoin: Roblox didn't open")
         return None
     pause(2.0)
-    window_put(find_roblox_window() or hwnd, place)
+    # Another player may still be appearing or closing. Keep the same
+    # deadline and do not restore placement on the wrong process.
+    while not joining_client() and mono() - t0 < 90:
+        if again and again():
+            return None
+        pause(.5)
+    hwnd = joining_client()
+    if not hwnd:
+        return None
+    window_put(hwnd, place)
+    verify = rc_option("verify_window")
     with mss.MSS() as sct:
         while mono() - t0 < 240:
             pause(3.0)
             if again is not None and again():
                 return None
-            hwnd = find_roblox_window()
+            hwnd = joining_client()
             if not hwnd:
                 continue
-            if user32.IsIconic(hwnd):
+            if verify:
+                # Desktop capture sees the covering app, not the game under it. Do not count
+                # time spent restoring visibility as a failed game load or restart a healthy client.
+                rect = rejoin_view(hwnd, again)
+                if rect is None:
+                    continue
+                # The load deadline includes blocked attempts.
+            elif user32.IsIconic(hwnd):
                 user32.ShowWindow(hwnd, SW_RESTORE)    # (Account Manager starts it minimized)
                 pause(1.0)
-            rect = client_rect(hwnd)
+            if not verify:
+                rect = client_rect(hwnd)
             if rect is None:
                 continue
             middle = screen_middle(sct, rect)
+            if verify and not rejoin_visible(hwnd, rect):
+                continue
             bad = disconnect_in(middle)
             if bad:
                 log(f"!! Rejoin: Roblox says: {bad}")
@@ -21433,9 +23867,11 @@ def rejoin_wait_game(place=None, fallback=None, signin=None, again=None):
                 signin = None
                 continue
             if travel_button_seen(sct, rect):
-                if place and window_place(hwnd) != place:
+                if not verify and place and window_place(hwnd) != place:
                     window_put(hwnd, place)    # (Roblox sometimes sizes itself again while loading)
                 pause(3.0)                  # (a moment more: the character can move)
+                if verify and not rejoin_visible(hwnd, rect):
+                    continue
                 return hwnd
     log("!! Rejoin: the game didn't finish loading")
     return None
@@ -21615,8 +24051,15 @@ class Runner:
         self.last_look = None
 
     def window(self):
-        if self.hwnd is None or not user32.IsWindowVisible(self.hwnd):
+        pinned = QUEUE.get("client") if QUEUE.get("on") else None
+        if (not self.hwnd or (pinned and pinned != self.hwnd) or _peer_window(self.hwnd)
+                or not user32.IsWindowVisible(self.hwnd)):
             self.hwnd = find_roblox_window()
+        # Avoid enumerating the desktop on every frame of a raid.
+        if self.hwnd and (getattr(self, "_observed", None) != self.hwnd
+                          or mono() - self._observed_at >= 1):
+            _remember_peers(self.hwnd, find_roblox_windows())
+            self._observed, self._observed_at = self.hwnd, mono()
         return self.hwnd
 
     def execute(self, actions, rect):
@@ -21688,7 +24131,15 @@ class Runner:
             elif kind == "segments":        # (v70: the new raid layout's segments; the brain goes on at the boss)
                 job = action[1]
                 try:
-                    job["got"] = seg_raid_run(self.hwnd, rect, job["raid"])
+                    if job.get("late_room"):
+                        # Hand recovery back to the waiting queue. Never make the main worker wait on itself.
+                        SEG_RUN.update(forfeit=False, exit_failed=False, confirm_missed=False)
+                        job["got"] = False
+                        with mss.MSS() as s9:
+                            outcome = late_room_exit(s9, self.hwnd, rect, job["late_room"], "Raid macro")
+                        SEG_RUN.update(forfeit=outcome == "room_retry", exit_failed=outcome == "load_rejoin")
+                    else:
+                        job["got"] = seg_raid_run(self.hwnd, rect, job["raid"])
                 finally:
                     brain_ = SHARED.get("brain")
                     if brain_ is not None:
@@ -22865,6 +25316,30 @@ def holiday_bar_now():
         return None
 
 
+HOLIDAY_F7_SEEN = {"n": 0, "blind": 0}
+
+
+def holiday_started(obs, brain):
+    """The raid macro (F7) was already on when you went into the Holiday Raid by hand (a member's log, Dec 23: "Holiday
+    Raid has no path for the game's new raid layout": it stood there). Only Holiday shows 1/9. Require two consecutive
+    reads, or six when a normal raid was named recently."""
+    hud = obs.hud or {}
+    area, title = hud.get("area"), hud.get("title")
+    # With a recent raid name, keep normal ticks running while confirming 1/9.
+    named = brain.raid_seen in logic.RAID_ORDER and mono() - (brain.raid_seen_at if brain.raid_seen_at is not None else -1e9) < 90
+    by_hand = (brain.raid_entered is None and brain.stage is None
+               and not QUEUE["on"] and not AUTORAID["on"] and not REJOINING["on"])
+    hit = by_hand and area and tuple(area) == (1, HOLIDAY_AREAS)
+    # A PC that can't read the small area number: "Raid - Segment 1" is up, and the raid you picked is the Holiday Raid.
+    blind = by_hand and not named and not area and title and tuple(title) == ("segment", 1) and raid_choice()[0] == "holiday"
+    HOLIDAY_F7_SEEN["n"] = HOLIDAY_F7_SEEN["n"] + 1 if hit else 0
+    HOLIDAY_F7_SEEN["blind"] = HOLIDAY_F7_SEEN["blind"] + 1 if blind else 0
+    if HOLIDAY_F7_SEEN["n"] < (6 if named else 2) and HOLIDAY_F7_SEEN["blind"] < 6:
+        return "look" if hit and not named else None
+    HOLIDAY_F7_SEEN.update(n=0, blind=0)
+    return "go"
+
+
 def name_carry(brain):
     """The macro is being turned off in the middle of a raid whose name it knows: remembered, so on again within
     two minutes plays the same raid."""
@@ -23278,7 +25753,7 @@ def look_inner(sct, runner, brain, cfg, shot=False):
     hwnd = runner.window()
     if hwnd is None:
         return None, None, None, None
-    rect = client_rect(hwnd)
+    rect = step_window(hwnd) if ENABLED else client_rect(hwnd)
     if rect is None:
         return None, None, None, None
     if (rect["width"], rect["height"]) != FIXED_SIZE and mono() - FIXED["checked"] > 5 and fixed_wanted():
@@ -23419,6 +25894,18 @@ def look_inner(sct, runner, brain, cfg, shot=False):
         hud, hud_lines = read_hud(img)
         if bar_area_due(brain, hud, gate):            # (v41: Marines' area counter under the sparkle)
             hud, hud_lines = bar_area_text(img, hud, hud_lines)
+    if (rc_option("raid_entry") and brain.stage is None and getattr(brain, "leave_fn", None)
+            and loaded is not False and not gate and not after and not cards):
+        # The first look after the queue hands over can miss the same title as the launch screen.
+        if (not hud.get("title") and brain.entered_at is not None and READER["use"] == "fast"
+                and not logic.has_phrase(lines, "starting in", .8) and not loading_img(img)):
+            slower, words = read_hud(img, read=standard_lines, fast=False)
+            if slower.get("title") and slower["title"][0] == "segment":
+                hud, hud_lines = slower, words
+        if hud.get("title") and hud["title"][0] == "segment" and not hud.get("area"):
+            room = holiday_bar_shapes(img)[1] or pin_pill_area(img)
+            if room:
+                hud = dict(hud, area=room)
     if loaded is not None:
         hud["loaded"] = loaded
     if after and window_up is not None and PICS["since"] is not None:
@@ -29293,6 +31780,55 @@ def _defense_events():
         _, score, _, (x,y) = cv.minMaxLoc(cv.matchTemplate(area,tile,cv.TM_CCOEFF_NORMED))
         return score,x+x1,y+y1
 
+    def close_x(v, x1, y1, x2, y2):
+        # A window is only as wide as its cards, so its X has no fixed place.
+        # After a click the X can stay a little bigger. Its middle looks the
+        # same on every background. Returns the middle of the X.
+        core=v.refs["cross"][9:29,8:28]
+        found=(0.,0,0)
+        for size in (1.,1.12):
+            tile=core if size==1. else cv.resize(core,None,fx=size,fy=size,interpolation=cv.INTER_LINEAR)
+            score,x,y=locate(v,tile,x1,y1,x2,y2)
+            if score>found[0]:
+                found=(score,x+tile.shape[1]//2,y+tile.shape[0]//2)
+        score,x,y=found
+        v.cross_score=score
+        if score<.80:
+            return None
+        red=v.pic[max(0,y-18):y+19,max(0,x-18):x+18].astype(np.int16)
+        if ((red[:,:,2]-red[:,:,1]>55)&(red[:,:,2]>119)).sum()<450:
+            return None
+        return x,y
+
+    CARD_ROWS={6:(-277,-166,-56,55,166,276),5:(-221,-110,0,111,222),4:(-166,-55,55,166),
+               3:(-111,0,111),2:(-55,55),1:(0,)}
+
+    def card_row(v, cx, y):
+        # The X follows the width of the row: 345 px from the middle with six
+        # cards, 55.5 px less for each card fewer.
+        away=v.deploy_cross-cx
+        count=round(6-(345-away)/55.5)
+        if 4<=count<=6 and abs(345-55.5*(6-count)-away)<=14:
+            return CARD_ROWS[count]
+        if not 140<=away<=215:
+            return None
+        # Small windows all have the same width. Count the cards themselves:
+        # each is a wide block of picture with a plain dark gap on both sides.
+        if cx<185 or cx+186>v.gray.shape[1] or y<30 or y+31>v.gray.shape[0]:
+            return None
+        busy=(v.gray[y-30:y+31,cx-185:cx+186].std(axis=0)>9).astype(np.uint8)[None]
+        busy=cv.morphologyEx(busy,cv.MORPH_CLOSE,np.ones((1,7),np.uint8))[0]
+        edge=np.flatnonzero(np.diff(np.r_[0,busy,0].astype(np.int8)))
+        spans=[(a,b) for a,b in zip(edge[::2],edge[1::2]) if b-a>=60]
+        # Two portraits joined across a gap are not a single centered card.
+        if any(b-a>120 for a,b in spans):
+            return None
+        blocks=[(a+b)//2-185 for a,b in spans]
+        offsets=CARD_ROWS.get(len(blocks),())
+        if len(blocks)<=3 and offsets and all(abs(a-b)<=10 for a,b in zip(blocks,offsets)):
+            return offsets
+        return None
+
     def guard_controls(v):
         # Closing a panel must not depend on reading the count, lane or cards.
         if v.wave_visible() or v.reset_menu() or v.respawn_dialog():
@@ -29304,21 +31840,16 @@ def _defense_events():
             # A damaged guard title may have been the very thing that failed.
             # Require both button shapes in the same panel before using Back.
             score,x,y=locate(v,back_text,0,0,1280,720)
-            if score>.74 and v.at("cross",x+300,y-208,8)>.76:
+            if score>.74 and close_x(v,x+298,y-210,x+338,y-170):
                 return ("deploy",None,(x+28,y+10))
             return None
         if deploy:
             a,b = tx,ty
-            lo,hi = 365,500
+            lo,hi = 240,500
         else:
             a,b = px,py
             lo,hi = 145,263
-        score,x,y = v.match("cross",a+lo,b-18,a+hi,b+75)
-        cross = None
-        if score>=.71:
-            red = v.pic[y:y+37,x:x+36].astype(np.int16)
-            if ((red[:,:,2]-red[:,:,1]>55)&(red[:,:,2]>119)).sum()>75:
-                cross=(x+18,y+18)
+        cross = close_x(v,a+lo,b-18,a+hi,b+75)
         back = None
         if deploy:
             score,x,y=locate(v,back_text,a+20,b+130,a+246,b+362)
@@ -29341,9 +31872,11 @@ def _defense_events():
         if v.match("digits_"+str(number),left+181,top-5,left+273,top+37)[0]<.78:
             v.explain("unclear guard count",f"expected {number-1}/{number}")
             return None
-        if v.at("cross",left+405,top+6,9)<.73:
+        cross=close_x(v,left+253,top+5,left+498,top+46)
+        if not cross:
             v.explain("missing close button","could not verify guard panel")
             return None
+        v.deploy_cross=cross[0]
         return left+133,top+15
 
     def guard_panel(v):
@@ -29398,18 +31931,22 @@ def _defense_events():
                 v.explain("unexpected lane or count",v.deploy_detail)
                 return None
             cx,top=v.deploy_center,menu[3]
-            offsets=(-277,-166,-56,55,166,276)
         else:
             header=deploy_top(v,n)
             if not header:
                 return None
             cx,top=header
-            offsets=(-221,-110,0,111,222)
         y=top+80
+        offsets=card_row(v,cx,y)
+        if not offsets:
+            v.explain("unclear cards","could not count the champions in the window")
+            return None
+        # A post does not show its own first guard on the second pass.
+        reserves=len(offsets)+(n>3)
         row=[((cx+dx,y),card_check(v,cx+dx,y,n==1)) for dx in offsets]
         # The current post's first unit is absent on the second pass.
         # More clear slots than possible means the labels are still loading.
-        if sum(reason=="free" for _,reason in row)>7-n:
+        if sum(reason=="free" for _,reason in row)>reserves+1-n:
             row=[(point,"status count inconsistent" if why=="free" else why) for point,why in row]
         return row
 
@@ -29422,7 +31959,7 @@ def _defense_events():
     def vacant_outpost(v):
         # Only use an actual empty silhouette and its Deploy caption.
         score,ox,oy=v.match("out_word",0,0,1280,600)
-        if score<=.75 or v.at("cross",ox+189,oy+9,7)<=.76:
+        if score<=.75 or not close_x(v,ox+188,oy+8,ox+228,oy+48):
             return None
         label=v.refs["out_slot"][113:142,13:108]
         score,dx,dy=locate(v,label,ox-18,oy+129,ox+160,oy+212)
@@ -29516,7 +32053,7 @@ def _defense_events():
         bridge_chest=bridge_chest,
         in_reach=in_reach,
         gem_popup=gem_popup,
-        gem_total=gem_total, crystal_total=crystal_total,
+        gem_total=gem_total, crystal_total=crystal_total, balance_digits=balance_digits,
         retry=retry,
         plumes=plumes,
         new_smoke=new_smoke,
@@ -29558,6 +32095,7 @@ def _defense_events():
         lamp_chest=lamp_chest,
         guard_panel=guard_panel,
         guard_controls=guard_controls,
+        close_x=close_x,
         guard_row=guard_row,
         short_left=short_left,
         aim=aim,
@@ -29720,7 +32258,9 @@ def _defense_runtime():
             # house and distant gate then have a different size and position.
             if "wide_house" not in self.refs:
                 return False
-            house=self.match("wide_house",897,70,1097,270)[0]
+            house,x,y=self.match("wide_house",897,70,1097,270)
+            if house>=.70 and abs(x-929)<=8 and abs(y-95)<=8:
+                return True
             if house<.78:
                 return False
             gate=self.match("wide_gate",542,143,733,262)[0]
@@ -29971,10 +32511,11 @@ def _defense_runtime():
             top = y+13
             center=x+{"left":113,"right":117,"center":129}[lane]
             self.deploy_center=center
-            cross = self.at("cross",center+327,top-8,7)
-            if cross < .79:
-                self.explain("missing close button", f"{lane} at y={top}, X score {cross:.3f}")
+            cross = events.close_x(self,center+130,top-10,center+365,top+31)
+            if not cross:
+                self.explain("missing close button", f"{lane} at y={top}, X score {self.cross_score:.2f}")
                 return None
+            self.deploy_cross = cross[0]
             x += self.refs["title_"+lane].shape[1]+10
             if not 52 <= x-center <= 86 or not 307 <= center <= 973:
                 self.explain("unexpected title position", f"{lane} at x={x}, y={top}")
@@ -30177,6 +32718,8 @@ def _defense_runtime():
             self.pid = self.win.pid(hwnd)
             if not self.pid or not self.win.player(self.pid):
                 raise InterruptedError("Open the Roblox player first.")
+            if rc_option("verify_window") and not step_window(hwnd):
+                raise InterruptedError("Roblox window changed.")
             if self.win.foreground() != hwnd:
                 self.refocus()
             self.check()
@@ -30188,6 +32731,8 @@ def _defense_runtime():
             win = self.win
             x,y,width,height = win.box(self.hwnd)
             if (width,height) != (1280,720):
+                if globals().get("SIDE",{}).get("layout") is not None:
+                    raise InterruptedError("Use windowed Roblox with a 1280 x 720 game area.")
                 outer = w.RECT()
                 if (not win.outer(self.hwnd,c.byref(outer)) or win.zoomed(self.hwnd)
                         or (outer.bottom-outer.top == height and outer.right-outer.left == width)):
@@ -30532,6 +33077,12 @@ def _defense_runtime():
                 else:
                     raw.tap("m")
             city = steady(raw, city_choice, 3)
+            if not city and rc_option("search_travel") and raw.look().match("travel_title",12,45,308,165)[0] > .76:
+                raw.stop_check()
+                live = client_rect(raw.hwnd)
+                if live and foreground_roblox() == raw.hwnd and scroll_travel_list(live,80):
+                    raw.pause(.4)
+                    city = steady(raw, city_choice, 3)
             if not city:
                 if not attempt and city_hud(raw.look()):
                     continue
@@ -30543,6 +33094,13 @@ def _defense_runtime():
             raw.click(icon)
             if not landed(raw, 38):
                 raise Halt("Could not confirm the Defense landing.")
+            if rc_option("walk_on_foot") or rc_option("verify_window"):
+                raw.stop_check()
+                live = client_rect(raw.hwnd)
+                if live is None or not on_foot_for_walk(raw.sct, raw.hwnd, live, "Defense"):
+                    raise UnclearView("Checking the Defense landing on foot.")
+                if rc_option("verify_window"):
+                    raw.fit()
             # Wait for the Mount label, so the four dashes always start on foot.
             if not steady(raw, city_on_foot, 6):
                 if not attempt:
@@ -30590,11 +33148,20 @@ def _defense_runtime():
     class LateSpawn(Halt):
         """A confirmed start took longer than the normal loading window."""
 
+    def in_lobby(v):
+        # The Travel button never shows inside a run. An ignored Play Solo click, a
+        # server move or a Reconnect can leave the player here: start again from it.
+        return city_hud(v) and not v.menu_open() and not inside(v)
+
+    def watch_connection():
+        return bool((SHARED.get("cfg") or {}).get("rejoin_on") or DEFENSE.get("queued") or DEFENSE.get("on"))
+
     def await_screen(raw):
         raw.release()
         raw.log("Waiting for Defense or Run Over. No movement sent.")
         previous=None
-        checked=raw.now()
+        checked=began=raw.now()
+        lobby=0
         while True:
             raw.pause(.4)
             v=raw.look()
@@ -30609,7 +33176,12 @@ def _defense_runtime():
             if state and state==previous:
                 return state
             previous=state
-            if raw.now()-checked>=5 and (SHARED.get("cfg") or {}).get("rejoin_on"):
+            lobby=lobby+1 if not state and in_lobby(v) else 0
+            if lobby>=8:
+                raise Halt("Back in the lobby.")
+            if raw.now()-began>=240:
+                raise Halt("Defense did not come up.")
+            if raw.now()-checked>=5 and watch_connection():
                 checked=raw.now()
                 if disconnect_in(read_lines(v.pic[144:576,256:1024])):
                     raise Halt("Roblox connection lost.")
@@ -30760,7 +33332,9 @@ def _defense_runtime():
             def home(v):
                 return v.opening_spawn() if first else self.home_view(v)
             def sword(v):
-                if home(v):
+                # The spawn was confirmed just now. The light of the champions
+                # can cover the road again, the game controls stay readable.
+                if v.game(first) or (first and v.countdown()):
                     status = v.sword()
                     return "off" if status is False else "on" if status else None
             if self.wait(sword, 4, "Cannot see the Auto Attack sword.") == "off":
@@ -30833,6 +33407,9 @@ def _defense_runtime():
             until = raw.now()+9.
             previous = None
             attempts = clear = 0
+            def near(a,b):
+                # The X can grow by a few pixels under the mouse.
+                return a==b or bool(a and b and abs(a[0]-b[0])<=4 and abs(a[1]-b[1])<=4)
             while raw.now()<until:
                 v=raw.look()
                 if events.retry(v):
@@ -30853,14 +33430,16 @@ def _defense_runtime():
                         return
                 else:
                     clear=0
-                if buttons and buttons==previous:
+                if (buttons and previous and buttons[0]==previous[0]
+                        and near(buttons[1],previous[1]) and buttons[2]==previous[2]):
                     kind,cross,back=buttons
                     # Back may return to Outpost, which has its own X.
-                    target=back if back and (not cross or attempts%2) else cross
+                    use_back=bool(back and (not cross or attempts%2))
+                    target=back if use_back else cross
                     raw.hover(target)
                     # Re-read after moving the cursor. Never click into gameplay.
                     fresh=events.guard_controls(raw.look())
-                    if fresh and fresh[0]==kind and target in fresh[1:]:
+                    if fresh and fresh[0]==kind and (fresh[2]==target if use_back else near(target,fresh[1])):
                         raw.click_hovered(target)
                         attempts+=1
                         raw.log("Closing "+kind+" with "+("Back." if target==back else "X."))
@@ -30895,6 +33474,7 @@ def _defense_runtime():
             all_assigned=None
             attempt=None
             previous={}
+            last_width=None
             until=io.now()+5.5
             while io.now()<until:
                 v=io.look()
@@ -30905,10 +33485,19 @@ def _defense_runtime():
                     all_assigned=None
                     io.pause(.13)
                     continue
+                # Even when one point overlaps, a changed row needs fresh evidence.
+                if len(row)!=last_width:
+                    previous={}
+                    all_assigned=None
+                    last_width=len(row)
                 if all(reason.startswith("Move from ") for _,reason in row):
                     if all_assigned is None:
                         all_assigned=io.now()
                     elif io.now()-all_assigned>=.6:
+                        # No free champion is left. The next Reinforcements card
+                        # allows one more look, not every hunt.
+                        self.capacity=min(self.capacity,n-1)
+                        io.log("All champions are already guarding. Skipping further guard trips until Reinforcements.")
                         break
                 else:
                     all_assigned=None
@@ -30935,6 +33524,8 @@ def _defense_runtime():
                 fresh=io.look()
                 check=events.guard_row(fresh,lane,n)
                 reason=(dict(check).get(ready,"row moved") if check else fresh.deploy_reason)
+                if check and len(check)!=len(row):
+                    reason="card count changed"
                 if reason=="free" and not same_card(fresh,ready,reference):
                     reason="card changed"
                 if reason!="free":
@@ -31705,7 +34296,7 @@ def _defense_runtime():
                         return closed
                     return raw.look()
             if (raw.now()-self.last_active>4 and raw.now()-self.disconnect_check>5
-                    and not getattr(raw,"held",()) and (SHARED.get("cfg") or {}).get("rejoin_on")):
+                    and not getattr(raw,"held",()) and watch_connection()):
                 self.disconnect_check=raw.now()
                 if disconnect_in(read_lines(v.pic[144:576,256:1024])):
                     raise Halt("Roblox connection lost.")
@@ -33258,6 +35849,7 @@ def _defense_runtime():
             announced=False
             seen_card=False
             next_dismiss=start
+            lobby=0
             while True:
                 raw.pause(.20)
                 v=raw.look()
@@ -33274,6 +35866,9 @@ def _defense_runtime():
                     continue
                 if not v.wave_visible() and not v.countdown():
                     previous=None
+                    lobby=lobby+1 if in_lobby(v) else 0
+                    if lobby>=15:
+                        raise Halt("Back in the lobby.")
                     if now >= next_dismiss and v.menu_open():
                         # Cancel a leftover overlay after an interrupted action.
                         if steady(raw,lambda f:f.menu_open(),.65):
@@ -33297,7 +35892,7 @@ def _defense_runtime():
                             raw.log(str(error))
                         next_dismiss=raw.now()+1.
                         continue
-                    if now-checked>=5 and (SHARED.get("cfg") or {}).get("rejoin_on"):
+                    if now-checked>=5 and watch_connection():
                         checked=now
                         if disconnect_in(read_lines(v.pic[144:576,256:1024])):
                             raise Halt("Roblox connection lost.")
@@ -33305,6 +35900,7 @@ def _defense_runtime():
                         raw.log("Still watching for Defense or Run Over. No movement sent.")
                         warned=True
                     continue
+                lobby=0
                 unknown=self.last_active=now
                 if v.wave_visible() and not v.menu_open():
                     try:
@@ -33361,7 +35957,7 @@ def _defense_runtime():
             self.resume_lookout = False
             old = self.hunt
             next_menu = next_check = raw.now()
-            homes = 0
+            homes = lobby = 0
             while True:
                 raw.pause(.22)
                 v = raw.look()
@@ -33375,7 +35971,11 @@ def _defense_runtime():
                     v = self.observe(v)
                     if not v.wave_visible():
                         homes = 0
+                        lobby = lobby+1 if in_lobby(v) else 0
+                        if lobby >= 15:
+                            raise Halt("Back in the lobby.")
                         continue
+                    lobby = 0
                     homes = homes+1 if self.home_view(v) and v.spawn_mount() is False else 0
                     if homes >= 2:
                         return "home"
@@ -33784,6 +36384,7 @@ class DefenseStats:
     """App-session totals. A passive reader, independent of chest route decisions."""
     def __init__(self):
         self.lock = threading.Lock()
+        self.boost = 0
         self.runs = self.chests = self.gems = self.best = 0
         self.elapsed = 0.
         self.since = self.owner = None
@@ -33816,12 +36417,19 @@ class DefenseStats:
         # Diagnostics only. A spawn can never add gems or increment a chest total.
         self.close_hunt()
         self.hunt_note = (hunt.wave, hunt.expected, self.chests, time.monotonic()+72.)
+        self.hunt = hunt
 
     def close_hunt(self):
         if self.hunt_note is None:
             return
         wave, expected, before, _ = self.hunt_note
         self.hunt_note = None
+        seen = expected - getattr(getattr(self, "hunt", None), "remaining", expected)
+        if seen > self.chests-before:
+            # The reward text confirmed it, the balance did not. Count the chest, never guess its gems.
+            log(f"Defense | Wave {wave}. {seen} gem chest(s) confirmed by the reward text, "
+                f"{self.chests-before} by the blue balance.")
+            self.chests = before+seen
         short = expected - (self.chests-before)
         if short > 0:
             # Use the regular log, never the Defense step shown on the dashboard.
@@ -33879,6 +36487,34 @@ class DefenseStats:
             self.failed = True
             log("Defense stats paused for this run. " + type(exc).__name__)
 
+    def chest_like(self, delta):
+        boost, chests = self.boost, self.payout(delta)
+        self.boost = boost
+        return chests > 0
+
+    def payout(self, delta):
+        """How many chests this settled gain paid (0 = none). 1,000 / 3,500 / 5,000 gems, times a gem boost."""
+        note = self.hunt_note
+        if delta is None or delta <= 0:
+            return 0
+        if note is None:
+            return 1 if delta in (1000,3500,5000) else 0
+        wave, expected, before, _ = note
+        base = 1000 if wave < 10 else 3500 if wave < 20 else 5000
+        room = expected-(self.chests-before)
+        if room <= 0:
+            return 0
+        if self.boost and room >= 2 and delta == round(2*base*self.boost):
+            return 2
+        if delta in (1000,3500,5000) and delta <= base:
+            self.boost = 1
+            return 1
+        # Boosts and passes come in steps of 5 percent. Digits still rolling never settle on one.
+        if base <= delta <= 10*base and delta*20 % base == 0:
+            self.boost = delta/base
+            return 1
+        return 0
+
     def record(self, now, number, total, countdown=False, crystals=None):
         with self.lock:
             if self.since is None:
@@ -33908,7 +36544,7 @@ class DefenseStats:
             # Keep the first reading through a short bounce, but never credit
             # the overshoot itself or a number that returns to the baseline.
             if (self.pending is not None and self.balance is not None
-                    and self.pending-self.balance in (1000,3500,5000)
+                    and self.chest_like(self.pending-self.balance)
                     and 0 < total-self.pending < 250 and now-self.first_seen < 3):
                 return
             if total != self.pending:
@@ -33916,12 +36552,13 @@ class DefenseStats:
                 return
             # Watch the settled blue balance. Ignore rolling digits and reward echoes.
             delta = total-self.balance if self.balance is not None else None
-            payout = delta in (1000,3500,5000)
-            stable = .35 if delta is None else .65 if payout else 2.5
+            likely = self.chest_like(delta)
+            stable = .35 if delta is None else .65 if likely else 2.5
             if now-self.first_seen < stable:
                 return
-            if payout:
-                self.chests += 1
+            paid = self.payout(delta) if likely else 0
+            if paid:
+                self.chests += paid
                 self.gems += delta
             # A different sustained change sets a new baseline without credit.
             self.balance, self.pending = total, None
@@ -34042,6 +36679,8 @@ def defense_session(mode, hwnd, inside=False, resume=None, still_idle=None):
                     game.resume_schedule = resume
                 if not inside:
                     inside = mode.entry_state(game) == "inside"
+                    if not inside and not main_team_ready(hwnd, client_rect(hwnd), "Defense"):
+                        raise mode.Halt("The Main team is not back on yet.")
                 if inside:
                     game.log("Taking over the current Defense run.")
                     game.takeover = True
@@ -34077,8 +36716,15 @@ def defense_session(mode, hwnd, inside=False, resume=None, still_idle=None):
             if reason:
                 cfg = SHARED.get("cfg") or {}
                 reconnect = SHARED.get("defense_rejoin")
-                if not (cfg.get("rejoin_on") and cfg.get("rejoin_link") and reconnect):
-                    retry("Disconnected. Waiting for Roblox or Auto Rejoin.")
+                if not (cfg.get("rejoin_on") and rejoin_uri(cfg.get("rejoin_link", "")) and reconnect):
+                    if DEFENSE.get("queued"):
+                        # The Queue owns this step. It rejoins with the link, else with Roblox's Reconnect.
+                        log("Defense | Disconnected. The Queue reconnects.")
+                        return "farm_disconnect"
+                    if not local_recovery(hwnd, allow_exit=False):
+                        retry("Disconnected. Waiting for Roblox or Auto Rejoin.")
+                    inside = False
+                    still_idle = None
                     continue
                 DEFENSE["step"] = "Reconnecting to Defense"
                 log("Defense | " + DEFENSE["step"])
@@ -34094,7 +36740,7 @@ def defense_session(mode, hwnd, inside=False, resume=None, still_idle=None):
                 AUTO_GAME.pop("gate", None)
             elif hwnd not in find_roblox_windows():
                 # A player can reopen the client manually while we are waiting.
-                windows = find_roblox_windows()
+                windows = [h for h in find_roblox_windows() if not _peer_window(h)]
                 if len(windows)==1:
                     hwnd = windows[0]
                     DEFENSE.update(hwnd=hwnd)
@@ -34102,7 +36748,7 @@ def defense_session(mode, hwnd, inside=False, resume=None, still_idle=None):
             retry("Connection check failed. " + type(exc).__name__)
 
 
-def start_defense(inside=False):
+def start_defense(inside=False, resume_hwnd=None):
     """Reserve the main loop for Defense. It owns the movement keys until it exits."""
     with DEFENSE_LOCK:
         if not SHARED.get("ready"):
@@ -34112,7 +36758,7 @@ def start_defense(inside=False):
                 or F7_PRESSED.is_set() or FARM_PRESSED.is_set() or REJOIN.get("pending")
                 or PANEL.get("restart") or COMMANDS):
             raise ValueError("Stop the current action before starting Defense.")
-        hwnd = foreground_roblox() or find_roblox_window()
+        hwnd = (foreground_roblox() or find_roblox_window()) if inside else (resume_hwnd or manual_client())
         if not hwnd:
             raise ValueError("Open Roblox first.")
         STOP.clear()
@@ -34132,6 +36778,25 @@ def run_defense():
         log("Defense | " + DEFENSE["step"])
 
 
+def manual_raid_hint(observation, brain):
+    started = SHARED.get("manual_hint_at")
+    if started is None:return
+    if not ENABLED or any(x.get("on") for x in (QUEUE,AUTORAID,DEFENSE,PTEST)):
+        SHARED.pop("manual_hint_at",None)
+        return
+    hud=getattr(observation,"hud",None) or {}
+    if (hud.get("title") or hud.get("area") or hud.get("cards_pic") or brain.run_started is not None
+            or any(logic.has_phrase(observation.lines, label,.85) for label in
+                   ("choose a card","fight boss","raid completed","leave run")) if observation is not None else False):
+        SHARED.pop("manual_hint_at",None)
+        return
+    if mono()-started>=10:
+        SHARED.pop("manual_hint_at",None)
+        key=keep(hotkey_name("autoraid"))
+        log(f"!! No raid detected. Start a raid first or use {key} (Auto Raid) to enter automatically. / "
+            f"Nenhuma incursão detectada. Inicie uma incursão ou use {key} (Auto Raid) para entrar automaticamente.")
+
+
 def main():
     global ENABLED, PROMPT_ON
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -34141,6 +36806,8 @@ def main():
     if CRASH["file"] is None:
         crash_watch()         # (v37: errors and hard crashes into the log; see there)
     prepare_console()
+    if os.environ.pop("XR_HUB_NOTICE", ""):
+        log("!! Game Hub unavailable. Anime Champions X opened. Trying again next start.")
     upgraded = farm_mode_upgrade(load_user_config() or {})
     if upgraded:
         save_user_config(upgraded)
@@ -34169,11 +36836,18 @@ def main():
             log("V34: the Queue page's switch \"In a Gem farm step, go to Geto every time he is back\" was switched "
                 "off: your queue has no Geto step. From now on it follows your steps (on when you add a Geto step).")
     threading.Thread(target=exe_refresh, daemon=True, name="exe-icon").start()
-    cfg = logic.merged_config(load_user_config())
+    raw_settings = load_user_config()
+    initial = raw_settings if isinstance(raw_settings, dict) else {}
+    revised = logic.release_switches(initial)
+    # A temporarily unreadable config is not an empty profile to overwrite.
+    if revised and (isinstance(raw_settings, dict) or not CONFIG_FILE.exists()):
+        try:
+            save_user_config(revised)
+        except OSError:
+            log("!! Settings were busy. Using raid and farm defaults for this run.")
+    cfg = logic.merged_config({**initial, **revised})
     for raid in logic.RAID_PATH_KEYS:
         note_old_pick(cfg, raid)
-    if load_user_config() is None:
-        CONFIG_FILE.write_text('{\n  "walk_scale": 1.0\n}\n', encoding="utf-8")  # only YOUR settings; the rest is built in
     brain = logic.Brain(cfg)
     brain.stay_fn = stay_choice          # (v28: "Stay and Retry" when the hour's wins are used: F4 / F7 only)
     runner = Runner()
@@ -34207,6 +36881,7 @@ def main():
         elif name == "Update":
             log(f"Update check: {text}")
     SHARED["ready"] = True
+    restart_guard()
     set_title()
     threading.Thread(target=watch_f7, daemon=True, name="F7").start()
     threading.Thread(target=autoclicker, daemon=True, name="autoclick").start()
@@ -34216,6 +36891,7 @@ def main():
 
     def switch(on):
         global ENABLED
+        HOLIDAY_F7_SEEN.update(n=0, blind=0)
         bar_now = None
         if (on and brain.raid_entered is None and not QUEUE["on"] and not AUTORAID["on"] and not REJOINING["on"]
                 and not name_holiday() and not (GOTO["on"] or FARMING or GETO["on"])):
@@ -34247,7 +36923,17 @@ def main():
             return
         ENABLED = on
         STOP.clear()
+        if not on and SHARED.get("seven_boss"):
+            import seven_paths
+            take = SHARED.pop("seven_boss")
+            seven_paths.alert(sys.modules[__name__], take, take.result(False))
+        SHARED.pop("manual_hint_at",None)
+        if on and (SHARED.get("cfg") or {}).get("raid_hint") and not QUEUE.get("on") and not AUTORAID.get("on"):
+            SHARED["manual_hint_at"]=mono()
         if on:
+            if (SHARED.get("cfg") or {}).get("farm_team_on") and not QUEUE.get("on") and not AUTORAID.get("on"):
+                log(f"!! The gem farm team (team {SHARED['cfg']['farm_team_on']}) can still be on. "
+                    "Put your Main team on in the game.")
             webhook_on()
             brain.raid_seen = None
             brain.reset_run()
@@ -34255,7 +36941,7 @@ def main():
             brain.last_results_at = None  # (time spent OFF isn't part of raids per hour)
             brain.known_at = None
             name_apply(brain)   # (v46: a raid started by hand: its name, as seen while the macro was off)
-            mine = foreground_roblox()
+            mine = QUEUE.get("client") or foreground_roblox()
             start_window(mine or find_roblox_window())      # (v32: the one window size; v43: side by side)
             if mine:
                 runner.hwnd = mine  # the Roblox window you were in when you pressed F7
@@ -34322,6 +37008,7 @@ def main():
         FARMING = on
         STOP.clear()
         was_afk = afk_mode()
+        stopped_name = farm_name() if was_afk and not on else None
         if not on:
             PILL_BASE["pink"] = None     # (the street's "In combat" calibration is only for that view)
             street_mode(False)           # (End / the queue were on the street farm: back to the mode picked for F6)
@@ -34335,7 +37022,7 @@ def main():
                         prog_t=None, last_i=None, pill_ok=None, ban={}, bars_ever=False, label_ok=None,
                         label_tries=0, glow_ok=None, glow_miss=0)
             gems_reset()
-            mine = foreground_roblox()
+            mine = QUEUE.get("client") or foreground_roblox()
             start_window(mine or find_roblox_window())      # (v32: the one window size; v43: side by side)
             runner.hwnd = mine or None
             mode = cfg.get("farm_mode", "sway")
@@ -34380,7 +37067,7 @@ def main():
                 gained = GEMS["last"] - GEMS["start"]
                 log(f"💎 Gems this farm: +{gained:,} in {mins:.0f}m (about {gained * 60 / max(mins, 0.1):,.0f}/h)")
             if was_afk:
-                log(f"{farm_name()} is OFF after {(mono() - farm.get('start_t', mono())) / 60:.0f} minutes.")
+                log(f"{stopped_name} is OFF after {(mono() - farm.get('start_t', mono())) / 60:.0f} minutes.")
             elif cfg.get("farm_mode", "sway") in ("camps3", "camps4", "points"):
                 log(f"{farm_name()} is OFF after {farm.get('n', 0)} camps.")
             else:
@@ -34444,9 +37131,19 @@ def main():
 
     SHARED["defense_rejoin"]=defense_rejoin
 
+    def trip_reconnect(hwnd):
+        REJOIN["last_ok"] = False
+        rejoin_now("Trip recovery", hwnd, planned=True, queue=True)
+        return runner.hwnd if REJOIN.get("last_ok") else None
+
+    SHARED["holiday_reconnect"] = trip_reconnect
+    SHARED["gem_reconnect"] = trip_reconnect
+
     def rejoin_steps(reason, hwnd=None, planned=False, raid=False, depth=0, queue=False, defense=False):
         """Wait the time you set, close that Roblox, open your server again (3 tries), then carry on: the gem farm
         does the trip and farms; the raid bot waits for a raid (or, if you chose it, the gem farm instead)."""
+        # The client we are leaving cannot supply any part of the new raid's bar.
+        fresh_room_bar()
         wait = 3.0 if planned else max(5.0, float(cfg.get("rejoin_wait", 120) or 120))
         uri = rejoin_uri(cfg.get("rejoin_link", ""))
         was_raid = ENABLED or raid      # (raid: disconnected during F4's way into a raid)
@@ -34457,38 +37154,51 @@ def main():
             if not defense:
                 rejoin_webhook(cfg, "Disconnected", f"{reason}\nRejoining in {wait:.0f}s", 0xFF6B6B, hwnd)
         if not uri:
-            log("!! Rejoin: the server link in Tune isn't one I can open: rejoin it yourself")
-            if defense:
-                return None
-            (switch if was_raid else farm_switch)(False)
-            return
-        new = None
-        place = window_place(hwnd or find_roblox_window()) or REJOIN.get("place")
+            log("!! Rejoin: no server link. Checking Roblox Reconnect.")
+            while not local_recovery(hwnd, allow_exit=False):
+                check_stop()
+                if defense or queue:
+                    return None
+                pause(15)
+            new = hwnd
+        else:
+            new = None
+        owned = (QUEUE.get("client") if queue else None) or (getattr(runner, "hwnd", None) if not (queue or defense) else None) or hwnd
+        windows = find_roblox_windows()
+        if not owned or _peer_window(owned):
+            eligible = [h for h in windows if not _peer_window(h)]
+            owned = eligible[0] if len(eligible) == 1 else None
+        _remember_peers(owned, windows)
+        owner_pid = client_pid(owned)
+        peers = set(windows) - {owned}
+        peer_pids = {pid for pid in map(client_pid, peers) if pid}
+        place = window_place(owned) if owned and owned not in peers else None
+        place = place or REJOIN.get("place")
         if place:
             REJOIN["place"] = place          # (where your Roblox window was: the new one goes there too)
         attempt = 0
-        while True:                      # it never gives up: 3 quick tries, then every 2, 4, 6... 10 minutes
+        while not new:                   # it never gives up: 3 quick tries, then every 2, 4, 6... 10 minutes
             attempt += 1
             HEALTH["rejoin_tries"] += 1
             pause(wait if attempt == 1 else 30.0 if attempt <= 3 else min(600.0, 120.0 * (attempt - 3)))
-            old = find_roblox_window()
-            if defense and old:
-                # Never close an unrelated game window.
-                if attempt==1 and (old!=hwnd or foreground_roblox()!=hwnd):
-                    return None
-                if len(find_roblox_windows())>1:
-                    log("Defense | Multiple clients open. Rejoin cancelled.")
-                    return None
-                check_stop()
-            if queue:
-                if QUEUE["stop"]:
-                    raise Stopped()
-                if old and len(find_roblox_windows()) > 1:
-                    log("Queue: multiple Roblox windows open. Waiting for one window before rejoining.")
-                    return
+            check_stop()
+            windows = find_roblox_windows()
+            # Only a client selected before losing focus may be closed.
+            old = owned if owned in windows and not _peer_window(owned) else None
+            if old and owner_pid and client_pid(old) != owner_pid:
+                old = None
+            if defense and attempt == 1 and old and foreground_roblox() != old:
+                return None
+            if old and owner_pid and any(h != old and client_pid(h) == owner_pid for h in windows):
+                log("!! Rejoin: two windows share one process. Close the extra window. Retrying safely.")
+                continue
+            peers.update(h for h in windows if h != old)
+            peer_pids.update(pid for pid in (client_pid(h) for h in windows if h != old) if pid)
             if old:
+                check_stop()
                 kill_roblox(old)
                 pause(4.0)
+            owned = owner_pid = None
             way = rejoin_way(cfg, attempt)       # (v40: Automatic = the Roblox app, then your browser)
             used = {"way": way}
             log(f"Rejoin: opening your server {REJOIN_VIA.get(way, '')} (try {attempt})")
@@ -34518,8 +37228,23 @@ def main():
                     rejoin_open(cfg, "browser")
                     used["way"] = "browser"
 
-                new = rejoin_wait_game(place, fallback={"browser": via_app, "app": via_browser}.get(way),
-                                       signin=not_signed_in if way == "app" else None)
+                REJOIN["other_windows"] = (peers, peer_pids)
+                try:
+                    new = rejoin_wait_game(place, fallback={"browser": via_app, "app": via_browser}.get(way),
+                                           signin=not_signed_in if way == "app" else None)
+                    owned = joining_client()
+                    owner_pid = client_pid(owned)
+                    if new and (new in peers or client_pid(new) in peer_pids or _peer_window(new)):
+                        new = None
+                    if new and peers and new not in find_roblox_windows():
+                        log("Rejoin: the new client disappeared. Leaving other windows alone.")
+                        return None
+                finally:
+                    REJOIN.pop("other_windows", None)
+            if new and rc_option("verify_window"):
+                if not step_window(new, rejoined=True) or not rejoin_view(new):
+                    log("Rejoin: the Roblox window changed. Checking again.")
+                    new = None
             if new:
                 rejoin_worked(cfg, used["way"])
                 break
@@ -34541,12 +37266,22 @@ def main():
                 return None
             (switch if was_raid else farm_switch)(False)
             return
+        check_stop()
         log("Rejoined" + (f" (try {attempt})" if attempt > 1 else ""))
+        if QUEUE.get("on"):
+            QUEUE["client"] = new
+        side_now(new, "rejoin")          # v43: place the new game before taking the final client rectangle
+        rect = client_rect(new)
+        if rc_option("verify_window"):
+            rect = rejoin_view(new)
+            if rect is None:
+                return
+        else:
+            focus(new)
+        check_stop()
         HEALTH["rejoins"] += 1
         runner.hwnd = new
-        side_now(new, "rejoin")          # (v43: the new Roblox window next to the macro's again, if switched on)
-        focus(new)
-        rect = client_rect(new)
+        _remember_peers(new, find_roblox_windows())
         if defense:
             check_stop()
             log("Rejoined. Returning to Defense Mode.")
@@ -34564,27 +37299,59 @@ def main():
             # back into a raid by itself (like F4): Curse City on your tier, T, then the raid bot carries on
             raid, tier, raid_name = played_raid(brain) or raid_choice(cfg)   # (v28: the one it was playing)
             rejoin_webhook(cfg, "Rejoined", f"Back in. Going into {raid_name} Tier {tier}.", 0x7EE081, new)
-            log(f"Rejoined: going into {raid_name} Tier {tier} (like F4)")
-            ok = enter_raid(new, rect, raid, tier, others=raid_fallbacks(raid, cfg)) if rect else False
-            brain.reset_run()
-            brain.run_started = None
-            brain.known_at = None
-            if ok and not ENABLED:
-                switch(True)
-            if not ok:
-                now_rect = client_rect(find_roblox_window() or new) or rect
-                why = None
-                if now_rect:
-                    with mss.MSS() as s8:
-                        why = screen_disconnect(s8, now_rect)
-                if why and depth < 2:
-                    log("!! Rejoin: disconnected again on the way into the raid: rejoining again")
-                    rejoin_now(why, new, raid=True, depth=depth + 1)
-                    return
-                log("!! Rejoin: couldn't get into a raid: the raid macro is off")
-                rejoin_webhook(cfg, "Could not enter a raid", "Rejoined, but getting into the raid failed. "
-                               "The macro is off.", 0xFF6B6B, find_roblox_window())
+            if raid == "holiday":
+                check_stop()
                 switch(False)
+                log("Rejoined. Auto raid will handle Holiday Raid.")
+                start_auto_raid_test(by_hand=False)
+                return
+            log(f"Rejoined: going into {raid_name} Tier {tier} (like F4)")
+            for attempt in range(3):
+                check_stop()
+                try:
+                    rect = step_window(new)
+                    old_missing = RAID_GONE.get("t")
+                    ok = enter_raid(new, rect, raid, tier, others=raid_fallbacks(raid, cfg)) if rect and focus(new) else False
+                    # Only this entry can report no alternative. An old rotation
+                    # notice must not turn a failed load into a farming handoff.
+                    missing = (not ok and RAID_GONE.get("raid") == raid
+                               and RAID_GONE.get("t") != old_missing)
+                    if ok in ("out", "skipped") or missing:
+                        check_stop()
+                        if ok != "out" and rect:
+                            raid_menu_close(new, rect, "Raid macro")
+                        check_stop()
+                        if not brain.raids_out():
+                            brain.raids_back = logic.next_hour()
+                        why = "Raid limit reached" if ok == "out" else "No raid available"
+                        log(f"Rejoined. {why}. Auto raid will continue until raids are back.")
+                        switch(False)
+                        start_auto_raid_test(played=(raid, tier), by_hand=False)
+                        return
+                    if ok and ok not in ("room_retry", "load_rejoin"):
+                        brain.reset_run()
+                        brain.run_started = None
+                        brain.known_at = None
+                        if not ENABLED:
+                            switch(True)
+                        return
+                    if ok == "load_rejoin":
+                        break
+                    if ok != "room_retry" and rect:
+                        with mss.MSS() as s8:
+                            if screen_disconnect(s8, rect):
+                                break
+                        raid_menu_close(new, rect)
+                except Stopped:
+                    raise
+                except Exception as exc:
+                    log(f"!! Rejoin: raid entry unclear ({type(exc).__name__}).")
+                if attempt < 2:
+                    log("Rejoin: couldn't enter the raid. Trying the same raid again.")
+                    pause(5 * (attempt + 1))
+            check_stop()
+            log("!! Rejoin: raid entry still unavailable. Reconnecting to try again.")
+            REJOIN["pending"] = "Raid did not finish loading"
             return
         if not street:
             log(f"Rejoined: a gem farm started with {keep(hotkey_name('farm'))} (Gem farm here) can't go back by "
@@ -34596,11 +37363,8 @@ def main():
         if was_raid:
             switch(False)
         rejoin_webhook(cfg, "Rejoined", "Back in. Going to the gem spot, then farming.", 0x7EE081, new)
-        ok = gem_trip(new, rect, in_champion=True) if rect else False    # (a rejoin spawns you in Champion City)
-        if not ok:
-            log("!! Rejoin: couldn't get to the gem spot: farm off")
-            farm_switch(False)
-            return
+        recover_gem_trip(new, True, after_rejoin=True)
+        check_stop()
         if not FARMING:
             farm_switch(True)
         farm.update(ci=0, last_i=None, prog_t=None)
@@ -34617,6 +37381,10 @@ def main():
                     last_key, last_t, told = None, mono(), False
                     continue
                 afk = FARMING and afk_mode()     # (the Ant Invasion farm has no camps to count: its gems going up)
+                if afk and farm_blue_enabled() and GEMS.get('fails',0)>=3:
+                    # Unknown is not zero. The actual disconnect detector is separate.
+                    last_key,last_t,told=None,mono(),False
+                    continue
                 key = (bool(ENABLED), brain.runs, farm.get("n", 0), farm.get("resets", 0),
                        GEMS.get("last") if afk else None)
                 if key != last_key:
@@ -34646,6 +37414,7 @@ def main():
                 log(f"(stuck check: {exc})")
 
     threading.Thread(target=stuck_watch, daemon=True, name="stuck").start()
+    threading.Thread(target=keep_run_awake, daemon=True, name="awake").start()
 
     def trip_or_rejoin(hwnd, rect):
         """The trip back to the gem spot (reset / something's off). If Roblox is disconnected (its box is up) or the
@@ -34663,7 +37432,7 @@ def main():
             if why:
                 rejoin_now(why, hwnd)
                 return
-        if gem_trip(hwnd, rect, who=farm_name()):
+        if (recover_gem_trip(hwnd,who=farm_name()) if rc_option("retry_trips") else gem_trip(hwnd, rect, who=farm_name())):
             farm.update(ci=0, last_i=None, prog_t=None, pill_ok=None, label_ok=None, label_tries=0, glow_ok=None,
                         glow_miss=0, ban={})      # (a new view: what can be read in it is learnt again)
             return
@@ -34688,7 +37457,7 @@ def main():
             time.sleep(1)
             return
         check_stop()
-        rect = client_rect(hwnd)
+        rect = step_window(hwnd)
         if rect is None:
             time.sleep(1)
             return
@@ -34701,7 +37470,7 @@ def main():
         moved = None
         with mss.MSS() as s5:
             gems_tick(s5, rect)
-            moved = moved_tick(now)              # (v45: still at the boss? told by the gems coming in)
+            moved = moved_tick(now, s5, rect)              # (v45: still at the boss? told by the gems coming in)
             if now - farm.get("afk_check", 0.0) > 30.0:
                 farm["afk_check"] = now
                 spot_afk = afk_screen_spot(s5, rect)
@@ -34732,13 +37501,16 @@ def main():
             farm["wh_last"] = mono()
         elif mono() - farm["wh_last"] >= every:
             farm["wh_last"] = mono()
-            farm_webhook(cfg, hwnd, farm, "Gem farm \u00b7 " + BOSS_FARMS.get(gem_spot(), BOSS_FARMS["ant_boss"])[0])
+            farm_webhook(cfg, hwnd, farm, "Gem farm \u00b7 " + active_boss_name())
         pause(1.0)
 
     def moved_said(what, hwnd, rect):
         """v45: what moved_tick found, said in the log and in Discord; "trip": back to the boss (the queue's gem
         step does that trip itself, it has the keyboard and mouse there)."""
         rate, base = MOVED.get("rate") or 0.0, MOVED.get("base") or 0.0
+        if what == "boost":
+            log(f"{farm_name()}: gem boost ended. Using the new normal rate ({base:,.0f}/h). Staying at the boss.")
+            return
         if what == "back":
             log(f"{farm_name()}: back at the boss, the gems come in as before ({rate:,.0f} an hour)")
             return
@@ -34779,11 +37551,13 @@ def main():
             time.sleep(1)
             return
         check_stop()
+        if rc_option("verify_window") and not step_window(hwnd):
+            return
         if not focus(hwnd):
             log("!! Couldn't bring the Roblox window to the front")
             time.sleep(1)
             return
-        rect = client_rect(hwnd)
+        rect = step_window(hwnd)
         if rect is None:
             time.sleep(1)
             return
@@ -34823,6 +37597,7 @@ def main():
                     return
         # (no gems for 4 minutes while the street farm runs: something's wrong; reset)
         if (street_farm and GEMS.get("start") is not None and GEMS.get("up_t")
+                and (not farm_blue_enabled() or GEMS.get("fails",0)<3)
                 and mono() - GEMS["up_t"] > 240):
             log(f"!! {farm_name()}: no gems for 4 minutes: something's off, resetting (Champion City > Curse City > "
                 "gem spot)")
@@ -35384,6 +38159,8 @@ def main():
     with mss.MSS() as sct:
         while True:
             try:
+                if finish_queue_stop(switch, farm_switch):
+                    continue
                 session_clock()         # (v42: session time runs while anything runs, see session_clock)
                 if DEFENSE["on"]:
                     if QUEUE["on"]:
@@ -35392,6 +38169,15 @@ def main():
                     elif DEFENSE["on"]:
                         run_defense()
                     continue
+                if SHARED.get("seven_ready"):
+                    import seven_paths
+                    seven_paths.handoff(sys.modules[__name__], brain, switch)
+                    continue
+                if SHARED.get("seven_boss"):        # (the boss of a recorded raid)
+                    import seven_paths
+                    if seven_paths.watch(sys.modules[__name__], sct):
+                        switch(False)
+                        continue
                 while COMMANDS:
                     run_command(COMMANDS.popleft())
                 if F7_PRESSED.is_set():
@@ -35459,7 +38245,10 @@ def main():
                                       or PICS.get("live") else cfg["tick"])
 
                 obs, rect, img, both = look(sct, runner, brain, cfg)
-                if rejoin_on():
+                if SHARED.get("manual_hint_at") is not None:
+                    try:manual_raid_hint(obs, brain)
+                    except Exception:SHARED.pop("manual_hint_at",None)
+                if rejoin_on() and not SHARED.get("seven_boss"):
                     rw = find_roblox_window()
                     if rejoin_check(rw, sct, rect if obs is not None else (client_rect(rw) if rw else None)):
                         continue
@@ -35471,6 +38260,15 @@ def main():
                 if obs.hud.get("title") or not PICS.get("live"):
                     # (v32: the picture looks don't read the top bar: the window keeps showing the last one read)
                     SHARED["hud"], SHARED["hud_t"] = obs.hud, mono()
+                hol = holiday_started(obs, brain)
+                if hol == "look":
+                    continue
+                if hol:
+                    log(f"{keep(hotkey_name('raid'))}: this is the Holiday Raid (its top bar says area 1/9): its own "
+                        "path is played.")
+                    switch(False)
+                    threading.Thread(target=holiday_test, kwargs={"inside": True}, daemon=True, name="autoraid").start()
+                    continue
                 raid_gems_tick(obs.lines, brain, obs.size, img)
                 before = brain.runs
                 actions = brain.tick(obs)
@@ -35479,7 +38277,7 @@ def main():
                 if brain.stage is not None and ITEMS["due"] is not None:
                     items_off()                 # (v49: the next raid is on: the last one's Items window isn't waited for)
                 stage_wait_told(brain)          # (v33: one line on how the change to stage 2 / 3 went)
-                if getattr(brain, "out_at", None) is not None:
+                if getattr(brain, "out_at", None) is not None and not SHARED.get("seven_boss"):
                     brain.out_at = None
                     if not QUEUE["on"]:       # (in the queue the raid step just ends and the next step goes on)
                         # the raid macro on its own (F7): from here on it is Auto raid's loop: the gem farm until
@@ -35601,6 +38399,11 @@ def main():
                         keep_shot("after_victory", img)
                     if getattr(brain, "banner_now", False):
                         keep_shot("countdown", img)
+                if brain.runs > before and SHARED.get("seven_boss"):
+                    import seven_paths
+                    seven_paths.completed(sys.modules[__name__], brain)
+                    switch(False)
+                    continue
                 runner.execute(actions, rect)
                 auto_verify_due(sct, rect, brain, actions)      # (the Auto button, looked at again after part 1)
             except Stopped:

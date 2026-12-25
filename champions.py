@@ -788,6 +788,19 @@ class Stopped(BaseException):
     """F7 was pressed while ON: stop what's being done right away. (A BaseException so nothing swallows it.)"""
 
 
+class YetiTime(Stopped):
+    """v79: it is xx:55, King Yeti is on and what is running isn't over: let go like at a stop, then the Queue goes on."""
+
+
+YETI_BREAK = {"thread": None, "hold": False}       # (the thread that is let go: the Queue's, or Defense's (F3))
+
+
+def yeti_break():
+    if YETI_BREAK["thread"] is not None and not YETI_BREAK["hold"] and YETI_BREAK["thread"] == threading.get_ident():
+        if yeti_force():
+            raise YetiTime()
+
+
 STOP = threading.Event()
 F7_PRESSED = threading.Event()
 DEFENSE = {"on": False, "queued": False, "hwnd": None, "step": ""}
@@ -1167,6 +1180,7 @@ def toggle_pause():
 def check_stop():
     if STOP.is_set() or QUEUE.get("stop"):
         raise Stopped()
+    yeti_break()
     while PAUSE["on"]:               # paused: wait right here (Stop still works)
         time.sleep(0.02)
         if STOP.is_set() or QUEUE.get("stop"):
@@ -11875,6 +11889,8 @@ def holiday_auto_watch(hwnd, rect, plan):
                         stopping = "new Holiday day"
                     elif not game_auto_on() or TIER_SWAP["on"]:
                         stopping = "settings changed"
+                    elif yeti_due():
+                        stopping = "King Yeti comes"
                     elif mono() - plan["started"] >= limit - safety or (
                             mono() - last_read > 10 and panel["left"] is not None and panel["left"] <= HOLIDAY_KEEP):
                         stopping = "checking wins at the gate"
@@ -11920,7 +11936,7 @@ def holiday_auto_session(hwnd, rect, tier, inside=False):
     old_key = QUEUE.get("raid_key")
     try:
         while game_auto_on() and not (STOP.is_set() or QUEUE.get("stop")):
-            if not inside and holiday_done():
+            if not inside and (holiday_done() or yeti_due()):
                 return True
             rect = client_rect(hwnd) or rect
             HOLIDAY_GATE["none"] = False
@@ -13293,7 +13309,7 @@ def holiday_raids_loop(hwnd, rect, tier, losses_most, raids, streak):
         streak = 0 if won else streak + 1
         small = not holiday_chest_walk() or HOLIDAY_RUN["no_chest"]    # (no chest opened by hand: the Results button)
         out = bool(losses_most) and streak >= losses_most
-        swap = bool(TIER_SWAP["on"]) and not out
+        swap = (bool(TIER_SWAP["on"]) or yeti_due()) and not out      # (v79: Return, then to King Yeti)
         with mss.MSS() as s9:
             then = holiday_after(s9, rect, results_button=won and small, lost=not won,
                                  give_up="tier" if swap else "unlock" if won and game_auto_on() else out,
@@ -13337,6 +13353,10 @@ def holiday_session(hwnd, rect, step=False):
         how, raids = holiday_raids(hwnd, rect, tier, losses_most=HOLIDAY_LOSSES)
         agains = 0
         while how in ("forfeit", "tier"):
+            if how == "tier" and yeti_due():
+                log("Auto raid: the Holiday Raid goes on after King Yeti")
+                with mss.MSS() as s9:
+                    return holiday_landing(s9, client_rect(hwnd) or rect, "Auto raid")
             if how == "tier":
                 # v66: the tier was changed on the Discord panel: Return was clicked; in again with the new tier
                 tier = raid_tier("holiday")
@@ -15851,6 +15871,358 @@ def president_now():
         STOP.clear()
 
 
+# --- King Yeti (v79): the boss of Christmas Day, every full hour for one day -----------------------------------------
+# XinRosa, Dec 25 08:16: "King Yeti, its a limited time boss. spawns every hour. The event only lasts for a day"; 09:22: "the
+# macro needs to wait prior at xx:55, since this is limited event". Her videos of 09:00 and 10:00 (the second one: the
+# macro's own first visit), on her PC's clock:
+#   - xx:58:46 "Something is moving inside the blizzard. Enter if you dare!": his tornado next to the snowman in Champion City
+#     opens. The Travel menu says "??? Closes in 1:37" (before that "??? Arrives in 31:33": the moment HE comes, a minute
+#     after the opening). xx:59:46 he comes, "King Yeti Closes in 0:38"; xx:00:46 the tornado closes.
+#   - walking into it is enough (no E): the loading screen, then his arena, also before he is there.
+#   - the way there: Travel, Champion City, its Upgrades icon, and from the hall her recording of 09:28 (6 s, on foot).
+#   - in the arena W for 4.07 s (her recording) ends in the middle, in front of him. "0/12M", a clock from 9:30.
+#   - "King Yeti has fallen!", a chest where he died, and 28 s after his death the game opens it by itself: back in
+#     Champion City with "Boss Rewards!" and Click to continue (her words, 10:07: "you dont need to pick up chest it auto
+#     picks it up, and loot team doesnt work there").
+YETI_LOOKS = {"key": "yeti", "name": "King Yeti", "word": "king yeti", "soft": True}
+YETI_INFO = {"kills": 0, "done": None, "forced": None, "busy": False, "tries": (None, 0), "next": None}
+YETI_END = 1798264180           # Dec 26 2026, 05:49:40 UTC: "Christmas Day, live, ends in"
+YETI_LEAD = 900                 # from xx:45 on nothing new is started (10:09: "xx:45 till yeti, that time is only for yeti")
+YETI_FORCE = 300                # xx:55 and something is still running: it is left with Forfeit (10:10: "just a fallback okay")
+YETI_LATE = 25                  # later than this after the full hour no trip to him is started
+YETI_GO, YETI_CLOSES = -52, 46  # the trip to the Upgrades hall starts 52 s before the full hour (the tornado is open since
+#                                 xx:58:46 then; 10:11: "That was perfect timing to go in"); it closes 46 s after it
+YETI_COMES = -14                # he comes 14 s before the full hour, his tornado opens YETI_ALONE before that
+YETI_ALONE = 60
+YETI_VISITS = 4                 # a visit that ends before he is there (a disconnect) is started again, this often at most
+YETI_WALK = [[0.0, "s", 2.734], [0.003, "a", 2.716], [3.15, "s", 2.585], [5.826, "a", 0.243]]     # (from the Upgrades hall)
+YETI_PUSH = "waswdswda"         # ... and when that ends just beside it: short steps around, until the tornado takes it in
+YETI_IN = [[0.0, "w", 4.074]]   # (in his arena: in front of him)
+YETI_TRIES = 5                  # walks into the tornado while it is open
+YETI_FIGHT = 700                # his arena's own clock is 9:30, and he comes up to a minute after the way in
+YETI_GONE = 75                  # no health bar and no rewards for this long: it is over without them
+
+
+def yeti_on(cfg=None):
+    cfg = cfg if cfg is not None else (SHARED.get("cfg") or {})
+    return bool(cfg.get("yeti_on")) and time.time() < YETI_END
+
+
+def yeti_hour(now=None):
+    """The full hour (epoch seconds) of the King Yeti that is on now or comes within YETI_LEAD, or None."""
+    now = time.time() if now is None else now
+    hour = int(now // 3600) * 3600
+    into = now - hour
+    hour = hour + 3600 if into >= 3600 - YETI_LEAD else hour if into < YETI_LATE else None
+    return hour if hour is not None and hour <= YETI_END else None
+
+
+def yeti_due(cfg=None):
+    """King Yeti is switched on and it is time for him (from xx:45 until he was visited). Only while the Queue's loop (F4,
+    F5) or Defense (F3) runs: those go to him."""
+    if not (QUEUE.get("on") or DEFENSE.get("on")) or QUEUE.get("once") or YETI_INFO["busy"] or not yeti_on(cfg):
+        return False
+    hour = yeti_hour()
+    return hour is not None and YETI_INFO["done"] != hour
+
+
+def yeti_late():
+    """He is due and it is xx:55: what is still running is left now."""
+    hour = yeti_hour()
+    return hour is not None and hour - YETI_FORCE <= time.time() < hour + YETI_LATE and yeti_due()
+
+
+def yeti_force():
+    """yeti_late, once an hour, and never in the middle of a rejoin (see yeti_break)."""
+    return yeti_late() and YETI_INFO["forced"] != yeti_hour() and not REJOINING["on"] and not REJOIN.get("pending")
+
+
+def yeti_leave(who):
+    """xx:55: what was running has been let go (YetiTime): out of it with Forfeit (or Return), to Champion City."""
+    YETI_INFO["forced"] = yeti_hour()
+    log(f"{who}: it is {time.strftime('%H:%M')} and King Yeti comes: leaving what is still running, to Champion City")
+    if ENABLED or FARMING:
+        bot_mode(want_raid=False, want_farm=False)
+    for attempt in range(3):
+        hwnd = find_roblox_window()
+        rect = client_rect(hwnd) if hwnd else None
+        if rect is not None and focus(hwnd):
+            with mss.MSS() as sct:
+                if reset_to_champion(sct, hwnd, rect):
+                    return True
+        pause(2.0)
+    log(f"!! {who}: couldn't get back to Champion City")
+    return False
+
+
+def yeti_dark(sct, rect):
+    mid = {"left": rect["left"] + rect["width"] // 4, "top": rect["top"] + rect["height"] // 4,
+           "width": rect["width"] // 2, "height": rect["height"] // 2}
+    gray = cv2.cvtColor(grab(sct, mid), cv2.COLOR_BGR2GRAY)
+    return float(gray.mean()) < 45 and float(gray.std()) < 42
+
+
+def yeti_taken(sct, rect):
+    """The tornado took the character in: the loading screen (1.2 s), or the film after it (2.5 s, two dark bands, no
+    buttons)."""
+    if yeti_dark(sct, rect):
+        return True
+    x, w = rect["left"] + int(0.24 * rect["width"]), int(0.5 * rect["width"])
+    for y0, y1 in ((0.012, 0.075), (0.915, 0.985)):
+        band = cv2.cvtColor(grab(sct, {"left": x, "top": rect["top"] + int(y0 * rect["height"]), "width": w,
+                                       "height": int((y1 - y0) * rect["height"])}), cv2.COLOR_BGR2GRAY)
+        if float(band.mean()) > 48 or float(band.std()) > 9:
+            return False
+    return True
+
+
+def yeti_sign(sct, rect):
+    """What the open Travel menu says of him: ("arrives", seconds), ("open", seconds or None), or None."""
+    text = " ".join(t for t, _r in lines_in(sct, rect, (0.0, 0.08, 1.0, 0.8)))
+    m = re.search(r"arr\w*\s*in\W*([0-9]{1,2})\s*[:.;]\s*([0-9]{2})", text, re.I)
+    if m:
+        return "arrives", int(m.group(1)) * 60 + int(m.group(2))
+    m = re.search(r"clos\w*\s*in\W*([0-9oO]{1,2})\s*[:.;]\s*([0-9]{2})", text, re.I)
+    if m:
+        return "open", int(re.sub("[oO]", "0", m.group(1))) * 60 + int(m.group(2))
+    if re.search(r"yeti\s*has\s*awoken", text, re.I):
+        return "open", None
+    return None
+
+
+def yeti_hall(sct, hwnd, rect, who, opens_at):
+    """Travel > Champion City > Upgrades: into the hall next to his tornado. The Travel menu says when it opens: that moment
+    (time.time()), or `opens_at` when it can't be read; None when it didn't get there."""
+    if holiday_travel_open(sct, rect, who):
+        sign = yeti_sign(sct, rect)
+        if sign and sign[0] == "arrives" and sign[1] < 600:
+            opens_at = time.time() + sign[1] - YETI_ALONE
+            log(f"{who}: he comes in {sign[1] // 60}:{sign[1] % 60:02d}, his tornado opens a minute before")
+        elif sign and sign[0] == "open":
+            opens_at = min(opens_at, time.time() - 1.0)
+            log(f"{who}: his tornado is open" + (f" (closes in {sign[1]} s)" if sign[1] is not None else ""))
+    if not holiday_to_upgrades(sct, rect, who):
+        return None
+    on_foot_for_walk(sct, hwnd, rect, who)
+    return opens_at
+
+
+def yeti_until(who, moment, comes_at):
+    """Waits until time.time() is `moment` (he comes at `comes_at`)."""
+    told, jump = -1e9, mono()
+    while time.time() < moment:
+        check_stop()
+        left = max(0, int(comes_at - time.time()))
+        if mono() - told > 60:
+            told = mono()
+            log(f"{who}: waiting for him, {left // 60}:{left % 60:02d} left")
+        if mono() - jump > 480:                 # (Roblox disconnects after 20 minutes without a key press)
+            jump = mono()
+            tap_key("space")
+        pause(min(1.0, max(0.05, moment - time.time())))
+
+
+def yeti_enter(sct, hwnd, rect, who, opens_at, closes_at):
+    """To the hall, the wait, the walk into the tornado. True when his arena is loading."""
+    for attempt in range(1, YETI_TRIES + 1):
+        if time.time() > closes_at - 12:
+            log(f"!! {who}: too late, his tornado closes")
+            return False
+        got = yeti_hall(sct, hwnd, rect, who, opens_at)
+        if got is None:
+            continue
+        opens_at = got
+        yeti_until(who, opens_at + 1.5, opens_at + YETI_ALONE)
+        focus(hwnd)
+        log(f"{who}: walking into the tornado" + (f" ({attempt}/{YETI_TRIES})" if attempt > 1 else ""))
+        items_off()
+        holiday_play(YETI_WALK, who, "the walk")
+        t0 = mono()
+        while mono() - t0 < 0.5:
+            if yeti_taken(sct, rect):
+                return True
+            pause(0.05)
+        for key in YETI_PUSH:
+            play_timed([[0.0, key, 0.28]])
+            for _ in range(3):
+                if yeti_taken(sct, rect):
+                    return True
+                pause(0.05)
+        t0 = mono()
+        while mono() - t0 < 1.2:
+            if yeti_taken(sct, rect):
+                return True
+            pause(0.05)
+        log(f"{who}: the tornado didn't take it in")
+    return False
+
+
+def yeti_bar(sct, rect):
+    """His health bar is up (its numbers, "5.98M/12M", or what stands there instead: ICE SHELL, BROKEN!)."""
+    return any(re.search(r"[0-9.,]+\s*[kmb]?\s*/\s*[0-9.,]+\s*[kmb]|ice\s*shell|broken", t, re.I)
+               for t, _r in lines_in(sct, rect, (0.4, 0.09, 0.6, 0.135)))
+
+
+def yeti_follow(sct, rect, who):
+    """No damage any more: the character walks a bit towards his name (seen from above). True when it walked."""
+    h, w = rect["height"], rect["width"]
+    for text, (a, b, c, d) in lines_in(sct, rect, (0.14, 0.16, 0.98, 0.78)):
+        if not re.search(r"king\s*yeti", text, re.I) or re.search("fallen|awoken", text, re.I):
+            continue
+        ex, ey = (a + c) / 2 - rect["left"] - w / 2, (b + d) / 2 - rect["top"] - h / 2
+        if abs(ex) < 150 and abs(ey) < 150:
+            return False
+        keys = []
+        if abs(ex) >= 100:
+            keys.append([0.0, "d" if ex > 0 else "a", round(min(1.6, 0.7 * abs(ex) / HOLIDAY_WALK_PX[0]), 2)])
+        if abs(ey) >= 100:
+            keys.append([0.0, "s" if ey > 0 else "w", round(min(1.4, 0.7 * abs(ey) / HOLIDAY_WALK_PX[1]), 2)])
+        log(f"{who}: no damage: he is {abs(ex):.0f} px to the {'right' if ex > 0 else 'left'} and {abs(ey):.0f} px "
+            f"{'under' if ey > 0 else 'above'}: walking closer")
+        play_timed(keys)
+        return True
+    return False
+
+
+def yeti_fight(sct, hwnd, rect, who):
+    """In his arena until the rewards window is up: the point to click. None: it is over without it."""
+    t0 = told = checked = mono()
+    zero, seen, last = 0, False, mono()
+    while True:
+        check_stop()
+        spot = geto_rewards(sct, rect)
+        if spot:
+            return spot
+        if yeti_bar(sct, rect):
+            if not seen:
+                log(f"{who}: his health bar is up: fighting")
+            seen, last = True, mono()
+        gone = mono() - last
+        if seen and gone > YETI_GONE or mono() - t0 > YETI_FIGHT:
+            log(f"!! {who}: no rewards window " + (f"{gone:.0f} s after his health bar went away" if seen else
+                                                    f"after {(mono() - t0) / 60:.0f} minutes"))
+            return None
+        if gone < 6:                                    # (he is there: is he being hit?)
+            dps = " ".join(t for t, _r in lines_in(sct, rect, (0.0, 0.13, 0.14, 0.21)))
+            zero = zero + 1 if re.search(r"(^|[^0-9.,])[0oO]\s*dps", dps, re.I) else 0
+            if zero >= 5:
+                zero = 0
+                if not yeti_follow(sct, rect, who):
+                    set_auto_attack(sct, rect, True, who)
+            if mono() - checked > 45:
+                checked = mono()
+                focus(hwnd)
+                set_auto_attack(sct, rect, True, who)
+        if seen and gone < 6 and mono() - told > 60:
+            told = mono()
+            bar = " ".join(t for t, _r in lines_in(sct, rect, (0.4, 0.1, 0.6, 0.13)))
+            log(f"{who}: still fighting ({int(mono() - t0)} s" + (f", {bar[:24]}" if bar else "") + ")")
+        pause(0.5)
+
+
+def yeti_claim(sct, hwnd, rect, who, spot):
+    """The rewards window is up (the game opened his chest and went back to Champion City by itself): Click to continue."""
+    log(f"{who}: he has fallen, the rewards are here: Click to continue")
+    YETI_INFO["kills"] += 1
+    try:
+        geto_webhook(hwnd, "🎁 Rewards claimed", "King Yeti", YETI_INFO)
+    except Exception as exc:
+        log(f"!! Webhook (King Yeti): {type(exc).__name__}: {exc}")
+    for _ in range(6):
+        click_at(*spot)
+        pause(1.0)
+        spot = geto_rewards(sct, rect)
+        if not spot:
+            break
+    t0 = mono()
+    while mono() - t0 < 15 and not travel_button_seen(sct, rect):
+        pause(0.3)
+    log(f"{who}: rewards claimed, back in Champion City")
+    return True
+
+
+def yeti_session(hwnd, rect, who="King Yeti", hour=None):
+    """One visit to him: Champion City, the Main team, the wait, the tornado, the fight, the rewards. True when they came.
+    Not done for this hour yet when it ended before the tornado (a disconnect, a trip that didn't work, Stop)."""
+    hour = hour or yeti_hour() or int(time.time() // 3600 + 1) * 3600
+    tries = YETI_INFO["tries"][1] + 1 if YETI_INFO["tries"][0] == hour else 1
+    YETI_INFO.update(busy=True, tries=(hour, tries))
+    BOSS_NOW.update(YETI_LOOKS)
+    try:
+        with mss.MSS() as sct:
+            log(f"{who}: he comes at {time.strftime('%H:%M', time.localtime(hour))}: to Champion City first")
+            if not town_travel(sct, rect, "Champion City", "champion", who=who):
+                return False
+            if LOOT["on"]:                  # (a raid was left between its chests and Retry)
+                loot_switch(sct, rect, "main", who, hwnd=hwnd)
+            main_team_ready(hwnd, rect, who)
+            off = set_auto_attack(sct, rect, False, who)
+            if not on_foot_for_walk(sct, hwnd, rect, who):
+                return False
+            comes_at = hour + YETI_COMES
+            if comes_at - time.time() > 90 and holiday_travel_open(sct, rect, who):
+                # (the Travel menu's own countdown: this PC's clock may be wrong)
+                sign = yeti_sign(sct, rect)
+                close_travel_menu(sct, rect)
+                if sign and sign[0] == "arrives" and abs(time.time() + sign[1] - comes_at) < 900:
+                    comes_at = time.time() + sign[1]
+                    log(f"{who}: the game says he comes in {sign[1] // 60}:{sign[1] % 60:02d}")
+            yeti_until(who, comes_at + YETI_GO - YETI_COMES, comes_at)
+            YETI_INFO["done"] = hour
+            if not yeti_enter(sct, hwnd, rect, who, comes_at - YETI_ALONE, comes_at + YETI_CLOSES - YETI_COMES):
+                log(f"!! {who}: couldn't get into the tornado: no King Yeti this hour")
+                return False
+            log(f"{who}: into his arena")
+            t0 = mono()
+            while mono() - t0 < 25 and (yeti_taken(sct, rect) or not travel_button_seen(sct, rect)):
+                pause(0.15)
+            pause(0.3)
+            focus(hwnd)
+            items_off()
+            holiday_play(YETI_IN, who, "the walk to him")
+            if off:
+                play_timed([[0.0, "t", 0.134]])
+                log(f"{who}: there. Auto attack on (T)")
+            else:
+                set_auto_attack(sct, rect, True, who)
+            with CAM_LOCK:
+                look_from_above(rect)
+            spot = yeti_fight(sct, hwnd, rect, who)
+            return yeti_claim(sct, hwnd, rect, who, spot) if spot else False
+    finally:
+        if tries >= YETI_VISITS or time.time() > hour + YETI_LATE:
+            YETI_INFO["done"] = hour
+        YETI_INFO["busy"] = False
+        BOSS_NOW.update(GETO_LOOKS)
+
+
+def yeti_now():
+    """The button on King Yeti's tab: waits for the next one and fights him once."""
+    GETO["on"] = True
+    BOSS_NOW.update(YETI_LOOKS)
+    STOP.clear()
+    try:
+        hwnd = foreground_roblox() or find_roblox_window()
+        if hwnd is None or (rc_option("verify_window") and not step_window(hwnd)) or not focus(hwnd):
+            log("!! King Yeti: can't find the Roblox window")
+            return
+        start_window(hwnd)
+        rect = step_window(hwnd)
+        if rect is None:
+            return
+        log("King Yeti: one visit: Champion City, the wait for him, the tornado, the fight, the rewards. Stop ends it.")
+        got = yeti_session(hwnd, rect)
+        log("King Yeti: done" if got else "King Yeti: that didn't work out (see the lines above)")
+    except Stopped:
+        log("King Yeti: stopped.")
+    except Exception as exc:
+        log(f"!! King Yeti: {type(exc).__name__}: {exc}")
+    finally:
+        BOSS_NOW.update(GETO_LOOKS)
+        GETO["on"] = False
+        STOP.clear()
+
+
 # --- the queue (F5): Geto, raids and the gem farm in the order you set in Tune, round and round ---------------
 
 QUEUE = {"on": False, "stop": False}
@@ -15939,7 +16311,7 @@ class DefenseStep:
         log(f"Queue: Defense {n}/{self.goal} complete" + (" today" if self.daily else ""))
 
     def resume(self):
-        return self.leaving
+        return self.leaving or yeti_due()       # (v79: after this run to King Yeti, then the rest of the runs)
 
     def entry_failed(self):
         self.failures += 1
@@ -16002,6 +16374,7 @@ def qwait(seconds):
     while mono() < end:
         if QUEUE["stop"]:
             raise Stopped()
+        yeti_break()
         time.sleep(0.1)
 
 
@@ -16254,7 +16627,7 @@ def game_auto_hold(cfg=None, auto=True):
     brain = SHARED.get("brain")
     if not game_auto_on(cfg) or QUEUE.get("label") or brain is None or brain.raids_out():
         return False
-    if holiday_due(cfg) or tower_due(cfg) or STOP.is_set() or QUEUE.get("stop"):
+    if holiday_due(cfg) or tower_due(cfg) or yeti_due(cfg) or STOP.is_set() or QUEUE.get("stop"):
         return False
     raid = raid_choice(cfg)[0]
     if raid == "holiday" and not holiday_picked_auto(cfg):
@@ -17371,8 +17744,10 @@ def tower_fight(sct, rect, who, floor_out):
                 said_lost = now
                 log(f"{who}: DEFEAT on floor {floor}")
         stuck = floor is not None and now - floor_at > TOWER_FLOOR_STUCK
-        if left is None and floor is not None and (floor >= floor_out or stuck or now - t0 > TOWER_RUN_MOST):
+        yeti = yeti_late()
+        if left is None and floor is not None and (floor >= floor_out or stuck or yeti or now - t0 > TOWER_RUN_MOST):
             why = (f"floor {floor}: Forfeit (your floor)" if floor >= floor_out else
+                   f"floor {floor}: Forfeit, King Yeti comes" if yeti else
                    f"floor {floor} for {TOWER_FLOOR_STUCK / 60:g} minutes: Forfeit" if stuck else
                    f"{TOWER_RUN_MOST / 60:g} minutes: Forfeit")
             log(f"{who}: {why}")
@@ -17452,7 +17827,11 @@ def tower_session(hwnd, rect, who="Elemental Tower", step=False):
     at_portal = False
     try:
         with mss.MSS() as sct:
+            YETI_BREAK["hold"] = True           # (v79: at xx:55 a run is left the tower's own way: Forfeit, Claim, Return)
             while tower_due(cfg, step=True):
+                if yeti_due(cfg):
+                    log(f"{who}: King Yeti first, then the rest of the tower")
+                    break
                 team = tower_next_team(cfg)
                 rect = client_rect(hwnd) or rect
                 if not route_ready(hwnd, rect):
@@ -17585,6 +17964,7 @@ def tower_session(hwnd, rect, who="Elemental Tower", step=False):
                 log(f"{who}: nothing to do (no claims left, or your teams are tired today)")
         return True
     finally:
+        YETI_BREAK["hold"] = False
         TRAVEL_QUICK["on"] = False
 
 
@@ -17700,7 +18080,7 @@ def queue_raid(hwnd, rect, step):
 
             def auto_leave():
                 """A queue step's own end, for the game's Auto Raid (as leave() below is for the macro's raids)."""
-                if holiday_due() or tower_due():
+                if holiday_due() or tower_due() or yeti_due():
                     return True
                 if s_until == "wins":
                     return False
@@ -17758,7 +18138,7 @@ def queue_raid(hwnd, rect, step):
     def leave():
         if AUTO_GAME["clear"] and game_auto_on() and brain.runs - runs0 >= 1:
             return True                 # (v70: the tier is cleared once for the game's Auto Raid: Return, then Auto Raid)
-        if holiday_due() or tower_due():
+        if holiday_due() or tower_due() or yeti_due():
             return True                 # (v46, "Holiday Raid first": this raid is the last one before it: Return.
             #                              v64: the Elemental Tower, the same)
         if TIER_SWAP["on"]:
@@ -17850,7 +18230,7 @@ def queue_raid(hwnd, rect, step):
                 # v71 (a review of V70, Dec 19: a "Raid 3 raids" step went on to the gem farm after this one raid, won
                 # or lost): the rest of the step, in again (this raid counts as one of it)
                 rest = step_rest(step, brain.runs - runs0, t0)
-                if rest is not None and not (holiday_due() or tower_due() or STOP.is_set() or QUEUE.get("stop")):
+                if rest is not None and not (holiday_due() or tower_due() or yeti_due() or STOP.is_set() or QUEUE.get("stop")):
                     return queue_raid(hwnd, rect, rest)
             return True             # (queue_run holds on to an "until the Small Chests" step: in again)
         if getattr(brain, "stay_failed", False):
@@ -17922,7 +18302,7 @@ def defense_resting(step, until_fn):
     cfg = SHARED.get("cfg") or {}
     if not defense_idle_left(cfg) or QUEUE.get("label") or not QUEUE.get("on"):
         return False
-    if tower_due(cfg) or holiday_due(cfg) or REJOIN.get("pending") or REJOINING["on"]:
+    if tower_due(cfg) or holiday_due(cfg) or yeti_due(cfg) or REJOIN.get("pending") or REJOINING["on"]:
         return False
     if until_fn is not None:
         return not until_fn()
@@ -18091,6 +18471,9 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
             break
         if until_fn is not None and until_fn():
             log("Queue: gem farm: the queue has something to do again")
+            break
+        if yeti_due() and not REJOINING["on"] and not REJOIN.get("pending"):
+            log("Queue: gem farm: King Yeti comes at the full hour: leaving the farm for him")    # (v79)
             break
         if tower_due() and not REJOINING["on"] and not REJOIN.get("pending"):
             log("Queue: gem farm: the Elemental Tower has claims left: leaving the farm for it")    # (v64)
@@ -18263,7 +18646,7 @@ def stay_choice():
     its own. Never the Queue (F5) or a preset: those do what their steps say."""
     if wins_out() != "stay":
         return False
-    if holiday_due() or tower_due():
+    if holiday_due() or tower_due() or yeti_due():
         return False            # (v46, "Holiday Raid first": no staying on the results screen while it is due; v64: the tower)
     if QUEUE["on"]:
         return bool(QUEUE.get("auto")) and not QUEUE.get("label")
@@ -18335,6 +18718,8 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
     QUEUE.update(on=True, stop=False, auto=bool(auto), steps=steps if auto else None, label=label,
                  force_geto=bool(force_geto), force_president=preset in PRES_PRESETS)
     STOP.clear()
+    YETI_BREAK.update(thread=threading.get_ident(), hold=False)
+    QUEUE["once"] = bool(once)
     raid_blocks_forget()        # (v46: a new start tries every raid again: your team may have been changed)
     QUEUE["client"] = foreground_roblox() or find_roblox_window()
     start_window(QUEUE["client"])      # (v32: the one window size; v43: side by side)
@@ -18390,6 +18775,28 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
             if QUEUE["stop"]:
                 raise Stopped()
             step = remaining.get(i, steps[i % len(steps)])
+            if yeti_due(cfg) and not once:
+                # v79 (XinRosa, Dec 25 09:22: "the macro needs to wait prior at xx:55, since this is limited event"): before
+                # any step, and after the raid that was running at xx:55 (queue_raid's leave)
+                QUEUE["step"] = "King Yeti"
+                hwnd = find_roblox_window()
+                rect = step_window(hwnd)
+                if hwnd is None or rect is None or not focus(hwnd):
+                    priority_missing()
+                    continue
+                fails = 0
+                with mss.MSS() as sct:
+                    leave_results(sct, rect)
+                GEM_STOOD["t"] = -1e9
+                if not yeti_session(hwnd, rect, who="Queue: King Yeti"):
+                    with mss.MSS() as sct:
+                        why = screen_disconnect(sct, client_rect(find_roblox_window() or hwnd) or rect)
+                    if why:
+                        log(f"Queue: disconnected ({why}): rejoining")
+                        if not queue_rejoin(why, False):
+                            recovery.rejoin("Disconnected during a queue step")
+                prev = "geto"
+                continue
             if tower_due(cfg) and not once and (tower_first(cfg) == "tower" or not holiday_due(cfg)):
                 # v64 (XinRosa, Dec 16: "at 11 am it finishes what its doing with the raid or walking to geto, or
                 # whatever, then goes to elemental tower to do 3 attempts"): before any step, as the Holiday Raid; when
@@ -18521,6 +18928,10 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                         slot = i % len(steps)
                         visit = defense_visits.setdefault(slot, DefenseStep(step))
                         ok = queue_defense(hwnd, step, None, target=visit)
+                        if ok is True and not visit.leaving:
+                            visit.returns = visit.failures = 0      # (v79: King Yeti, then the rest of this step's runs)
+                            fails, prev = 0, "defense"
+                            continue
                         if ok == "farm_disconnect":
                             recovery.rejoin("Defense disconnected or could not return to town")
                             fails, prev, skipped = 0, None, 0
@@ -18589,7 +19000,7 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                             continue
                         if ok == "skipped" and rotation_mode():
                             pass
-                        elif ok and (holiday_due(cfg) or tower_due(cfg)) and not SHARED["brain"].raids_out():
+                        elif ok and (holiday_due(cfg) or tower_due(cfg) or yeti_due(cfg)) and not SHARED["brain"].raids_out():
                             i -= 1          # (v46: it left for the Holiday Raid with wins of the hour left: this
                             #                  raid step again after it, not the gem farm)
                         elif ok and TIER_SWAP["on"] and not SHARED["brain"].raids_out():
@@ -18656,6 +19067,9 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
             try:
                 run_steps()
                 break
+            except YetiTime:
+                yeti_leave("Queue")             # (v79: then the loop's first look sends it to King Yeti)
+                fails, prev, skipped = 0, None, 0
             except Exception as exc:
                 if QUEUE["stop"]:
                     raise Stopped()
@@ -18672,6 +19086,8 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
         if not QUEUE.get("stop"):
             log("Queue: stopped.")
     finally:
+        YETI_BREAK["thread"] = None
+        QUEUE["once"] = False
         brain = SHARED.get("brain")
         if brain is not None:
             brain.leave_fn = None
@@ -18754,6 +19170,17 @@ def start_president_now():
         return
     manual_client()
     threading.Thread(target=president_now, daemon=True, name="geto").start()
+
+
+def start_yeti_now():
+    """v79, the button on King Yeti's tab: one visit to him, then the macro is off."""
+    if DEFENSE["on"]:
+        return
+    if AUTORAID["on"] or GOTO["on"] or ENABLED or FARMING or GETO["on"] or QUEUE["on"] or REJOINING["on"]:
+        log("!! King Yeti: stop what is running first")
+        return
+    manual_client()
+    threading.Thread(target=yeti_now, daemon=True, name="geto").start()
 
 
 def start_auto_raid_test(played=None, by_hand=True):
@@ -33682,6 +34109,7 @@ def _defense_runtime():
         def stop_check(self):
             if STOP.is_set() or (DEFENSE.get("queued") and QUEUE["stop"]) or (self.win.key(0x77) & 0x8000 and hotkey("camp") == {"vk": 0x77}):
                 raise InterruptedError("Stop requested.")
+            yeti_break()
 
             if getattr(self,"defense_target",None) is not None and PAUSE["on"]:
                 # Exit this action and release held keys. The game clock keeps running.
@@ -37877,11 +38305,36 @@ def start_defense(inside=False, resume_hwnd=None):
 
 def run_defense():
     try:
-        defense_session(None, DEFENSE["hwnd"], inside=DEFENSE.get("inside",False))
+        inside = DEFENSE.get("inside",False)
+        while True:
+            # v79 (XinRosa, Dec 25 10:09: "if you're in a defense and its xx:50, dont start another one"): with King Yeti on,
+            # from xx:45 the run that is on is the last one, then to him, and Defense again
+            visit = yeti_on()
+            try:
+                YETI_BREAK["thread"] = threading.get_ident() if visit else None
+                if not (visit and yeti_due() and not inside):
+                    defense_session(None, DEFENSE["hwnd"], inside=inside, resume=yeti_due if visit else None)
+                    if not visit:
+                        break
+                    if not yeti_due():
+                        inside = False              # (the run ended a moment too late for him: Defense again)
+                        continue
+            except YetiTime:
+                yeti_leave("Defense")
+            inside = False
+            DEFENSE["step"] = "King Yeti"
+            hwnd = find_roblox_window()
+            rect = client_rect(hwnd) if hwnd else None
+            if rect is not None and focus(hwnd):
+                DEFENSE["hwnd"] = hwnd
+                yeti_session(hwnd, rect)
+            else:
+                pause(5.0)
         DEFENSE["step"] = "Finished."
     except Stopped:
         DEFENSE["step"] = "Stopped."
     finally:
+        YETI_BREAK["thread"] = None
         with DEFENSE_LOCK:
             DEFENSE.update(on=False, inside=False, hwnd=None)
             session_clock()

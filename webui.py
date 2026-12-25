@@ -30,7 +30,7 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what Auto gem farm (F6) and the queue's gem
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {78: ['New raid: Dead Man’s Run. Pick it in Raids & Paths. The macro walks all 7 rooms, goes to the boss and finds the chests. If you recorded it under Fire Clan, set Fire Clan back to Built-in (7/7).', 'Each part of Dead Man’s Run starts as soon as the skull is 0 and always plays to its end, in your own paths too. Recording a path is more exact now.', 'New boss: The President, in Desert Race. The macro rides to him, kills him and opens his chest with your Loot team. He is back every 5 minutes, and it farms gems in between. See his own tab.', 'Dead Man’s Run starts at your selected raid’s tier or the highest saved regular raid tier. You can change it at any time.', 'Turn on Record the boss too to save the boss walk with your path. You can redo just the boss. Shared paths with a boss need V78 or newer. Fire Clan and Dead Man’s Run find the chests automatically.', 'Team switching works with the new Inventory, even with fewer than five saved teams. If a team won’t load, raids and gem farming continue and the macro tries again later.', 'Defense counts the blue gems you actually earn, including late rewards. It checks the side roads before going back to an empty middle road.', 'Add Defense to the Queue for a set number of runs each loop or a daily goal. Only Run Over counts. F3 runs count too. The day resets at 08:00 UTC.', 'F4 can play Defense before farming gems. Set a daily limit or use 0 for unlimited runs. The new default is 20. If you already had this option on, it stays unlimited.'],
+NOTES = {79: ['Christmas Day only: King Yeti. Every full hour the macro walks into his tornado in Champion City, fights him and takes the rewards, then goes on with what it was doing. Switch it on in the new King Yeti tab. It works with F3, F4 and F5. From xx:45 it starts nothing new and waits for him.', 'New raid: Dead Man’s Run. Pick it in Raids & Paths. The macro walks all 7 rooms, goes to the boss and finds the chests. If you recorded it under Fire Clan, set Fire Clan back to Built-in (7/7).', 'Each part of Dead Man’s Run starts as soon as the skull is 0 and always plays to its end, in your own paths too. Recording a path is more exact now.', 'New boss: The President, in Desert Race. The macro rides to him, kills him and opens his chest with your Loot team. He is back every 5 minutes, and it farms gems in between. See his own tab.', 'Dead Man’s Run starts at your selected raid’s tier or the highest saved regular raid tier. You can change it at any time.', 'Turn on Record the boss too to save the boss walk with your path. You can redo just the boss. Shared paths with a boss need V78 or newer. Fire Clan and Dead Man’s Run find the chests automatically.', 'Team switching works with the new Inventory, even with fewer than five saved teams. If a team won’t load, raids and gem farming continue and the macro tries again later.', 'Defense counts the blue gems you actually earn, including late rewards. It checks the side roads before going back to an empty middle road.', 'Add Defense to the Queue for a set number of runs each loop or a daily goal. Only Run Over counts. F3 runs count too. The day resets at 08:00 UTC.', 'F4 can play Defense before farming gems. Set a daily limit or use 0 for unlimited runs. The new default is 20. If you already had this option on, it stays unlimited.'],
          77: ['My own paths: play a raid once and the macro copies your walk. Save it, use it, share it. (Raids & Paths)', 'Gem farm team: one team for gems. Your Main team goes back on before the next raid. (Gem Farm)', 'Restart after a crash: the macro opens again and goes on. Off until you turn it on. (Customize)', 'Stuck raids now recover by themselves.', 'Slow PCs: the macro notices when the raid has started.', 'No more random Forfeit at the start of a new raid.', 'Roblox goes back to the right size after a rejoin. Works with 125% and 150% scaling too.', 'When a gem boost ends, the macro stays at the boss.', 'Defense goes on after a disconnect or a trip back to the lobby.', 'The macro gets off your mount before walking and keeps your PC awake while it runs.'], 76: ["Defense Mode checks the timer, name and blue smoke to find Middle chests. It keeps checking for nearby chests while riding and on the way back.",
               "On Waves 20 and 25, Defense checks Auto Attack when it stops at a chest and tries again if it is off.",
               "On the Possibly 25 path, after the Wave 20 hunt you now ride back for four seconds, reset and defend spawn until Wave 21. Wave 25 stays the same.",
@@ -552,6 +552,7 @@ def clean_cfg(cfg):
         "gem_spot": C.gem_spot(),
         "gem_geto": bool(cfg.get("gem_geto")),
         "gem_president": bool(cfg.get("gem_president")),
+        "yeti_on": bool(cfg.get("yeti_on")),
         "wins_out": C.wins_out(cfg),
         "team_swap": C.team_swap_no(cfg),
         "loot_team": loot_num(cfg, "loot_team"), "main_team": loot_num(cfg, "main_team") or 1,      # (v46 Loot team)
@@ -632,6 +633,7 @@ def profile_values(saved):
     vals.setdefault("ability_off", [])
     vals.setdefault("defense_idle", False)
     vals.setdefault("defense_idle_max", 0 if vals["defense_idle"] else 20)
+    vals.setdefault("gem_president", False)  # (v79: a profile saved before v78 kept the last profile's switch)
     vals.setdefault("farm_team", 0)         # (a profile saved before these two: no farm team, the built-in paths)
     vals.setdefault("segment_pick", {})
     vals["deadman_tier"] = C.logic.deadman_start_tier(vals)
@@ -774,7 +776,7 @@ def first_look():
         # always said "What's new in version N").
         thanks = next((THANKS[ver] for ver in sorted(THANKS, reverse=True) if seen < ver <= v), None)
         join = JOIN_EVERY_UPDATE or next((JOIN[ver] for ver in sorted(JOIN, reverse=True) if seen < ver <= v), None)
-        return {"kind": "new", "v": v, "thanks": thanks, "join": join, "notes": list(NOTES[v]),"notes_pt":['Raid nova: Dead Man’s Run. Escolha em Raids e Caminhos. A macro faz as 7 salas, vai até o chefe e encontra os baús. Se você gravou essa raid em Fire Clan, volte Fire Clan para Padrão (7/7).', 'Na Dead Man’s Run, cada parte começa assim que a caveira chega a 0 e sempre vai até o fim, também nos seus caminhos. A gravação de caminhos está mais exata.', 'Novo chefe: The President, na Desert Race. A macro vai até ele na montaria, derrota ele e abre o baú com a sua equipe de loot. Ele volta a cada 5 minutos, e enquanto isso ela farma gemas. Veja a aba dele.', 'Dead Man’s Run começa no nível da raid selecionada ou no maior nível salvo entre as raids normais. Você pode mudar quando quiser.', 'Ative Gravar o chefe também para salvar o caminho até o chefe. Dá para regravar só essa parte. Caminhos compartilhados com chefe exigem V78 ou superior. Em Fire Clan e Dead Man’s Run, a macro encontra os baús sozinha.', 'A troca de equipes voltou a funcionar no novo Inventário, mesmo com menos de cinco equipes salvas. Se uma equipe não carregar, as raids e o farm de gemas continuam e a macro tenta de novo mais tarde.', 'A Defesa conta as gemas azuis que você recebe, inclusive nos últimos segundos. A macro verifica as laterais antes de voltar ao meio vazio.', 'Adicione Defesa à Fila por ciclo ou até uma meta diária. Só conta quando aparece Run Over. As partidas com F3 também contam. A contagem reinicia às 08:00 UTC.', 'O F4 pode jogar Defesa antes do farm de gemas. Escolha um limite diário ou use 0 para jogar sem limite. O padrão é 20. Quem já usava essa opção continua sem limite.'] if v==78 else ['Raids travadas agora se recuperam sozinhas.', 'PCs lentos: a macro percebe quando a raid começou.', 'Chega de Forfeit aleatório no começo de uma raid.', 'O Roblox volta ao tamanho certo depois de reconectar. Funciona também com escala de 125% e 150%.', 'Quando o bônus de gemas acaba, a macro continua no chefe.', 'A macro desmonta antes de andar e mantém o PC ligado enquanto roda.'] if v==77 else None}
+        return {"kind": "new", "v": v, "thanks": thanks, "join": join, "notes": list(NOTES[v]),"notes_pt":['Só no dia de Natal: King Yeti. A cada hora cheia a macro entra no tornado dele na Champion City, luta contra ele, pega as recompensas e depois continua o que estava fazendo. Ative na nova aba King Yeti. Funciona com F3, F4 e F5. A partir de xx:45 ela não começa nada novo e espera por ele.', 'Raid nova: Dead Man’s Run. Escolha em Raids e Caminhos. A macro faz as 7 salas, vai até o chefe e encontra os baús. Se você gravou essa raid em Fire Clan, volte Fire Clan para Padrão (7/7).', 'Na Dead Man’s Run, cada parte começa assim que a caveira chega a 0 e sempre vai até o fim, também nos seus caminhos. A gravação de caminhos está mais exata.', 'Novo chefe: The President, na Desert Race. A macro vai até ele na montaria, derrota ele e abre o baú com a sua equipe de loot. Ele volta a cada 5 minutos, e enquanto isso ela farma gemas. Veja a aba dele.', 'Dead Man’s Run começa no nível da raid selecionada ou no maior nível salvo entre as raids normais. Você pode mudar quando quiser.', 'Ative Gravar o chefe também para salvar o caminho até o chefe. Dá para regravar só essa parte. Caminhos compartilhados com chefe exigem V78 ou superior. Em Fire Clan e Dead Man’s Run, a macro encontra os baús sozinha.', 'A troca de equipes voltou a funcionar no novo Inventário, mesmo com menos de cinco equipes salvas. Se uma equipe não carregar, as raids e o farm de gemas continuam e a macro tenta de novo mais tarde.', 'A Defesa conta as gemas azuis que você recebe, inclusive nos últimos segundos. A macro verifica as laterais antes de voltar ao meio vazio.', 'Adicione Defesa à Fila por ciclo ou até uma meta diária. Só conta quando aparece Run Over. As partidas com F3 também contam. A contagem reinicia às 08:00 UTC.', 'O F4 pode jogar Defesa antes do farm de gemas. Escolha um limite diário ou use 0 para jogar sem limite. O padrão é 20. Quem já usava essa opção continua sem limite.'] if v==79 else ['Raids travadas agora se recuperam sozinhas.', 'PCs lentos: a macro percebe quando a raid começou.', 'Chega de Forfeit aleatório no começo de uma raid.', 'O Roblox volta ao tamanho certo depois de reconectar. Funciona também com escala de 125% e 150%.', 'Quando o bônus de gemas acaba, a macro continua no chefe.', 'A macro desmonta antes de andar e mantém o PC ligado enquanto roda.'] if v==77 else None}
     return None
 
 
@@ -912,6 +914,7 @@ def snapshot(since):
     due = C.GETO_INFO.get("due")
     out["geto"] = {"kills": C.GETO_INFO.get("kills", 0), "back_in": max(0, int(due - C.mono())) if due else None}
     due = C.PRES_INFO.get("due")
+    out["yeti"] = {"kills": C.YETI_INFO.get("kills", 0), "over": time.time() >= C.YETI_END}
     out["president"] = {"kills": C.PRES_INFO.get("kills", 0), "back_in": max(0, int(due - C.mono())) if due else None}
     st = C.tower_today()        # (v64: the Elemental Tower tab's line: today's claims and tired teams)
     out["tower"] = {"left": st["left"], "tired": list(st["tired"]), "off": C.tower_off_now()}
@@ -1174,6 +1177,10 @@ def save_group(name, v):
     elif name == "gem_geto":
         cfg_set({"gem_geto": bool(v.get("gem_geto"))})
         say("During the queue's gem farm, Geto " + ("goes first when he is back" if v.get("gem_geto") else "is left alone"))
+    elif name == "yeti_on":
+        cfg_set({"yeti_on": bool(v.get("yeti_on"))})
+        say("King Yeti " + ("is visited every full hour with Auto raid, the Queue and Defense: from xx:45 the macro waits for him "
+                            "in Champion City" if v.get("yeti_on") else "is left alone"))
     elif name == "gem_president":
         cfg_set({"gem_president": bool(v.get("gem_president"))})
         say("During the queue's gem farm, The President " + ("goes first when he is back" if v.get("gem_president")
@@ -1815,6 +1822,16 @@ def do(req):
         if not C.tower_cfg()[0]:
             raise ValueError("pick at least one team first")
         later(C.start_tower_now)
+        roblox_front()
+    elif a == "yeti_now":               # v79: King Yeti's tab, "Go to him now"
+        if not C.SHARED.get("ready"):
+            raise ValueError("still loading the screen reader")
+        if (C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"] or C.AUTORAID["on"] or C.GOTO["on"] or C.ENABLED or C.FARMING
+                or C.DEFENSE["on"]):
+            raise ValueError("something is running: press Stop first")
+        if time.time() >= C.YETI_END:
+            raise ValueError("the event is over")
+        later(C.start_yeti_now)
         roblox_front()
     elif a == "president_now":          # v78: The President's tab, "Go to him now"
         if not C.SHARED.get("ready"):

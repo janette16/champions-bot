@@ -30,7 +30,8 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what Auto gem farm (F6) and the queue's gem
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {77: ['My own paths: play a raid once and the macro copies your walk. Save it, use it, share it. (Raids & Paths)', 'Gem farm team: one team for gems. Your Main team goes back on before the next raid. (Gem Farm)', 'Restart after a crash: the macro opens again and goes on. Off until you turn it on. (Customize)', 'Stuck raids now recover by themselves.', 'Slow PCs: the macro notices when the raid has started.', 'No more random Forfeit at the start of a new raid.', 'Roblox goes back to the right size after a rejoin. Works with 125% and 150% scaling too.', 'When a gem boost ends, the macro stays at the boss.', 'Defense goes on after a disconnect or a trip back to the lobby, and counts gems right during a gem boost.', 'The macro gets off your mount before walking and keeps your PC awake while it runs.'], 76: ["Defense Mode checks the timer, name and blue smoke to find Middle chests. It keeps checking for nearby chests while riding and on the way back.",
+NOTES = {78: ['New raid: Dead Man’s Run. Pick it in Raids & Paths. The macro walks all 7 rooms, goes to the boss and finds the chests. If you recorded it under Fire Clan, set Fire Clan back to Built-in (7/7).', 'Each part of Dead Man’s Run starts as soon as the skull is 0 and always plays to its end, in your own paths too. Recording a path is more exact now.', 'New boss: The President, in Desert Race. The macro rides to him, kills him and opens his chest with your Loot team. He is back every 5 minutes, and it farms gems in between. See his own tab.', 'Dead Man’s Run starts at your selected raid’s tier or the highest saved regular raid tier. You can change it at any time.', 'Turn on Record the boss too to save the boss walk with your path. You can redo just the boss. Shared paths with a boss need V78 or newer. Fire Clan and Dead Man’s Run find the chests automatically.', 'Team switching works with the new Inventory, even with fewer than five saved teams. If a team won’t load, raids and gem farming continue and the macro tries again later.', 'Defense counts the blue gems you actually earn, including late rewards. It checks the side roads before going back to an empty middle road.', 'Add Defense to the Queue for a set number of runs each loop or a daily goal. Only Run Over counts. F3 runs count too. The day resets at 08:00 UTC.', 'F4 can play Defense before farming gems. Set a daily limit or use 0 for unlimited runs. The new default is 20. If you already had this option on, it stays unlimited.'],
+         77: ['My own paths: play a raid once and the macro copies your walk. Save it, use it, share it. (Raids & Paths)', 'Gem farm team: one team for gems. Your Main team goes back on before the next raid. (Gem Farm)', 'Restart after a crash: the macro opens again and goes on. Off until you turn it on. (Customize)', 'Stuck raids now recover by themselves.', 'Slow PCs: the macro notices when the raid has started.', 'No more random Forfeit at the start of a new raid.', 'Roblox goes back to the right size after a rejoin. Works with 125% and 150% scaling too.', 'When a gem boost ends, the macro stays at the boss.', 'Defense goes on after a disconnect or a trip back to the lobby.', 'The macro gets off your mount before walking and keeps your PC awake while it runs.'], 76: ["Defense Mode checks the timer, name and blue smoke to find Middle chests. It keeps checking for nearby chests while riding and on the way back.",
               "On Waves 20 and 25, Defense checks Auto Attack when it stops at a chest and tries again if it is off.",
               "On the Possibly 25 path, after the Wave 20 hunt you now ride back for four seconds, reset and defend spawn until Wave 21. Wave 25 stays the same.",
               "Curse City takes a longer first step in Part 8. If Room 7 stalls for 20 seconds, it tries one short move forward.",
@@ -474,6 +475,9 @@ def status():
     brain = C.SHARED.get("brain")
     if not C.SHARED.get("ready"):
         return "loading", "Loading the screen reader"
+    progress = C.defense_queue_status()
+    if progress:
+        return ("paused","Paused · "+progress) if C.PAUSE["on"] else ("queue","Queue · "+progress)
     if C.DEFENSE["on"]:
         return "run", "Defense Endless"
     if C.PAUSE["on"]:
@@ -496,7 +500,7 @@ def status():
         return "queue", ((C.queue_label() + " · ") + short
                          + (f" · {stage_text}" if stage_text else ""))
     if C.GETO["on"]:
-        return "run", "Geto"
+        return "run", C.BOSS_NOW["name"]
     if C.AUTORAID["on"]:
         return "run", "Going into a raid"
     if C.GOTO["on"]:
@@ -518,11 +522,13 @@ def clean_cfg(cfg):
         "fire_tier": int(cfg.get("fire_tier", 1) or 1),
         "ant_tier": int(cfg.get("ant_tier", 1) or 1),
         "marines_tier": int(cfg.get("marines_tier", 1) or 1),
+        "deadman_tier": int(cfg.get("deadman_tier", 1) or 1),
         "holiday_tier": int(cfg.get("holiday_tier", 1) or 1),      # (v46: the Holiday Raid)
         "raid_priority": C.logic.raid_priority(cfg),
         "auto_raid": C.raid_choice(cfg)[0],
         "fast_cards": bool(cfg.get("fast_cards")),
         "defense_idle": bool(cfg.get("defense_idle")),
+        "defense_idle_max": C.defense_idle_most(cfg),
         **C.logic.defense_options(cfg),
         "holiday_first": bool(cfg.get("holiday_first")),        # (v46)
         "auto_raid_game": bool(cfg.get("auto_raid_game")),      # (v70: the game's Auto Raid)
@@ -545,6 +551,7 @@ def clean_cfg(cfg):
         "farm_team": loot_num(cfg, "farm_team"),
         "gem_spot": C.gem_spot(),
         "gem_geto": bool(cfg.get("gem_geto")),
+        "gem_president": bool(cfg.get("gem_president")),
         "wins_out": C.wins_out(cfg),
         "team_swap": C.team_swap_no(cfg),
         "loot_team": loot_num(cfg, "loot_team"), "main_team": loot_num(cfg, "main_team") or 1,      # (v46 Loot team)
@@ -570,6 +577,7 @@ def clean_cfg(cfg):
         "ant_path": C.logic.raid_path_pick(cfg, "ant"),
         "fire_path": C.logic.raid_path_pick(cfg, "fire"),
         "marines_path": C.logic.raid_path_pick(cfg, "marines"),
+        "deadman_path": C.logic.raid_path_pick(cfg, "deadman"),
         "watchdog_min": int(float(cfg.get("watchdog_min", 15) or 0)),
         "discord_on": bool(cfg.get("discord_on")),
         "discord_token_set": bool(str(cfg.get("discord_token", "")).strip()),
@@ -598,7 +606,7 @@ def path_key(cfg):
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = ("farm_team", "segment_pick", "defense_path", "defense_priority_on", "defense_card_order", "defense_idle", "queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "holiday_tier", "holiday_first", "auto_raid_game", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_spot_picked", "gem_spot_v71", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
+PROFILE_KEYS = ("farm_team", "gem_president", "segment_pick", "defense_path", "defense_priority_on", "defense_card_order", "defense_idle", "defense_idle_max", "queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "deadman_tier", "holiday_tier", "holiday_first", "auto_raid_game", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "deadman_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_spot_picked", "gem_spot_v71", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -623,8 +631,10 @@ def profile_values(saved):
     vals.pop("heal_wait", None)  # A retired preference must never become active on a profile change.
     vals.setdefault("ability_off", [])
     vals.setdefault("defense_idle", False)
+    vals.setdefault("defense_idle_max", 0 if vals["defense_idle"] else 20)
     vals.setdefault("farm_team", 0)         # (a profile saved before these two: no farm team, the built-in paths)
     vals.setdefault("segment_pick", {})
+    vals["deadman_tier"] = C.logic.deadman_start_tier(vals)
     return vals
 
 
@@ -764,7 +774,7 @@ def first_look():
         # always said "What's new in version N").
         thanks = next((THANKS[ver] for ver in sorted(THANKS, reverse=True) if seen < ver <= v), None)
         join = JOIN_EVERY_UPDATE or next((JOIN[ver] for ver in sorted(JOIN, reverse=True) if seen < ver <= v), None)
-        return {"kind": "new", "v": v, "thanks": thanks, "join": join, "notes": list(NOTES[v]),"notes_pt":['Raids travadas agora se recuperam sozinhas.', 'PCs lentos: a macro percebe quando a raid começou.', 'Chega de Forfeit aleatório no começo de uma raid.', 'O Roblox volta ao tamanho certo depois de reconectar. Funciona também com escala de 125% e 150%.', 'Quando o bônus de gemas acaba, a macro continua no chefe.', 'A macro desmonta antes de andar e mantém o PC ligado enquanto roda.'] if v==77 else None}
+        return {"kind": "new", "v": v, "thanks": thanks, "join": join, "notes": list(NOTES[v]),"notes_pt":['Raid nova: Dead Man’s Run. Escolha em Raids e Caminhos. A macro faz as 7 salas, vai até o chefe e encontra os baús. Se você gravou essa raid em Fire Clan, volte Fire Clan para Padrão (7/7).', 'Na Dead Man’s Run, cada parte começa assim que a caveira chega a 0 e sempre vai até o fim, também nos seus caminhos. A gravação de caminhos está mais exata.', 'Novo chefe: The President, na Desert Race. A macro vai até ele na montaria, derrota ele e abre o baú com a sua equipe de loot. Ele volta a cada 5 minutos, e enquanto isso ela farma gemas. Veja a aba dele.', 'Dead Man’s Run começa no nível da raid selecionada ou no maior nível salvo entre as raids normais. Você pode mudar quando quiser.', 'Ative Gravar o chefe também para salvar o caminho até o chefe. Dá para regravar só essa parte. Caminhos compartilhados com chefe exigem V78 ou superior. Em Fire Clan e Dead Man’s Run, a macro encontra os baús sozinha.', 'A troca de equipes voltou a funcionar no novo Inventário, mesmo com menos de cinco equipes salvas. Se uma equipe não carregar, as raids e o farm de gemas continuam e a macro tenta de novo mais tarde.', 'A Defesa conta as gemas azuis que você recebe, inclusive nos últimos segundos. A macro verifica as laterais antes de voltar ao meio vazio.', 'Adicione Defesa à Fila por ciclo ou até uma meta diária. Só conta quando aparece Run Over. As partidas com F3 também contam. A contagem reinicia às 08:00 UTC.', 'O F4 pode jogar Defesa antes do farm de gemas. Escolha um limite diário ou use 0 para jogar sem limite. O padrão é 20. Quem já usava essa opção continua sem limite.'] if v==78 else ['Raids travadas agora se recuperam sozinhas.', 'PCs lentos: a macro percebe quando a raid começou.', 'Chega de Forfeit aleatório no começo de uma raid.', 'O Roblox volta ao tamanho certo depois de reconectar. Funciona também com escala de 125% e 150%.', 'Quando o bônus de gemas acaba, a macro continua no chefe.', 'A macro desmonta antes de andar e mantém o PC ligado enquanto roda.'] if v==77 else None}
     return None
 
 
@@ -823,6 +833,7 @@ def snapshot(since):
     out = {
         "v": version(), "ready": bool(C.SHARED.get("ready")), "enabled": on, "farming": bool(C.FARMING),
         "defense": bool(C.DEFENSE["on"]), "defense_step": C.DEFENSE["step"],
+        "defense_progress": C.defense_queue_status(), "defense_today": C.defense_today(),
         "defense_stats": C.DEFENSE_STATS.snapshot(),
         "busy": bool(C.DEFENSE["on"] or C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"] or C.AUTORAID["on"] or C.GOTO["on"]
                      or C.RESET["on"]),
@@ -900,6 +911,8 @@ def snapshot(since):
     out["gems"] = {"rate": rate, "gained": gained, "total": C.SGEMS.get("last")}
     due = C.GETO_INFO.get("due")
     out["geto"] = {"kills": C.GETO_INFO.get("kills", 0), "back_in": max(0, int(due - C.mono())) if due else None}
+    due = C.PRES_INFO.get("due")
+    out["president"] = {"kills": C.PRES_INFO.get("kills", 0), "back_in": max(0, int(due - C.mono())) if due else None}
     st = C.tower_today()        # (v64: the Elemental Tower tab's line: today's claims and tired teams)
     out["tower"] = {"left": st["left"], "tired": list(st["tired"]), "off": C.tower_off_now()}
     farm = C.SHARED.get("farm") or {}
@@ -944,7 +957,7 @@ def stop_all():
     if C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"]:
         say("Stop pressed: stopping the " + ((C.QUEUE.get("label") or "auto raid") if C.QUEUE["on"] and C.QUEUE.get("auto") else
                                             "queue" if C.QUEUE["on"] else "rejoin" if C.REJOINING["on"]
-                                            else "Geto trip") + ".")
+                                            else C.BOSS_NOW["name"] + " trip") + ".")
         C.QUEUE["stop"] = C.QUEUE["on"]
         C.STOP.set()
     elif C.AUTORAID["on"] or C.GOTO["on"] or C.RESET["on"]:
@@ -1044,7 +1057,10 @@ def save_group(name, v):
         cfg_set({"defense_priority_on": v["defense_priority_on"], "defense_card_order": order})
         return
     if name == "defense":
-        cfg_set({"defense_idle": v.get("defense_idle") is True})
+        most = str(v.get("defense_idle_max", C.defense_idle_most(cfg))).strip()
+        if not most.isdecimal() or int(most) > 999:
+            raise ValueError("Defense runs a day: a number from 0 to 999.")
+        cfg_set({"defense_idle": v.get("defense_idle") is True, "defense_idle_max": int(most)})
         return
     if name == "tier":
         raid = v.get("auto_raid", cfg.get("auto_raid", "curse"))
@@ -1158,6 +1174,10 @@ def save_group(name, v):
     elif name == "gem_geto":
         cfg_set({"gem_geto": bool(v.get("gem_geto"))})
         say("During the queue's gem farm, Geto " + ("goes first when he is back" if v.get("gem_geto") else "is left alone"))
+    elif name == "gem_president":
+        cfg_set({"gem_president": bool(v.get("gem_president"))})
+        say("During the queue's gem farm, The President " + ("goes first when he is back" if v.get("gem_president")
+                                                               else "is left alone"))
     elif name == "ability_off":     # v44: auto ability off for these unit slots, after the macro's own team switch
         want = [n for n in range(1, C.ABILITY_SLOTS + 1) if v.get(f"ability_off_{n}") is True]
         if want != C.ability_slots(cfg):
@@ -1211,7 +1231,7 @@ def save_group(name, v):
             cfg_set({"loot_team": loot, "main_team": main})
             say("Loot team: " + (f"team {loot} goes on after the boss, before the chests are opened, "
                                  f"and team {main}, your Main team, goes back on before Retry. Both chests: all "
-                                 "raids and the Holiday Raid. Small chest: Curse City, Fire Clan, Ant Hive, Marines and the Holiday Raid. Geto: always."
+                                 "raids and the Holiday Raid. Small chest: Curse City, Fire Clan, Ant Hive, Marines, Dead Man's Run and the Holiday Raid. Geto and The President: always."
                                  if loot else "off"))
     elif name == "team_swap":
         try:
@@ -1228,7 +1248,7 @@ def save_group(name, v):
     elif name == "wins_out":
         want = v.get("wins_out")
         if want not in C.WINS_OUT_NAMES:
-            raise ValueError("pick Gem farm only, Geto + Gem farm or Stay and Retry")
+            raise ValueError("pick Gem farm only, Geto + Gem farm, The President + Gem farm or Stay and Retry")
         if want != C.wins_out(cfg):
             cfg_set({"wins_out": want})
             say("F4 / F7, when the hour's wins are used: " + (
@@ -1492,6 +1512,8 @@ def queue_save(steps):
         t = (s or {}).get("type")
         if t == "geto":
             clean.append({"type": "geto"})
+        elif t == "president":                  # (v78: The President, Desert Race's boss)
+            clean.append({"type": "president"})
         elif t == "tower":                      # (v64: the Elemental Tower)
             clean.append({"type": "tower"})
         elif t == "gem":
@@ -1503,6 +1525,11 @@ def queue_save(steps):
                 clean.append({"type": "gem", "minutes": num(s["minutes"], 1, 1440, "gem minutes")})
             else:
                 clean.append({"type": "gem", "kills": num(s.get("kills", 800), 4, 100000, "gem kills")})
+        elif t == "defense":
+            kind = s.get("until")
+            if kind not in ("runs","today") or type(s.get("n")) is not int or not 1<=s["n"]<=999:
+                raise ValueError("Choose 1 to 999 Defense runs.")
+            clean.append({"type":"defense","until":kind,"n":s["n"]})
         elif t == "raid":
             until = s.get("until", "geto")
             st = {"type": "raid", "until": until}
@@ -1670,7 +1697,9 @@ def do(req):
         path = C.my_paths().get(str(req.get("name")))
         if path and path.get("raid") != "holiday":
             raise ValueError("This saved path belongs to an old layout.")
-    if C.DEFENSE["on"] and a in ("pause", "tower_now", "watch_start", "ability_test", "path_test",
+    if C.DEFENSE["on"] and a=="pause" and not C.defense_queue_status():
+        raise ValueError("Stop Defense first.")
+    if C.DEFENSE["on"] and a in ("tower_now", "watch_start", "ability_test", "path_test",
                                  "points_setup", "rec_arm", "free_rec_start", "camp_setup", "capture"):
         raise ValueError("Stop Defense first.")
     if (C.REC.get("armed") or (None, None))[1] == "seven":       # a raid path is being recorded
@@ -1787,6 +1816,14 @@ def do(req):
             raise ValueError("pick at least one team first")
         later(C.start_tower_now)
         roblox_front()
+    elif a == "president_now":          # v78: The President's tab, "Go to him now"
+        if not C.SHARED.get("ready"):
+            raise ValueError("still loading the screen reader")
+        if (C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"] or C.AUTORAID["on"] or C.GOTO["on"] or C.ENABLED or C.FARMING
+                or C.DEFENSE["on"]):
+            raise ValueError("something is running: press Stop first")
+        later(C.start_president_now)
+        roblox_front()
     elif a == "watch_start":            # v45: Watch only (Customize page)
         C.watch_start()
     elif a == "watch_stop":
@@ -1812,7 +1849,10 @@ def do(req):
         if bool(req.get("on")) != bool(C.PAUSE["on"]):
             if req.get("on") and not C.running_now():
                 raise ValueError("nothing is running")
-            later(C.toggle_pause, 0.25 if req.get("on") else 0.05)
+            if C.defense_queue_status():
+                C.toggle_pause()
+            else:
+                later(C.toggle_pause, 0.25 if req.get("on") else 0.05)
     elif a == "camp_setup":
         if C.running_now():
             raise ValueError("stop the macro first")

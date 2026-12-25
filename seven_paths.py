@@ -9,6 +9,7 @@ import unicodedata
 
 LIMIT=65536                 # one path file
 LONGEST=45                  # seconds in one part
+SETTLED=5.0                 # standing still this long at the boss: you are where you want to fight
 SUFFIX=".xrpath"
 MOVES=frozenset(("w","a","s","d","space","q","g","shift"))          # what the recorder watches
 # In a file G is "mount" or "dismount": it is only pressed when the Mount button says so, like the built-in paths.
@@ -94,9 +95,17 @@ def triggers(recipe,total):
 def default_triggers(recipe,total):
     return [mode for mode,_ in triggers(recipe,total)]
 
-def fit_triggers(items,recipe,total):
+# Dead Man's Run: every part starts the moment the skull is 0, in your own and imported paths too. No other choice there.
+ONE_RULE=("deadman",)
+
+def offered(raid,recipe,total):
+    """The start rules that can be picked for each part of this raid."""
+    known=triggers(recipe,total)
+    return [(base,{base:ways[base]}) for base,ways in known] if raid in ONE_RULE else known
+
+def fit_triggers(items,raid,recipe,total):
     # A rule this version doesn't know for a part falls back to the built-in rule of that part.
-    return [name if name in valid else base for name,(base,valid) in zip(items,triggers(recipe,total))]
+    return [name if name in valid else base for name,(base,valid) in zip(items,offered(raid,recipe,total))]
 
 def check_triggers(items,recipe,total):
     opts=triggers(recipe,total)
@@ -118,9 +127,26 @@ def pack(doc):
     if not 0<len(data)<=LIMIT:raise Problem("Path file exceeds 64 KiB.","O arquivo excede 64 KiB.")
     return data
 
+def check_fight(fight):
+    """The boss part of a path, only there when it was recorded: the walk to the boss, the seconds before its first step,
+    the walk to the chest after the win, and the Chests setting it was made for."""
+    bad=Problem("Check the boss part of this path.","Confira a parte do chefe deste caminho.")
+    if type(fight)!=dict or set(fight)!={"wait","keys","chest","mode"} or fight["mode"] not in ("small","both"):raise bad
+    wait=fight["wait"]
+    if type(wait) not in (float,int) or not 0<=wait<=10 or round(wait,3)!=wait:raise bad
+    for keys in (fight["keys"],fight["chest"]):
+        try:check_part(keys,2)              # (it may be empty: you stood still)
+        except Problem:raise bad from None
+    return fight
+
+def fight_part(doc):
+    fight=doc.get("boss") if type(doc)==dict else None
+    return {k:fight[k] for k in ("wait","keys","chest","mode")} if fight else None
+
 def validate(doc,raid,recipe,total):
-    if type(doc)!=dict or set(doc)!={"raid","layout","version","name","parts","note","triggers"}:
+    if type(doc)!=dict or set(doc)-{"boss"}!={"raid","layout","version","name","parts","note","triggers"}:
         raise Problem("Invalid path fields.","Campos inválidos no caminho.")
+    if "boss" in doc:check_fight(doc["boss"])
     if doc["raid"]!=raid:raise Problem("This file is for another raid.","Arquivo de outra raid.")
     if type(doc["version"])!=int or not 77<=doc["version"]<=99999:
         raise Problem("Unknown path version.","Versão desconhecida do caminho.")
@@ -183,6 +209,84 @@ def selected(cfg,raid,recipe,total,report=None):
 def signature(doc):
     return (doc["raid"],doc["layout"],json.dumps(doc["parts"],separators=(",",":")))
 
+class Fight:
+    """The boss played by hand, after the rooms: the walk to it, and the walk to the chest after the win."""
+    def __init__(self,seen,mode,mounted=None,sight=False):
+        self.seen,self.mode,self.mounted=seen,mode,mounted       # (seen: when the boss bar came up)
+        self.sight=sight                # (the macro finds the chests itself in this raid: only the walk to the boss)
+        self.events=[]                  # (down, key, up)
+        self.down={}
+        self.rides=[]
+        self.es=[]                      # (every E, and when a chest's own prompt was seen: "small", "big" or None)
+        self.prompts=[]
+        self.e_down=False
+        self.won=None
+    def keys(self,t,held):
+        for k in list(self.down):
+            if k not in held:self.events.append((self.down.pop(k),k,t))
+        for k in MOVES:
+            if k in held and k not in self.down:
+                self.down[k]=t
+                if k=="g":
+                    self.rides.append((t,"dismount" if self.mounted is True else "mount"))
+                    self.mounted=self.mounted is not True
+        if "e" in held and not self.e_down:self.es.append(t)
+        self.e_down="e" in held
+    def victory(self,t):
+        if self.won is None:self.won=t
+    def look(self,t,prompt):
+        if prompt is not None and prompt[2] in ("small","big"):self.prompts.append((t,prompt[2]))
+    def chest_e(self):
+        """(when, which chest) of the E at a chest: its prompt was up right before it. An E on the way there doesn't
+        count. VICTORY can be read a moment late, so the last three seconds before it count too."""
+        if self.won is None:return None
+        for e in self.es:
+            if e>=self.won-3:
+                near=[k for t,k in self.prompts if e-1<=t<=e+.15]
+                if near:return e,near[-1]
+        return None
+    def finish(self,t):
+        """({"wait","keys","chest","mode"}, notes). The walk to the boss ends where you first stood still for five
+        seconds, or at the win. Every step after that is played after the win: a step in the middle of the fight would
+        come at the wrong moment in the next raid, and left out it would end somewhere else."""
+        self.keys(t,set())
+        hit=self.chest_e()
+        end=min(t,hit[0]) if hit else t
+        if self.sight and self.won is not None:end=min(end,self.won)
+        rides=dict(self.rides)
+        events=[(a,rides.get(a,"mount") if k=="g" else k,b) for a,k,b in self.events if a<end]
+        steps=sorted((a,b) for a,k,b in events if k not in ("shift","mount","dismount"))
+        cut=self.won if self.won is not None else end
+        until=None
+        for a,b in steps:
+            if until is not None and a-until>=SETTLED:
+                cut=min(cut,(until+a)/2)
+                break
+            until=max(b,until or b)
+        notes=[]
+        def piece(a,b,most):
+            keys=movement(events,a,b)
+            keys=squeeze(quick_mount(keys),most) if keys else []
+            if duration(keys)>LONGEST:
+                notes.append([f"The boss part was longer than {LONGEST} s. The end was cut.",f"A parte do chefe passou de {LONGEST} s. O final foi cortado."])
+                keys=[[x,k,min(d,round(LONGEST-x,3))] for x,k,d in keys if x<LONGEST-.05]
+            return keys
+        walk=piece(self.seen-1,cut,SETTLED)
+        chest=[] if self.sight else piece(cut,end,1.0)
+        first=min((a for a,k,b in events if k!="shift" and a<cut),default=self.seen)
+        if self.sight and self.won is not None and any(cut<=a<self.won-1 for a,b in steps):
+            notes.append(["You moved during the boss fight. Only the walk before you first stood still for 5 seconds is kept.",
+                          "Você andou durante a luta. Só fica o caminho antes de você parar por 5 segundos."])
+        elif self.won is not None and any(cut<=a<self.won-1 for a,b in steps):
+            notes.append(["You moved during the boss fight. Those steps are played after the win. Stand still at the boss for a cleaner path.",
+                          "Você andou durante a luta. Esses passos são usados depois da vitória. Fique parado no chefe para um caminho melhor."])
+        if self.mode=="small" and hit and hit[1]=="big":
+            notes.append(["You pressed E at the big chest. With Small chest the macro only presses E at the small one, so it opens none.",
+                          "Você apertou E no baú grande. Com Baú pequeno o macro só aperta E no pequeno, então não abre nenhum."])
+        if not walk and not chest:
+            notes.append(["Boss: no steps. The macro stays where the boss room starts.","Chefe: sem passos. O macro fica onde a sala começa."])
+        return check_fight({"wait":round(min(8.0,max(0.0,first-self.seen-.3)),3) if walk else 0.0,"keys":walk,"chest":chest,"mode":self.mode}),notes
+
 class PlayedParts(list):
     def __init__(self,raid):
         super().__init__()
@@ -191,7 +295,7 @@ class PlayedParts(list):
 def merged(recipe,doc,total):
     if not doc:return recipe
     choices=triggers(recipe,total)
-    rules=fit_triggers(doc["triggers"],recipe,total)
+    rules=fit_triggers(doc["triggers"],doc["raid"],recipe,total)
     parts=PlayedParts(doc["raid"])
     i=0
     for step in recipe:
@@ -248,6 +352,7 @@ def load_draft(C):
                 check_triggers(item["triggers"],recipe,C.SEG_AREAS)
                 PENDING.setdefault(raid,{"parts":item["parts"],"triggers":item["triggers"],
                     "note":clean(item.get("note",""),128,True),"suggest":str(item.get("suggest",""))[:42],
+                    **({"boss":check_fight(item["boss"])} if item.get("boss") else {}),
                     "notes":[x for x in item.get("notes",[]) if type(x)==list and len(x)==2 and all(type(y)==str for y in x)][:12]})
             except (ValueError,KeyError,TypeError,AttributeError,OverflowError):continue
 
@@ -270,16 +375,23 @@ def library(C,req):
         draft=PENDING.get(raid)
         if op=="seven_status":
             status=available(cfg,raid,recipe,total)
-            status.update(options=triggers(recipe,total),triggers=default_triggers(recipe,total),notes=[],
-                          drafts=[r for r in PENDING if r in C.SEG_PATHS])
+            status.update(options=offered(raid,recipe,total),triggers=default_triggers(recipe,total),notes=[],
+                          drafts=[r for r in PENDING if r in C.SEG_PATHS],fight=None,
+                          chests=C.logic.chests_for(cfg,raid,True),
+                          empty=not any(p.get("keys") for p in recipe),
+                          sight=raid in C.logic.CHESTS_BY_SIGHT,
+                          bossless=C.logic.RAID_FIGHTS.get(raid)=={})
+            def fight(doc):
+                f=doc.get("boss")
+                return {"boss":duration(f["keys"]),"chest":duration(f["chest"]),"mode":f["mode"]} if f else None
             if draft is not None:
-                status.update(triggers=fit_triggers(draft["triggers"],recipe,total),draft=True,seconds=list(map(duration,draft["parts"])),
+                status.update(triggers=fit_triggers(draft["triggers"],raid,recipe,total),draft=True,seconds=list(map(duration,draft["parts"])),
                               note=draft.get("note",""),suggest=draft.get("suggest",""),
-                              notes=[language(pt,*n) for n in draft.get("notes",[])])
+                              notes=[language(pt,*n) for n in draft.get("notes",[])],fight=fight(draft))
             elif name in paths:
                 try:
                     entry=item_for(paths[name],raid,recipe,total)
-                    status.update(triggers=fit_triggers(entry["triggers"],recipe,total),seconds=list(map(duration,entry["parts"])),note=entry["note"])
+                    status.update(triggers=fit_triggers(entry["triggers"],raid,recipe,total),seconds=list(map(duration,entry["parts"])),note=entry["note"],fight=fight(entry))
                 except (ValueError,TypeError,KeyError,OverflowError,RecursionError):pass
             status.update(status=C.REC.get("seven_msg",""),busy=bool(C.REC.get("armed") or C.SHARED.get("seven_boss")),boss=bool(C.SHARED.get("seven_boss")))
             return status
@@ -295,10 +407,11 @@ def library(C,req):
         if name and op!="seven_delete":prior=item_for(paths.get(name),raid,recipe,total)
         if op=="seven_record":
             i=req.get("part",0)
-            if type(i)!=int or not 0<=i<=len(gates(recipe)):raise Problem("Choose a part.","Escolha uma parte.")
+            only=len(gates(recipe))+1           # (the boss alone, for a path you have: the rooms stay as they are)
+            if type(i)!=int or not 0<=i<=only:raise Problem("Choose a part.","Escolha uma parte.")
             base=(draft or prior) if i else None
             if i and base is None:raise Problem("Select a finished path first.","Escolha um caminho concluído primeiro.")
-            return C.seven_begin(raid,pt,i,base)
+            return C.seven_begin(raid,pt,i,base,i==only or req.get("boss") is True and not i)
         if op=="seven_export" and prior:
             return {"file":pack(prior).decode("utf8"),"suffix":SUFFIX,"version":prior["version"]}
         picks=cfg.get("segment_pick")
@@ -314,22 +427,27 @@ def library(C,req):
         if op=="seven_delete" and name in paths:
             del paths[name]
             if active==name:active=None
-        elif op in ("seven_import","seven_save","seven_rename","seven_rules"):
+        elif op in ("seven_import","seven_save","seven_rename","seven_rules","seven_noboss"):
             incoming=op=="seven_import"
             if incoming:
                 doc=unpack(req.get("data"),raid,recipe,total)
             elif op=="seven_save":
                 if not draft:raise Problem("Finish the raid first.","Conclua a raid primeiro.")
                 doc=dict(raid=raid,layout=layout(recipe,total),version=max(77,C.build_version()),name=req.get("name"),note=req.get("note",""),parts=draft["parts"],triggers=req.get("triggers",draft["triggers"]))
+                if draft.get("boss"):doc["boss"]=draft["boss"]
+            elif op=="seven_noboss":
+                if not prior:raise Problem("Pick your path first.","Escolha seu caminho.")
+                doc={k:v for k,v in prior.items() if k!="boss"}
+                incoming=paths[name].get("imported",False)
             else:
                 if not prior:raise Problem("Pick your path first.","Escolha seu caminho.")
                 doc=dict(prior,name=req.get("name")) if op=="seven_rename" else dict(prior,triggers=req.get("triggers"))
                 incoming=paths[name].get("imported",False)
             validate(doc,raid,recipe,total)
-            doc["triggers"]=fit_triggers(doc["triggers"],recipe,total)
-            if any(x.casefold()==doc["name"].casefold() and (op not in ("seven_rename","seven_rules") or x!=name) for x in paths):
+            doc["triggers"]=fit_triggers(doc["triggers"],raid,recipe,total)
+            if any(x.casefold()==doc["name"].casefold() and (op not in ("seven_rename","seven_rules","seven_noboss") or x!=name) for x in paths):
                 raise Problem("Name in use. Rename your existing path or choose another name.","Nome em uso. Renomeie seu caminho ou escolha outro nome.")
-            if op in ("seven_rename","seven_rules"):
+            if op in ("seven_rename","seven_rules","seven_noboss"):
                 # Keep its place in the list.
                 paths={(doc["name"] if x==name else x):y for x,y in paths.items()}
                 if active==name:active=doc["name"]
@@ -386,7 +504,10 @@ def squeeze(keys,most=2.0):
         if until is not None and t-until>most:gaps.append((until+most/2,t-most/2))
         until=max(t+d,until or 0)
     def at(x):return x-sum(max(0,min(x,b)-a) for a,b in gaps)
-    return [[round(at(t),3),k,round(round(at(t+d),3)-round(at(t),3),3)] for t,k,d in keys] if gaps else keys
+    if not gaps:return keys
+    compressed=[[round(at(t),3),k,round(round(at(t+d),3)-round(at(t),3),3)] for t,k,d in keys]
+    # A Shift tap entirely inside a removed wait can shrink to zero. It never overlapped a step.
+    return [row for row in compressed if row[1]!="shift" or row[2]>=.015]
 
 class Take:
     """One raid played by hand: every movement key with its time, and what the top bar said.
@@ -406,6 +527,7 @@ class Take:
         self.last_area=0
         self.end=self.started=self.frozen=None
         self.win=self.block=self.turned=self.boss=False
+        self.boss_too=False             # "Record the boss too": after Fight Boss you go on by hand
         self.mounted=None
         self.rides=[]
     # --- what the screen says
@@ -466,11 +588,13 @@ class Take:
         if self.end is not None:return language(self.pt,"Recording ended. Waiting for the win.","Gravação encerrada. Aguardando vitória.")
         if self.block and self.boss:return begin+" · Fight Boss"
         if self.block:return begin+language(self.pt," · Choosing a card"," · Escolhendo carta")
+        if self.part>self.n:return begin+language(self.pt," · Play on. Only the boss is recorded"," · Continue jogando. Só o chefe é gravado")
         if self.part and i>self.part:return language(self.pt,f"Part {self.part} recorded · Finish this raid",f"Parte {self.part} gravada · Termine a raid")
         if self.started is None:return begin+language(self.pt," · Walk when you are ready"," · Ande quando quiser")
         if i>1 and not any(a>=self.opened(i)[0]-.6 for a,b in self.steps()):
             return begin+language(self.pt," · Room open. Walk on, no hurry"," · Sala aberta. Siga, sem pressa")
         if i<self.n:return begin+language(self.pt," · Recording. Clear this room"," · Gravando. Limpe a sala")
+        if self.boss_too:return begin+language(self.pt," · Recording. The boss comes next"," · Gravando. O chefe vem depois")
         return begin+language(self.pt," · Recording. Finish at Fight Boss"," · Gravando. Termine em Fight Boss")
     # --- cutting the parts
     def starts(self):
@@ -551,7 +675,7 @@ class Take:
         parts=list(self.base["parts"]) if self.base else []
         notes=[]
         joined=[kind=="continue" for kind,_ in self.options]
-        for i in [self.part] if self.part else range(1,self.n+1):
+        for i in () if self.part>self.n else [self.part] if self.part else range(1,self.n+1):
             if joined[i-1]:                 # already recorded with the part before it
                 if self.part:raise Problem(f"Part {i} plays right behind part {i-1}. Record part {i-1} again.",f"A parte {i} segue a parte {i-1}. Regrave a parte {i-1}.")
                 parts.append([])
@@ -583,6 +707,7 @@ class Take:
         self.frozen={"parts":check_parts(parts,self.recipe),
                      "triggers":list(self.base["triggers"]) if self.base else default_triggers(self.recipe,self.total),
                      "note":(self.base or {}).get("note",""),"suggest":(self.base or {}).get("name",(self.base or {}).get("suggest","")),"notes":notes}
+        if (self.base or {}).get("boss"):self.frozen["boss"]=self.base["boss"]
     def result(self,won):
         if not self.frozen or self.end is None or won is not True:
             return language(self.pt,"Raid not won or not finished. Previous path kept.","Raid perdida ou incompleta. Caminho anterior mantido.")
@@ -738,42 +863,149 @@ def guided_click(C,ok,hwnd,rect,x,y):
         if live():C._mouse_to(pos.x,pos.y)
     return True
 
+def boss_by_hand(C,take,hwnd,ok,seen):
+    """The boss with "Record the boss too": the macro presses nothing and clicks nothing. It writes down your steps until
+    you stand at the chest (your E), or the raid is over. True: recorded. None: cancelled."""
+    fg=C.user32.GetForegroundWindow()
+    if not fg or C.foreground_roblox()!=hwnd or C.user32.GetForegroundWindow()!=fg:return None
+    sight=take.raid in C.logic.CHESTS_BY_SIGHT
+    fight=Fight(seen,C.logic.chests_for(C.SHARED.get("cfg") or {},take.raid,True),sight=sight)
+    say=lambda en,pt:language(take.pt,en,pt)
+    stop=threading.Event()
+    fatal=[]
+    cancel=[]
+    def inputs():
+        restore=C.keys_fast(True)
+        try:
+            board=Keys(C,hwnd)
+            board.moves["e"]=board.u.MapVirtualKeyExW(0x12,3,board.layout) or 0x45
+            while ok() and not stop.is_set():
+                if C.user32.GetForegroundWindow()!=fg:
+                    with LOCK:fight.keys(time.perf_counter(),set())
+                    time.sleep(.03)
+                    continue
+                if C._down(0x1b) or C.hk_down("record"):
+                    cancel.append(True)
+                    return
+                with LOCK:board.poll(time.perf_counter(),fight)
+                if C._down(2) or C._down(0x25) or C._down(0x27):take.turned=True
+                time.sleep(.002)
+        except Exception as exc:fatal.append(exc)
+        finally:
+            C.keys_fast(False,restore)
+    worker=threading.Thread(target=inputs,daemon=True,name="route-boss")
+    worker.start()
+    hint=Hint(C.client_rect(hwnd) or {"left":0,"top":0,"width":1280,"height":720})
+    next_text=0
+    away=over=None
+    try:
+        while True:
+            if fatal:raise fatal[0]
+            if cancel or not ok():return None
+            now=time.perf_counter()
+            place=C.client_rect(hwnd)
+            if hwnd not in C.find_roblox_windows():raise Problem("Roblox was closed. Old path kept.","O Roblox foi fechado. Caminho anterior mantido.")
+            if place and (place["width"],place["height"])!=C.FIXED_SIZE:
+                raise Problem("The Roblox window changed its size. Old path kept.","A janela do Roblox mudou de tamanho. Caminho anterior mantido.")
+            if C.running_now():raise Problem("Recording interrupted. Old path kept.","Gravação interrompida. Caminho anterior mantido.")
+            if not place or C.foreground_roblox()!=hwnd:
+                away=away or now
+                if now-away>90:raise Problem("Roblox wasn’t in front for 90 s. Old path kept.","O Roblox ficou 90 s sem foco. Caminho anterior mantido.")
+                C.REC["seven_msg"]=say("Paused. Click Roblox to go on.","Pausado. Clique no Roblox para continuar.")
+                hint.show(C.REC["seven_msg"])
+                time.sleep(.2)
+                continue
+            away=None
+            with C.mss.MSS() as sct:img=C.grab(sct,place)
+            seen_prompt=C.prompt_look(img)
+            with LOCK:fight.look(now,seen_prompt)
+            if now>=next_text:
+                lines=C.read_lines(img)
+                has=lambda txt,need=.84:C.logic.has_phrase(lines,txt,need)
+                window=C.logic.results_body(lines)
+                if has("raid lost") or has("defeat") and window:
+                    raise Problem("Raid lost. Old path kept.","Raid perdida. Caminho anterior mantido.")
+                left=has("disconnected") or has("leave experience") or has("travel") and has("summon") or has("starting in")
+                with LOCK:
+                    if has("victory",.85) or has("raid completed",.8):fight.victory(time.perf_counter())
+                    state=mount_button(C,lines,place)
+                    if state is not None:fight.mounted=state
+                if left and fight.won is None:raise Problem("Raid lost or left. Old path kept.","Raid perdida ou abandonada. Caminho anterior mantido.")
+                if left:break
+                if has("items obtained",.85) and fight.won is not None:break     # (a chest is open)
+                if window and fight.won is not None:over=over or now
+                next_text=time.perf_counter()+.25
+            if fight.won is None:
+                if now-seen>660:raise Problem("Recording timed out. Old path kept.","Tempo esgotado. Caminho anterior mantido.")
+                text=say("Boss · Recording. Walk to your spot, then stand still","Chefe · Gravando. Vá até o seu lugar e fique parado")
+            elif sight:
+                hint.show(say("Won · Recorded. The macro finds the chests itself","Vitória · Gravado. O macro acha os baús sozinho"))
+                if now-fight.won>=1.5:break
+                time.sleep(.06)
+                continue
+            elif fight.mode=="small":text=say("Won · Walk to the small chest and press E","Vitória · Vá até o baú pequeno e aperte E")
+            else:text=say("Won · Stand where you reach both chests and press E","Vitória · Fique onde alcança os dois baús e aperte E")
+            C.REC["seven_msg"]=text
+            hint.show(text)
+            hit=fight.chest_e()
+            if hit and now-hit[0]>=1.2:break
+            if over and now-over>=8 or fight.won is not None and now-fight.won>60:break
+            time.sleep(.06)
+    finally:
+        stop.set()
+        worker.join(.35)
+        hint.close()
+    if fatal:raise fatal[0]
+    if cancel or not ok() or worker.is_alive():return None
+    with LOCK:data,notes=fight.finish(time.perf_counter())
+    if take.turned and not any("camera" in n[0] for n in take.frozen["notes"]):
+        notes.append(["You turned the camera. The macro can’t turn it, so the walk can end up somewhere else.",
+                      "Você girou a câmera. O macro não gira, então o caminho pode sair diferente."])
+    take.frozen["boss"]=data
+    take.frozen["notes"]=take.frozen["notes"]+notes
+    return True
+
+
 def record(C,take,token):
     rec=C.REC
     own=lambda:rec.get("token") is token and rec.get("armed")== (take.raid,"seven",0)
     done=threading.Event()
     fatal=[]
-    handoff=False
+    handoff=alone=False
+    boss_bar=False
     hint=None
     worker=None
     def ok():
         return own() and rec["on"] and not done.is_set() and not C.STOP.is_set()
     def fail(en,pt):raise Problem(en,pt)
     def inputs(hwnd,fg):
+        restore=C.keys_fast(True)
         try:
             board=Keys(C,hwnd)
             while ok() and take.end is None:
                 if C.user32.GetForegroundWindow()!=fg:
                     # What you press in another window is not a part of the path. It goes on when Roblox is in front again.
-                    with LOCK:take.keys(time.monotonic(),set())
+                    with LOCK:take.keys(time.perf_counter(),set())
                     time.sleep(.03)
                     continue
                 if C._down(0x1b) or C.hk_down("record"):
                     done.set()
                     return
                 with LOCK:
-                    if ok():board.poll(time.monotonic(),take)
+                    if ok():board.poll(time.perf_counter(),take)
                     # The right mouse button and the arrows turn the camera. The path can't.
                     if take.end is None and (C._down(2) or C._down(0x25) or C._down(0x27)):take.turned=True
                     rec.update(count=len(take.events)+len(take.down))
-                time.sleep(.005)
+                time.sleep(.002)
         except Exception as exc:
             fatal.append(exc)
             done.set()
+        finally:
+            C.keys_fast(False,restore)
     try:
-        start=time.monotonic()
+        start=time.perf_counter()
         hwnd=None
-        while ok() and time.monotonic()-start<8:
+        while ok() and time.perf_counter()-start<8:
             hwnd=C.foreground_roblox()
             if hwnd:break
             time.sleep(.04)
@@ -795,14 +1027,14 @@ def record(C,take,token):
         last_bar=start
         click_at=away=None
         while ok():
-            if time.monotonic()-start>1800:fail("Recording timed out. Old path kept.","Tempo esgotado. Caminho anterior mantido.")
+            if time.perf_counter()-start>1800:fail("Recording timed out. Old path kept.","Tempo esgotado. Caminho anterior mantido.")
             place=C.client_rect(hwnd)
             if hwnd not in C.find_roblox_windows():fail("Roblox was closed. Old path kept.","O Roblox foi fechado. Caminho anterior mantido.")
             if place and (place["width"],place["height"])!=C.FIXED_SIZE:
                 fail("The Roblox window changed its size. Old path kept.","A janela do Roblox mudou de tamanho. Caminho anterior mantido.")
             if not place or C.foreground_roblox()!=hwnd:
                 # Another window is in front (a message, this macro's page): nothing is lost, it waits for you.
-                now=time.monotonic()
+                now=time.perf_counter()
                 away=away or now
                 if now-away>90:fail("Roblox wasn’t in front for 90 s. Old path kept.","O Roblox ficou 90 s sem foco. Caminho anterior mantido.")
                 last_bar,prev=now,None
@@ -820,10 +1052,15 @@ def record(C,take,token):
             if hint and take.end is not None:hint.close()
             with C.mss.MSS() as sct:
                 img=C.grab(sct,rect)
-            now=time.monotonic()
+            now=time.perf_counter()
             skull,area=read_top(C,img,take)
             if area and area[1]==C.SEG_AREAS:last_bar=now
-            if take.end is not None and click_at and (area==(1,1) or (not area and float(img[::4,::4].mean())<25 and now-click_at<10)):
+            if take.end is not None and click_at and take.boss_too and (area==(1,1) or boss_bar):
+                if not ok():break
+                if not take.frozen:raise ValueError("Missing parts.")
+                alone=boss_by_hand(C,take,hwnd,ok,now)
+                break
+            if take.end is not None and click_at and not take.boss_too and (area==(1,1) or (not area and float(img[::4,::4].mean())<25 and now-click_at<10)):
                 if not ok():break
                 if not take.frozen:raise ValueError("Missing parts.")
                 # Hand over to the normal boss code once. No recorder reads boss input.
@@ -842,6 +1079,7 @@ def record(C,take,token):
                 lines=C.read_lines(img)
                 if not ok() or C.foreground_roblox()!=hwnd:break
                 with LOCK:take.ground(mount_button(C,lines,rect))
+                if take.boss_too and click_at and C.logic.has_phrase(lines,"raid boss",.85):boss_bar=True
                 named=C.logic.raid_named(lines,(rect["width"],rect["height"])) if not take.history else None
                 if named and named!=take.raid and not take.history:
                     fail("Different raid. Choose the right one.","Outra raid. Escolha a correta.")
@@ -867,13 +1105,18 @@ def record(C,take,token):
                         if not ok() or C.foreground_roblox()!=hwnd or C.client_rect(hwnd)!=rect or C._down(0x1b):break
                         x,y=signal[1]
                         if not guided_click(C,ok,hwnd,rect,x,y):break
-                        last_click=time.monotonic()
+                        last_click=time.perf_counter()
                         if signal[0]=="boss" and click_at is None:click_at=last_click
                         signal=None
                 prev=signal
             time.sleep(.085)
         if fatal:raise fatal[0]
-        if not handoff:fail("Stopped. Previous path kept.","Gravação cancelada. Caminho anterior mantido.")
+        if alone:                       # (you won it by hand: VICTORY was on the screen)
+            if own():
+                msg=take.result(True)
+                keep_draft(C)
+                alert(C,take,msg)
+        elif not handoff:fail("Stopped. Previous path kept.","Gravação cancelada. Caminho anterior mantido.")
     except Exception as exc:
         if not isinstance(exc,Problem):C.log(f"!! Path recording: {type(exc).__name__}: {str(exc)[:120]}")     # (for the log file)
         if own():
@@ -905,12 +1148,13 @@ def commit(C,delta,also=None):
         raise Problem("Your settings could not be saved. Nothing changed.","Não foi possível salvar. Nada foi alterado.")
     C.SHARED["cfg"].update(delta)
 
-def begin(C,raid,pt,part,base):
+def begin(C,raid,pt,part,base,boss=False):
     if (not C.SHARED.get("ready") or C.AUTOCLICK["on"] or C.PAUSE["on"] or C.F7_PRESSED.is_set()
         or C.FARM_PRESSED.is_set() or C.REJOIN.get("pending") or C.running_now()):
         raise Problem("Wait for Ready before recording.","Espere o macro ficar pronto.")
     C.STOP.clear()                  # (left over from the last Stop: nothing is running)
     take=Take(raid,C.SEG_PATHS[raid],C.SEG_AREAS,pt,part,base)
+    take.boss_too=bool(boss) and part in (0,take.n+1)
     token=object()
     C.REC.update(token=token,armed=(raid,"seven",0),on=True,count=0,t0=time.perf_counter(),
                  seven_msg=take.prompt(),seven_pt=pt,last="")
@@ -932,7 +1176,7 @@ def handoff(C,brain,switch):
     take,hwnd,at,token=ready
     if C.REC.get("token") is not token:return
     C.REC.update(on=False,armed=None,token=None)
-    if (C.running_now() or C.STOP.is_set() or C.foreground_roblox()!=hwnd or time.monotonic()-at>8
+    if (C.running_now() or C.STOP.is_set() or C.foreground_roblox()!=hwnd or time.perf_counter()-at>8
             or C.F7_PRESSED.is_set() or C.FARM_PRESSED.is_set()):
         alert(C,take,take.result(False))
         return
@@ -945,7 +1189,7 @@ def handoff(C,brain,switch):
     brain.raid_seen=take.raid
     brain.raid_seen_at=C.mono()
     brain.raid_total=C.logic.RAID_AREAS[take.raid]
-    brain.run_started=C.mono()-max(0,time.monotonic()-(take.started or at))
+    brain.run_started=C.mono()-max(0,time.perf_counter()-(take.started or at))
     brain.full_run=True
     brain.seg_done({"got":True},C.mono())
     take.hwnd=hwnd

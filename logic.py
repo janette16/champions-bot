@@ -404,7 +404,7 @@ RAID_NO_FAST = ("marines",)     # v33 (XinRosa, Dec 7): raids where Fast Cards P
 # as before, at the one burst of 8 Es. The Es before that burst came 4 at a look, the ones after it 2 at a look:
 # never 6 within half a second, which is why 6 of her 104 raids opened no chest when that one burst missed).
 # In these raids every E press after the boss is a burst of ten Es in 0.57 s:
-RAID_FAST_E = ("marines", "fire")     # (v63: fire: "then spam EEEEEeeeeeee", see CHESTS_BY_SIGHT)
+RAID_FAST_E = ("marines", "fire", "deadman")     # (v63: fire: "then spam EEEEEeeeeeee", see CHESTS_BY_SIGHT)
 E_BURST = [[round(0.06 * i, 2), "e", 0.03] for i in range(10)]
 RAID_SMALL_ONLY = ()     # raids where no chest is opened whatever the Chests setting says (Fire Clan until v63)
 # v63 (XinRosa, Dec 16 02:50, with her video of a Fire Clan boss: "I need you to make it Both chests and Small chest
@@ -413,7 +413,9 @@ RAID_SMALL_ONLY = ()     # raids where no chest is opened whatever the Chests se
 # dead, finds the chests by their look and walks to them (champions.chests_by_sight, the action ("chests", job, ..)):
 # Both chests: between the two; Small chest with a Loot team: to the small one, on its side away from the big one.
 # Small chest without a Loot team goes straight to the results, as in every raid (the small chest comes by itself).
-CHESTS_BY_SIGHT = ("fire",)
+# v78 (XinRosa, Dec 24 20:18: "I dont think spam e or one E will work. Its like fire clan. Chests needs detection for
+# this one"): Dead Man's Run as well. Also after a boss part of your own there: only the walk to the boss is recorded.
+CHESTS_BY_SIGHT = ("fire", "deadman")
 # (v28, XinRosa Dec 6 22:11: Marines works with Both chests too: its boss part ends in reach of both chests, so the
 #  usual E from VICTORY on opens them; no chest part needed)
 ANT_PATHS = {"new": ("Default (7/7)", "ant")}    # key: (name, its section)
@@ -422,7 +424,8 @@ ANT_PATHS = {"new": ("Default (7/7)", "ant")}    # key: (name, its section)
 # confused"): on the game's new raid layout the 7 rooms always play the built-in 7/7 path (champions.SEG_PATHS);
 # of the picked path only the boss part is played (the same in both of Ant Hive's old paths). "Default - Untested"
 # ("ant_old") is gone from the list: a saved pick of it plays "new" (raid_path_pick).
-NEW_LAYOUT_PATH_NAMES = {"curse": CURSE_PATHS["1"][0], "ant": "Default (7/7)", "marines": "Default (7/7)", "fire": "Default (7/7)"}
+NEW_LAYOUT_PATH_NAMES = {"curse": CURSE_PATHS["1"][0], "ant": "Default (7/7)", "marines": "Default (7/7)", "fire": "Default (7/7)",
+                         "deadman": "Default (7/7)"}
 DEFAULT_CONFIG["ant_path"] = "new"
 DEFAULT_CONFIG["holiday_path"] = "1"     # v51: the Holiday Raid's built-in path: "1" Default, "2" Default (2), "3" Default (3) (champions.HOLIDAY_PATHS)
 DEFAULT_CONFIG["speedrun"]["marines_tl"] = dict(      # ("marines" is the old castle-click route of November: retired)
@@ -454,6 +457,17 @@ DEFAULT_CONFIG["speedrun"]["marines_tl"] = dict(      # ("marines" is the old ca
 # (It was: D 0.3 s, then five Es 0.1 s apart.)
 MARINES_CHEST = sorted([[0.3, "d", 0.3]] + [[round(0.06 * i, 2), "e", 0.03] for i in range(41)])
 DEFAULT_CONFIG["speedrun"]["marines_tl"]["chest_timeline"] = MARINES_CHEST
+# DEAD MAN'S RUN (v78, the new raid of the game's update 3, Dec 24). Its seven rooms are in champions.DEADMAN_SEG_PARTS.
+DEFAULT_CONFIG["speedrun"]["deadman"] = dict(copy.deepcopy(DEFAULT_CONFIG["speedrun"]["curse_new"]),
+                                             timeline={}, boss=[], boss_timeline=[])
+# The built-in boss parts that were recorded with "Record the boss too" (seven_paths.Fight), in the shape it saves:
+# {"wait": seconds before the first step, "keys": the walk to the boss, "chest": the walk to the chest after the win,
+# "mode": the Chests setting it was recorded with}. One for "small", one for "both", or only one of them. None yet
+# for Dead Man's Run: the macro stands still at its boss and leaves the chests alone.
+RAID_FIGHTS = {"deadman": {
+    "small": {"wait": 0.644, "mode": "small",
+              "keys": [[0.0, "q", 0.162], [0.681, "q", 0.14], [1.302, "q", 0.193], [1.983, "w", 0.138]],
+              "chest": []}}}
 # F4 / F7 once the hour's wins are used, until xx:00: "gems" / "geto" (v28), or "stay": stay on the results screen
 # and click Retry when the wins are back (v28: that keeps a raid that has rotated out of the raid menu)
 DEFAULT_CONFIG["wins_out"] = "gems"
@@ -502,7 +516,7 @@ DEFAULT_CONFIG["main_team"] = 1
 # ticked the macro does what Small chest does.
 # v63: Fire Clan's big chest can be opened too now. It is the one raid that starts unticked: with Both chests on, it
 # never took a key before, so an update must not start to spend keys there by itself.
-BIG_CHEST_RAIDS = ("curse", "fire", "marines", "ant", "holiday")
+BIG_CHEST_RAIDS = ("curse", "fire", "marines", "ant", "deadman", "holiday")
 BIG_CHEST_START = ("curse", "marines", "ant", "holiday")        # ticked until you change it
 DEFAULT_CONFIG["big_chest_raids"] = list(BIG_CHEST_START)
 
@@ -516,13 +530,21 @@ def big_chest_raids(cfg):
     return [r for r in BIG_CHEST_RAIDS if r in picked]
 
 
-def chests_for(cfg, raid):
+def built_fight(cfg, raid):
+    """v78: the raid's built-in boss part from RAID_FIGHTS: the one for your Chests setting, else the other. Or None."""
+    fights = RAID_FIGHTS.get(raid) or {}
+    want = chests_for(cfg, raid, True)
+    part = fights.get(want) or fights.get("both" if want == "small" else "small")
+    return dict(part, built=True) if part else None
+
+
+def chests_for(cfg, raid, own=False):
     """ "both" / "small" for this raid: Both chests is picked on Raids & Paths AND this raid is ticked for the big
     chest. A raid the macro has no name for counts as ticked only while every raid is ticked (Fire Clan aside:
     it starts unticked); keys are never spent where you didn't say so."""
     cfg = cfg or {}
-    if raid in RAID_SMALL_ONLY or cfg.get("chests", "small") != "both":
-        return "small"
+    if raid in RAID_SMALL_ONLY and not own or cfg.get("chests", "small") != "both":
+        return "small"                      # (v78: own = the boss part you recorded yourself is played: any raid)
     picked = big_chest_raids(cfg)
     if raid in BIG_CHEST_RAIDS:
         return "both" if raid in picked else "small"
@@ -553,7 +575,8 @@ SMALL_CHEST_PARTS = {"curse": [],    # (v50: S 0.163, then D 0.267 at 0.926, fro
                      # first one: S 0.611 s, D 0.417 s (0.804 s in), W 0.307 s (1.720 s in). They start where
                      # Marines' built-in boss part ends (builtin_boss).
                      "marines": [[0.0, "s", 0.611], [0.804, "d", 0.417], [1.72, "w", 0.307]],
-                     "fire": []}    # (v63: no recording: it walks there by sight, CHESTS_BY_SIGHT)
+                     "fire": [],    # (v63: no recording: it walks there by sight, CHESTS_BY_SIGHT)
+                     "deadman": []}    # (v78: the same)
 # v51 (XinRosa, Dec 13 20:29, with her recording "Ant small chest path boss part": "for ant raid, if someone picks
 # Small chest mode make this the boss part okay? It lands exactly infront of the small chest. with this we can do Loot
 # team ;D so before it picks it up, it switches to loot team then back to main team like curse raid the usual loot
@@ -577,7 +600,7 @@ SMALL_BOSS_BUILTIN = {"curse": "curse_path1"}    # (the section that holds a rai
 # Just one E is enough. and make this boss part the same for Both Chests, but in Both chests you spam Eeeeeee ...
 # Loot team should be available on both."):
 BOSS_PARTS_BOTH = ("ant",)      # raids whose Small chest boss part is played with Both chests as well (E is spammed there)
-SMALL_E_ONCE = ("ant", "marines", "fire")   # raids where Small chest presses E once and never again (ant: the big chest is
+SMALL_E_ONCE = ("ant", "marines", "fire", "deadman")   # raids where Small chest presses E once and never again (ant: the big chest is
 #                                     in reach too; marines, v60: "then 1 e")
 SMALL_E_EVERY = 8.0     # seconds between two single E presses at the small chest
 SMALL_E_MOST = 3        # E presses without a chest opening: then on to the Results window, as Small chest always did
@@ -647,6 +670,7 @@ DEFAULT_CONFIG["auto_raid"] = "curse"      # the raid Auto raid goes into (and w
 DEFAULT_CONFIG["fire_tier"] = 1            # "curse" (tier: auto_tier), "fire" (fire_tier), "ant" (ant_tier),
 DEFAULT_CONFIG["ant_tier"] = 1             # "marines" (marines_tier)
 DEFAULT_CONFIG["marines_tier"] = 1
+DEFAULT_CONFIG["deadman_tier"] = 1         # v78 (game update 3, Dec 24): "deadman", the new raid Dead Man's Run
 DEFAULT_CONFIG["holiday_tier"] = 1         # v46: "holiday" (the Holiday Raid, an event raid with its own gate)
 # v64: the Elemental Tower (its own tab; champions.tower_session): off until switched on; up to 3 teams in your order;
 # Forfeit at this floor (50: each run until it is lost); which goes first when the Holiday Raid has wins too; the team
@@ -660,26 +684,42 @@ DEFAULT_CONFIG["holiday_coin"] = False     # v50 "Coin Farm": the Holiday Raid i
 #                                            is there, and entered again: the raid is farmed and no win is ever used
 # v28: the game rotates its raids. When the picked raid isn't in the raid menu, Auto raid goes into the first raid
 # of this list that is (XinRosa's default order; people put it in their own order on Raids & Paths)
-RAID_ORDER = ["curse", "fire", "marines", "ant"]
+RAID_ORDER = ["curse", "fire", "marines", "ant", "deadman"]
 DEFAULT_CONFIG["raid_priority"] = list(RAID_ORDER)
 # v46: the Holiday Raid (XinRosa, Dec 12) is a raid of its own kind: it has its own gate in Champion City and is not
 # in the raid menu, so it is never one of the rotation's raids (RAID_ORDER, the priority list). Its top bar counts
 # 1/9 to 9/9 over two segments.
+# v78: Dead Man's Run ("deadman"), new with the game's update 3 (Dec 24).
 RAID_NAMES = {"curse": "Curse City", "fire": "Fire Clan", "marines": "Marines", "ant": "Ant Hive",
-              "holiday": "Holiday Raid"}
-RAID_AREAS = {"curse": 3, "fire": 3, "ant": 3, "marines": 4, "holiday": 9}   # areas a stage (the top bar's x/3, x/4)
-RAID_SECTIONS = {"fire": "fire", "ant": "ant", "marines": "marines_tl"}   # the raids with one path of their own
+              "deadman": "Dead Man's Run", "holiday": "Holiday Raid"}
+RAID_AREAS = {"curse": 3, "fire": 3, "ant": 3, "deadman": 3, "marines": 4, "holiday": 9}   # areas a stage (the top bar's x/3, x/4)
+RAID_SECTIONS = {"fire": "fire", "ant": "ant", "marines": "marines_tl", "deadman": "deadman"}   # the raids with one path of their own
 RAID_TIER_KEYS = {"curse": "auto_tier", "fire": "fire_tier", "ant": "ant_tier", "marines": "marines_tier",
-                  "holiday": "holiday_tier"}
+                  "deadman": "deadman_tier", "holiday": "holiday_tier"}
 
 
-RAID_PATH_KEYS = {"curse": "path", "fire": "fire_path", "marines": "marines_path", "ant": "ant_path"}
+RAID_PATH_KEYS = {"curse": "path", "fire": "fire_path", "marines": "marines_path", "ant": "ant_path",
+                  "deadman": "deadman_path"}
 
 # v70 (game v2.0 of Dec 18/19: every regular raid is now one path of 7 rooms: "Raid - Segment 1" (rooms 1-4), a card,
 # "Raid - Segment 2" (rooms 5-7), a card, the "Fight Boss" button, "Raid - Boss"). The raids that have a path for that
 # layout (champions.SEG_PATHS): their segments are played by champions (the "segments" action), the boss stage and
 # everything after it by the brain, as before.
-SEG_RAIDS = set()
+class SegRaids(set):
+    """The raids the macro can walk itself: a built-in path for the 7 rooms (champions.SEG_PATHS), or (v78) your own
+    recorded one, picked on Raids & Paths, in a raid that has no built-in path yet."""
+    own = None          # (set by champions: raid -> your own path is picked and fits)
+
+    def __contains__(self, raid):
+        if set.__contains__(self, raid):
+            return True
+        try:
+            return bool(self.own is not None and self.own(raid))
+        except Exception:
+            return False
+
+
+SEG_RAIDS = SegRaids()
 # XinRosa, Dec 19 (08:08 "just make it stop auto raid at 1/60 until we update it later after we figured out what it
 # shows at 0/60"; 10:29, the Queue's raid step: "Raid until 1/60 is left"): nobody has seen the game at 0 Small Chests
 # yet, so every raid, the macro's own and the game's Auto Raid, stops with this many left today.
@@ -744,7 +784,8 @@ def raid_named(lines, size=None):
         w, h = size
         lines = [(t, r) for t, r in lines if (r[0] + r[2]) / 2 <= 0.78 * w]
     found = [r for r, words, need in (("curse", "curse city", 0.8), ("fire", "fire clan", 0.85),
-                                      ("ant", "ant hive", 0.85), ("marines", "marines", 0.95))
+                                      ("ant", "ant hive", 0.85), ("marines", "marines", 0.95),
+                                      ("deadman", "dead man's run", 0.88))
              if has_phrase(lines, words, need)]
     return found[0] if len(found) == 1 else None
 
@@ -779,6 +820,24 @@ def queue_private_enabled(cfg):
     return QUEUE_PRIVATE_AVAILABLE and bool(cfg.get("queue_private"))
 
 
+def deadman_start_tier(saved):
+    """Use the raw saved settings before the per-raid defaults fill every missing tier with 1."""
+    def tier(key):
+        value = saved.get(key)
+        if isinstance(value, str) and value.strip().isascii() and value.strip().isdigit() and len(value.strip()) <= 2:
+            value = int(value)
+        return value if type(value) is int and 1 <= value <= 30 else None
+
+    own = tier("deadman_tier")
+    if own is not None:
+        return own
+    regular = {raid: tier(key) for raid, key in RAID_TIER_KEYS.items() if raid not in ("holiday", "deadman")}
+    picked = saved.get("auto_raid")
+    if isinstance(picked, str) and regular.get(picked):
+        return regular[picked]
+    return max((value for value in regular.values() if value is not None), default=1)
+
+
 def merged_config(user):
     """DEFAULT_CONFIG with the user's config.json on top (a section they leave out keeps its default)."""
     cfg = {k: (dict(v) if isinstance(v, dict) else list(v) if isinstance(v, list) else v) for k, v in DEFAULT_CONFIG.items()}
@@ -787,6 +846,7 @@ def merged_config(user):
             cfg[key].update(value)
         else:
             cfg[key] = value
+    cfg["deadman_tier"] = deadman_start_tier(user or {})
     if "queue_private" in cfg:
         cfg["queue_private"] = queue_private_enabled(cfg)
     cfg["heal_wait"] = 0  # Ignore legacy delays in memory without rewriting saved settings.
@@ -1229,6 +1289,19 @@ class Brain:
 
     # -- which routes: Consistent or Speedrun --
     def section(self, name):
+        """v78: with a boss part of your own (recorded with your path, Raids & Paths > My own paths) that one takes the
+        place of the raid's built-in boss and chest parts."""
+        sec, mine = self.built_section(name), self.own_boss
+        if name != "curse" or not mine:
+            return sec
+        return dict(sec, boss=[], boss_timeline=mine["keys"], start_delay=mine["wait"],
+                    chest_timeline=None if self.by_sight() else mine["chest"] or None)
+
+    def by_sight(self):
+        """The chests are walked to by sight in this raid (after a boss part of your own too)."""
+        return self.raid_kind in CHESTS_BY_SIGHT
+
+    def built_section(self, name):
         """The "marines" / "curse" settings of the route this raid uses. The choice is taken when a raid starts, so
         switching while a raid runs only changes the next raid."""
         if self.route_mode is None:
@@ -1303,11 +1376,11 @@ class Brain:
 
     def chests(self):
         """ "both" / "small" for the raid being played (v63: Fire Clan too: until then it was always "small")."""
-        return chests_for(self.cfg, self.raid_kind)     # (v37: Small chest when unset, always; v46: per raid)
+        return chests_for(self.cfg, self.raid_kind, bool(self.own_boss))   # (v37: Small chest when unset, always; v46: per raid)
 
     def small_why(self):
         """Why no chest is opened in this raid, for the log."""
-        if self.raid_kind in RAID_SMALL_ONLY:
+        if self.raid_kind in RAID_SMALL_ONLY and not self.own_boss:
             return self.raid_label()
         if self.cfg.get("chests", "small") == "both":
             return f"the big chest isn't ticked for {self.raid_label()} (Raids & Paths), so Small chest here"
@@ -1315,7 +1388,7 @@ class Brain:
 
     def unrecorded(self, kind):
         """Speedrun only: this stage has no recording yet (then the bot doesn't move: never half a route)."""
-        if self.route_mode != "speedrun" or self.raid_total not in (3, 4):
+        if self.route_mode != "speedrun" or self.raid_total not in (3, 4) or (kind == "boss" and self.own_boss):
             return False
         sec = self.section("curse")
         if kind == "boss":
@@ -1393,6 +1466,7 @@ class Brain:
         self.res_clicks = 0
         self.retry_miss = 0        # v51: how often "Retry did not take" was said at this raid's end
         self.route_mode = None     # "consistent" / "speedrun": taken from the config when the raid starts
+        self.own_boss = None       # v78: {"keys", "chest", "wait", "mode"}: the boss part of your own path, see seg_done
         self.raid_kind = "curse"   # "curse" / "fire": taken with it (see section)
         self.path_mode = "1"       # Curse City path ("1" / "2"): taken from the config when the raid starts
         self.count_seen = None     # last enemy count and when it last changed (to spot a stuck character)
@@ -1663,6 +1737,7 @@ class Brain:
 
     def seg_start(self, obs, raid):
         now = obs.now
+        self.own_boss = None                        # (v78: this raid's own boss part comes with seg_done)
         if self.route_mode is not None and self.raid_kind != raid:
             self.route_mode = None                  # (the path is taken again at the boss, for this raid)
         self.stage, self.stage_since = "seg", now
@@ -1682,6 +1757,8 @@ class Brain:
         is expected next. False: it stopped (a lost raid: its results window; else the log says why)."""
         self.seg_job = None
         self.stage = None
+        # v78: your own path's boss part, else the raid's built-in one of the same shape (RAID_FIGHTS), else None
+        self.own_boss = (job.get("boss") or built_fight(self.cfg, job.get("raid"))) if job.get("got") else None
         if job.get("got"):
             # The segment worker can run for minutes between two brain ticks.
             # Fight Boss is fresh evidence. Genuine missing screens still time out.
@@ -2197,7 +2274,7 @@ class Brain:
 
     def e_taps(self, n, what="open the chest"):
         """E after the boss: n single presses, or (RAID_FAST_E) one burst of ten fast ones."""
-        if self.raid_kind in RAID_FAST_E:
+        if self.raid_kind in RAID_FAST_E or self.own_boss:
             return [("timed", E_BURST, what)]
         return [("press", "e", what)] * n
 
@@ -2419,7 +2496,9 @@ class Brain:
             name = "the boss" if kind == "boss" else f"stage {kind}"
             self._warn_once(f"speed-none-{kind}", f"Speedrun: {name} of this raid isn't recorded yet, so the macro "
                             "doesn't move")
-            return []
+            if kind != "boss":
+                return []
+            self.boss_walked, self.nudges = True, 99    # (v78: no step, but after the win the results and Retry go on)
         if kind == "boss":
             return self.on_boss(obs)
         return self.on_area(obs, kind)
@@ -2439,6 +2518,9 @@ class Brain:
         self.from_next = kind if expected == kind and kind in (2, 3, "boss") else None    # (v38: see next_expected)
         self.stage, self.stage_since = kind, obs.now
         self.expect = None
+        if kind == "boss" and not self.own_boss and RAID_FIGHTS.get(self.raid_seen or self.cfg.get("auto_raid")) is not None:
+            self.section("curse")                   # (v78: started at the boss itself, F7: which raid is it?)
+            self.own_boss = built_fight(self.cfg, self.raid_kind)
         self.walks = 0
         self.last_walk = None
         self.joined_area = None
@@ -3002,6 +3084,16 @@ class Brain:
         marines = None      # (v28: the old Marines boss route is retired)
         if not self.boss_walked:
             cv = (self.section("curse") or None) if self.raid_total in (3, 4) else None
+            if cv and self.own_boss:
+                if now - self.stage_since < cv["start_delay"]:
+                    return []
+                self.boss_walked = True
+                self.last_walk = now
+                keys = cv["boss_timeline"]
+                self.note(f"{self.raid_label()} boss: " + ("the boss part (" if self.own_boss.get("built") else
+                                                           "your own boss part (") + (" ".join(
+                    f"{k}{held:g}" for _, k, held in keys) or "no steps") + ")")
+                return [("timed", keys, "own boss part")] if keys else []
             if cv and cv.get("boss_timeline"):
                 # Speedrun Curse City: your boss recording as an exact timeline, right as the boss stage shows
                 if now - self.stage_since < cv.get("start_delay", 0.0):
@@ -3034,7 +3126,7 @@ class Brain:
             # always take the one small step forward, a while after arriving at the fight spot (it kept the
             # character close to where the boss falls, so the chests end up near)
             after = self.cfg.get("boss_nudge_after", 12)
-            own = self.raid_total in (3, 4) and self.section("curse").get("boss_timeline")   # (Speedrun: you end at the chests)
+            own = self.raid_total in (3, 4) and (self.own_boss or self.section("curse").get("boss_timeline"))   # (Speedrun: you end at the chests)
             if (not own and now - (self.last_walk or now) >= after and self.nudges < self.cfg.get("boss_nudges", 1)):
                 self.nudges += 1
                 self.count_at = now
@@ -3051,7 +3143,7 @@ class Brain:
             first = self.small_loot_step(obs, start)    # (v50: Small chest, opened by hand with the Loot team on)
             if first is not None:
                 return first
-        if (start is not None and self.raid_kind in CHESTS_BY_SIGHT and not self.chest_walked
+        if (start is not None and self.by_sight() and not self.chest_walked
                 and self.chests() != "small" and self.no_keys is None and self.claims == 0):
             # v63, Fire Clan with Both chests: first between the two chests, by sight; then the Loot team, then the Es
             self.chest_walked = self.chest_stepped = True       # (no other step towards the chests after it)
@@ -3080,7 +3172,7 @@ class Brain:
             return [("timed", chest_tl, "chest part")]
         if (start is not None and now - start < chest_wait and self.chests() != "small" and self.no_keys is None
                 and self.claims == 0 and not marines and self.raid_total in (3, 4)
-                and self.section("curse").get("boss_timeline")):
+                and (self.own_boss or self.section("curse").get("boss_timeline"))):
             # v25 (XinRosa: "spam more E's at the chest"): the boss path ends where the chests appear, and an E
             # with no chest there does nothing: E at every look from VICTORY on, so the chest is opened the moment
             # it is there (it used to wait 6 s, or for its prompt to be read)
@@ -3166,10 +3258,13 @@ class Brain:
         is what this raid does (picked on Raids & Paths, or Both chests with this raid's big chest unticked), a Loot
         team is set, the raid has a chest part for it, and the boss part that was played is the one that chest part
         starts from."""
+        if self.own_boss and not self.by_sight():
+            # (v78: only when it was recorded with Small chest: then it ends at the small chest)
+            return self.own_boss["mode"] == "small" and self.chests() == "small" and bool(loot_team(self.cfg))
         if (self.raid_kind not in SMALL_CHEST_PARTS or self.raid_kind in RAID_SMALL_ONLY or self.chests() != "small"
                 or not loot_team(self.cfg)):
             return False
-        if self.raid_kind in CHESTS_BY_SIGHT:
+        if self.by_sight():
             return True                 # (v63: the chests are looked for: wherever the boss part ended)
         if SMALL_CHEST_PARTS[self.raid_kind]:
             # (v60, Marines: its chest part starts where the raid's built-in boss part ends: only when that boss
@@ -3192,7 +3287,7 @@ class Brain:
         """v51 (SMALL_BOSS_PARTS): the boss part this raid plays in Small chest mode, or None: Small chest is what
         this raid does, and its boss part is the raid's built-in one (your own boss recording is never replaced)."""
         keys = SMALL_BOSS_PARTS.get(self.raid_kind)
-        if not keys or self.raid_kind in RAID_SMALL_ONLY or self.raid_total not in (3, 4):
+        if not keys or self.own_boss or self.raid_kind in RAID_SMALL_ONLY or self.raid_total not in (3, 4):
             return None
         if self.chests() != "small" and self.raid_kind not in BOSS_PARTS_BOTH:
             return None                 # (Both chests: only where she said so: BOSS_PARTS_BOTH)
@@ -3216,9 +3311,9 @@ class Brain:
         if not self.small_walked:
             self.small_walked = True
             self.last_walk = now
-            if self.raid_kind in CHESTS_BY_SIGHT:
+            if self.by_sight():
                 return self.sight_walk(now, "small")
-            part = SMALL_CHEST_PARTS[self.raid_kind]
+            part = self.own_boss["chest"] if self.own_boss else SMALL_CHEST_PARTS[self.raid_kind]
             if part:
                 self.note(f"{self.raid_label()}, Small chest with the Loot team: your chest part to the small chest ("
                           + " ".join(f"{k.upper()} {held:g}" for _, k, held in part) + ")")
@@ -3226,7 +3321,7 @@ class Brain:
             # (v51, Ant Hive: no walk)
             self.note(f"{self.raid_label()}, Small chest with the Loot team: the boss part ended in front of the small "
                       "chest: no walk")
-        if self.raid_kind in CHESTS_BY_SIGHT and not (self.sight_job or {}).get("ok"):
+        if self.by_sight() and not (self.sight_job or {}).get("ok"):
             # (v63: it doesn't stand at the small chest for sure: no E, it could open the big one, which takes a key)
             self.no_keys = now - 4
             self.note("Small chest: no E, and no Loot team this time: on to the Results window (the game gives the "
@@ -3246,7 +3341,7 @@ class Brain:
             self.team_job = None        # (how it went is in the log already: champions.loot_switch)
             if job.get("untouched"):
                 self.loot_on = False    # (no team's row was clicked: the Main team is still on)
-            if self.raid_kind in CHESTS_BY_SIGHT and not job.get("got"):
+            if (self.by_sight() or self.own_boss) and not job.get("got"):
                 # v71 (the review of Dec 19): the Loot team didn't go on: no E (opened without it the small chest
                 # gives what the game gives by itself after the raid)
                 self.no_keys = now - 4
@@ -3257,7 +3352,7 @@ class Brain:
             return []                   # (a chest's window is coming up: no E over it)
         if self.small_e and now - self.last_e < SMALL_E_EVERY:
             return []                   # (v51: also after the last E: its chest window gets its time to be counted)
-        most = 1 if self.raid_kind in SMALL_E_ONCE else SMALL_E_MOST
+        most = 1 if self.raid_kind in SMALL_E_ONCE or self.own_boss else SMALL_E_MOST
         if self.small_e >= most:
             self.no_keys = now - 4
             # (her raid of Dec 13 21:48: "small chest got picked yes": the E had opened it, only its window wasn't

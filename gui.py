@@ -754,6 +754,8 @@ def main(start_bot=True):
 
         q_rn = tk.StringVar(value="2")
         q_rmin = tk.StringVar(value="10")
+        q_def = tk.StringVar(value="5")
+        q_day = tk.StringVar(value="20")
         q_kills = tk.StringVar(value="800")
         q_gmin = tk.StringVar(value="10")
         q_ent = {}                           # (the number boxes themselves: read straight from them)
@@ -774,6 +776,11 @@ def main(start_bot=True):
                 return
             if kind == "geto":
                 st = {"type": "geto"}
+            elif kind in ("defense:runs","defense:today"):
+                n = q_num(q_day if kind=="defense:today" else q_def, 1, 999, "Defense runs")
+                if n is None:
+                    return
+                st = {"type":"defense","until":kind.split(":")[1],"n":n}
             elif kind == "gem":
                 k = q_num(q_kills, 4, 100000, "gem kills")
                 if k is None:
@@ -839,7 +846,10 @@ def main(start_bot=True):
         def q_raid_row(mode, text, var=None, unit=""):
             row = tk.Frame(win, bg=BG)
             row.pack(fill="x", padx=16, pady=(3, 0))
-            pill(row, "+ Raid", lambda: q_add("raid:" + mode), ACCENT).pack(side="left")
+            defense = mode.startswith("defense:")
+            pill(row, "+ Defense" if defense else "+ Raid", lambda: q_add(mode if defense else "raid:" + mode), ACCENT).pack(side="left")
+            if mode=="defense:today":
+                tk.Label(row,text="until",bg=BG,fg=TEXT,font=f_base).pack(side="left",padx=4)
             if var is not None:
                 box = tk.Entry(row, textvariable=var, width=5, bg=PANEL, fg=TEXT, insertbackground=TEXT,
                                relief="flat", highlightbackground=EDGE, highlightthickness=1, font=f_base,
@@ -853,6 +863,8 @@ def main(start_bot=True):
         q_raid_row("geto", "until Geto is back")
         q_raid_row("raids", "", q_rn, "raids")
         q_raid_row("minutes", "", q_rmin, "minutes")
+        q_raid_row("defense:runs", "", q_def, "runs")
+        q_raid_row("defense:today", "", q_day, "runs today")
         tk.Label(win, text="A raid step never leaves in the middle of a raid: it decides on the results screen, "
                  "Retry (one more) or Return (step done).\n"
                  "• Until Geto is back: after each raid, Geto back (or back within 45s)? Return and go to him; "

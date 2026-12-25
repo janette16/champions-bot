@@ -1158,6 +1158,7 @@ def pause_set(on, quiet=False):
                 _send_raw(*downs)
         PAUSE["total"] += gone
         PAUSE["on"] = False
+        KNOWN.update(auto=None, mount=None)     # (v80: you may have pressed T or G yourself)
         for info in (GETO_INFO, PRES_INFO):
             if info.get("due"):
                 info["due"] -= gone                  # (Geto's timer is the game's: it kept running. The President's too)
@@ -1439,7 +1440,18 @@ def _send(*inputs):
             raise Stopped()
 
 
+# v80 (a member's clip and log, Dec 25: Defense travelled again and again for nine minutes): while a boost runs, its timer
+# ("DMG . 4:05") stands over the word Mount at the bottom right, and with an event's boxes next to it those move left, over
+# the Auto button. Neither can be looked at then. So: what they said when they were last seen, turned round by every T and G
+# the macro sends since. Only used while that timer is really seen there (boost_covers).
+KNOWN = {"auto": None, "mount": None, "told": -1e9}
+KNOWN_KEYS = {0x14: "auto", 0x22: "mount"}         # (T, G)
+
+
 def _key_input(scan, flags):
+    what = KNOWN_KEYS.get(scan) if flags == 0 else None
+    if what and KNOWN[what] is not None:
+        KNOWN[what] = not KNOWN[what]
     return INPUT(INPUT_KEYBOARD, _INPUTUNION(ki=KEYBDINPUT(0, scan, KEYEVENTF_SCANCODE | flags, 0, 0)))
 
 
@@ -4680,22 +4692,141 @@ def roof_trip(hwnd, rect, in_champion=False, who="Go to gem spot"):
 # town (the landing's camera is the game's). Her clicks: (1119, 86) and (1133, 83). The Fast reader didn't read the
 # small word on the bright sky in either run (her test at 09:22: three clicks and no warp), so the helmet's place is
 # clicked when the word isn't read there.
-DESERT_BOSS_AT = (1116, 74)
+# v80 (a member's video and log, Dec 25 03:20: the click on the marker didn't warp him, and the ride to the camps started at
+# the town's spawn: he farmed on an empty mountain):
+# - The marker is one button, 70 px high: the helmet, the word, "Click to warp". While it is pressed it gets 15% smaller.
+#   The click was aimed by the height of the box around the word. The Fast reader's box is about 11 px high, the Standard
+#   one's 25: with the Standard one it landed at (1115, 49), on the marker's top edge. Pressed there, the marker shrank away
+#   from under the mouse: the click didn't count, and the marker stayed pressed and took no other click after it
+#   (XinRosa's log, Dec 23 21:43: 18 clicks in 106 s; at the next landing the first one warped). Now its middle is clicked:
+#   the lower half of the helmet (her own clicks: (1119, 86), (1133, 83), (1129, 94)), found by the helmet's colours.
+# - Whether it warped was told by how much the picture had changed. His champions arriving next to him changed it by 20
+#   (the line is 15). Now by what the game shows, see desert_warped.
+DESERT_BOSS_AT = (1116, 82)
 DESERT_BOSS_BOX = (0.78, 0.02, 0.98, 0.22)
+DESERT_TARGETS = (("the middle of the marker", 0), ("the helmet", -8), ("the word Boss", 12))
+DESERT_CORNER = (998, 14, 1254, 158)    # (where the helmet is looked for, in a 1280x720 window)
+
+
+def desert_helmet(sct, rect):
+    """The middle of the Boss marker's helmet in the top right corner, by its colours (red, a yellow horn on each side):
+    a screen point, or None. (5,873 kept pictures: found on all 18 that show it and on 3 others, from a raid.)"""
+    x0, y0, x1, y1 = DESERT_CORNER
+    sx, sy = rect["width"] / 1280.0, rect["height"] / 720.0
+    img = grab(sct, {"left": rect["left"] + int(x0 * sx), "top": rect["top"] + int(y0 * sy),
+                     "width": int((x1 - x0) * sx), "height": int((y1 - y0) * sy)})[..., :3]
+    if img.shape[:2] != (y1 - y0, x1 - x0):
+        img = cv2.resize(img, (x1 - x0, y1 - y0), interpolation=cv2.INTER_AREA)
+    hsv = cv2.cvtColor(np.ascontiguousarray(img), cv2.COLOR_BGR2HSV)
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    red = ((h <= 6) | (h >= 172)) & (s >= 170) & (v >= 95)
+    horn = (h >= 17) & (h <= 32) & (s >= 140) & (v >= 140)
+    reds, horns = cv2.integral(red.astype(np.uint8)), cv2.integral(horn.astype(np.uint8))
+    cy, cx = np.mgrid[24:red.shape[0] - 20, 22:red.shape[1] - 23]
+
+    def count(table, ax, ay, bx, by):           # (how many of them in this box around every point)
+        return (table[cy + by, cx + bx] - table[cy + ay, cx + bx] - table[cy + by, cx + ax] + table[cy + ay, cx + ax])
+    body = count(reds, -22, -24, 23, 20)
+    left, right = count(horns, -22, -24, -3, 0), count(horns, 4, -24, 23, 0)
+    ok = ((body >= 180) & (body <= 620) & (left >= 12) & (left <= 130) & (right >= 12) & (right <= 130))
+    if not ok.any():
+        return None
+    best = int(np.where(ok, body + 2 * np.minimum(left, 60) + 2 * np.minimum(right, 60) - np.abs(left - right),
+                        -10 ** 6).argmax())
+    a, b = int(cx.flat[best]), int(cy.flat[best])
+    ys, xs = np.nonzero(red[b - 24:b + 20, a - 22:a + 23])
+    if not (18 <= np.ptp(xs) + 1 <= 30 and 18 <= np.ptp(ys) + 1 <= 30):
+        return None
+    return (rect["left"] + int(round((x0 + a - 22 + float(xs.mean())) * sx)),
+            rect["top"] + int(round((y0 + b - 24 + float(ys.mean())) * sy)))
 
 
 def desert_boss_marker(sct, rect):
-    """Desert Race's Boss marker: where to click it (its helmet). By the word "Boss" in the top right corner when it
-    is read there (either reader), else at its place (DESERT_BOSS_AT)."""
+    """Desert Race's Boss marker: where to click it (its middle). By the helmet's colours, else by the word "Boss" in the
+    top right corner (either reader; from the middle of its box, which is the same however high the box is), else at its
+    usual place (DESERT_BOSS_AT)."""
+    size = rect["height"] / 720.0
+    at = quick_try(desert_helmet, sct, rect)
+    if at:
+        return at[0], at[1] + int(round(9 * size))
     for exact in ((False, True) if READER["use"] == "fast" else (False,)):
         for text, r in lines_in(sct, rect, DESERT_BOSS_BOX, exact=exact):
             if logic.normalize(text) == "boss":
                 a, b, c, d = r
-                BOSS_SEEN["h"] = max(6, d - b)
-                return (a + c) // 2, int(b - 1.6 * (d - b))
-    BOSS_SEEN["h"] = 13
+                return (a + c) // 2, int((b + d) / 2 - 18 * size)
     return (rect["left"] + int(DESERT_BOSS_AT[0] * rect["width"] / 1280.0),
             rect["top"] + int(DESERT_BOSS_AT[1] * rect["height"] / 720.0))
+
+
+def place_look(sct, rect):
+    """The place on the screen by its outlines (without the game's buttons), to be compared with place_same. Other light and
+    champions coming and going don't change them much."""
+    img = cv2.resize(cv2.cvtColor(grab(sct, rect), cv2.COLOR_BGR2GRAY), (320, 180), interpolation=cv2.INTER_AREA)
+    part = img[14:120, 60:310].astype(np.float32)
+    edge = np.minimum(cv2.magnitude(cv2.Sobel(part, cv2.CV_32F, 1, 0), cv2.Sobel(part, cv2.CV_32F, 0, 1)), 120.0)
+    edge = cv2.GaussianBlur(edge, (3, 3), 0)
+    return edge - float(edge.mean())
+
+
+def place_same(a, b):
+    """How alike two place_look pictures are, 1.0 = the same. (His video, at the spawn before the click and up to 5 s after
+    it, with his champions arriving and the light changing: 0.85 and more. The spawn and the boss's place: 0.22 to 0.27.)"""
+    size = float(np.sqrt((a * a).sum() * (b * b).sum()))
+    return float((a * b).sum()) / size if size > 1.0 else 0.0
+
+
+def warp_dark(sct, rect):
+    """The loading screen of a warp: one dark colour above and below its middle (measured: 10 to 12 bright, and 14 to 22
+    while it closes and opens; in the game the champions' cards and the sky are there)."""
+    w, h = rect["width"], rect["height"]
+    for y0, y1 in ((0.08, 0.22), (0.72, 0.86)):
+        band = grab(sct, {"left": rect["left"] + int(0.2 * w), "top": rect["top"] + int(y0 * h),
+                          "width": max(8, int(0.6 * w)), "height": max(4, int((y1 - y0) * h))})[::3, ::3]
+        gray = cv2.cvtColor(np.ascontiguousarray(band[..., :3]), cv2.COLOR_BGR2GRAY)
+        if float(gray.mean()) >= 40 or float(gray.std()) >= 14:
+            return False
+    return True
+
+
+def desert_warped(sct, rect, spot, town):
+    """After a click on Desert Race's Boss marker (at `spot`; `town`: place_look pictures of the town's spawn). True: it warped,
+    and it has landed. False: it is still at the spawn. None: not told.
+    XinRosa's video of a good warp: the marker is gone 0.03 s after the click, the loading screen is up from 0.2 to 1.3 s."""
+    def here():
+        at = quick_try(desert_helmet, sct, rect)
+        return bool(at) and abs(at[0] - spot[0]) <= 0.02 * rect["width"] and abs(at[1] - spot[1]) <= 0.045 * rect["height"]
+
+    t0 = mono()
+    there, gone, loading = 0, 0, False
+    while mono() - t0 < 45:
+        t = mono() - t0
+        if here():
+            there, gone = there + 1, 0
+            if there >= 5 and (loading or t > 1.5):
+                town.append(place_look(sct, rect))
+                return False
+        elif warp_dark(sct, rect):
+            loading, there, gone = True, 0, 0
+        else:
+            there, gone = 0, gone + 1
+            if loading and gone >= 3:
+                break
+            if not loading and gone >= 12 and t > 9:
+                # no loading screen seen, but the marker has been gone for a while: only when it is another place
+                for _ in range(4):              # (four looks over 2 s: a big effect can cover the place for a moment)
+                    now = place_look(sct, rect)
+                    if here() or max(place_same(look, now) for look in town) >= 0.45:
+                        return None
+                    pause(0.6)
+                return True if travel_button_seen(sct, rect) else None
+        pause(0.08)
+    if not loading:
+        return None
+    t1 = mono()
+    while mono() - t1 < 12 and not travel_button_seen(sct, rect, mono() - t1):
+        pause(0.15)
+    pause(max(0.25, 3.0 - (mono() - t0)))       # (the ride was recorded 3 s after the click)
+    return not here()
 
 
 def boss_marker(sct, rect, wide=False):
@@ -4831,9 +4962,12 @@ def ant_trip(hwnd, rect, who="Go to gem spot", direct=False, farm="ant_boss"):
             if not spot:
                 return False
         t_click = mono()
-        memo_key = "boss-target" if farm == "ant_boss" else "boss-target-desert_boss"     # (v70: each town's own)
+        desert = farm in DESERT_TRIPS
+        targets = DESERT_TARGETS if desert else BOSS_TARGETS
+        memo_key = "boss-target" if farm == "ant_boss" else "boss-spot-desert_boss"     # (v70: each town's own)
         first = memo_get(memo_key, rect)
-        first = first if isinstance(first, int) and 0 <= first < len(BOSS_TARGETS) else 0
+        first = first if isinstance(first, int) and 0 <= first < len(targets) else 0
+        town_looks = [place_look(sct, rect)] if desert else []
         tried = {"n": 0, "idx": first}
 
         def warp_click(spot_):
@@ -4852,13 +4986,18 @@ def ant_trip(hwnd, rect, who="Go to gem spot", direct=False, farm="ant_boss"):
                                 else boss_marker(sct, rect, wide=True))
                 if not spot:
                     return None, None
-            tried["idx"] = (first + tried["n"]) % len(BOSS_TARGETS)
+            tried["idx"] = (first + tried["n"]) % len(targets)
             tried["n"] += 1
+            if desert:
+                click_at(spot_[0], spot_[1] + int(round(targets[tried["idx"]][1] * rect["height"] / 720.0)))
+                if desert_warped(sct, rect, spot_, town_looks):
+                    return True, None
+                return False, desert_boss_marker(sct, rect)
             before = scene_now(sct, rect)
             click_at(*boss_click_point(spot_, tried["idx"]))
             pause(3.0)
             change = scene_change(sct, rect, before)
-            again = boss_marker(sct, rect, wide=True) if farm not in DESERT_TRIPS else None
+            again = boss_marker(sct, rect, wide=True)
             if again and abs(again[0] - spot_[0]) + abs(again[1] - spot_[1]) <= 0.04 * rect["width"]:
                 return False, again               # (still there, in the same place)
             if again or change >= ANT_SAME_SCENE:
@@ -4866,8 +5005,8 @@ def ant_trip(hwnd, rect, who="Go to gem spot", direct=False, farm="ant_boss"):
             return False, None                    # (not read, and the picture is the same: no warp)
 
         def where():
-            nxt = (first + tried["n"]) % len(BOSS_TARGETS)
-            return "" if nxt == 0 and tried["n"] == 0 else f": on {BOSS_TARGETS[nxt][0]}"
+            nxt = (first + tried["n"]) % len(targets)
+            return "" if nxt == 0 and tried["n"] == 0 else f": on {targets[nxt][0]}"
 
         warped = False
         for attempt in range(3):
@@ -4879,6 +5018,11 @@ def ant_trip(hwnd, rect, who="Go to gem spot", direct=False, farm="ant_boss"):
             if warped:
                 break
             spot = again or spot
+        if not warped and desert:
+            # (v80: a marker that has missed one click takes no other one: a new landing brings a new marker)
+            log(f"!! {who}: the Boss marker didn't warp ({tried['n']} clicks in {mono() - t_click:.0f} s): no ride from here, "
+                "landing in Desert Race again")
+            return False
         if not warped:
             # (it used to give up here and make the whole trip again)
             log(f"{who}: the Boss marker is still in the same place after 3 clicks: the clicks didn't warp. Clicking "
@@ -4887,7 +5031,7 @@ def ant_trip(hwnd, rect, who="Go to gem spot", direct=False, farm="ant_boss"):
             while not warped and mono() < deadline:
                 pause(2.0)
                 focus(hwnd)
-                spot = (boss_marker(sct, rect, wide=True) if farm not in DESERT_TRIPS else None) or spot
+                spot = boss_marker(sct, rect, wide=True) or spot
                 warped, again = warp_click(spot)
                 if warped is None:
                     return False
@@ -4897,7 +5041,10 @@ def ant_trip(hwnd, rect, who="Go to gem spot", direct=False, farm="ant_boss"):
                 log(f"!! {who}: the Boss marker is still in the same place after {tried['n']} clicks in "
                     f"{mono() - t_click:.0f} seconds: the warp didn't happen")
                 return False
-        if tried["n"] > 1 or tried["idx"] != 0:
+        if desert:
+            if tried["n"] > 1:
+                log(f"{who}: the warp worked on click {tried['n']}, on {targets[tried['idx']][0]}")
+        elif tried["n"] > 1 or tried["idx"] != 0:
             log(f"{who}: the warp worked on click {tried['n']}, {mono() - t_click:.0f}s after the first one, with the "
                 f"click on {BOSS_TARGETS[tried['idx']][0]} (the word is {BOSS_SEEN['h']} px high in a "
                 f"{rect['width']}x{rect['height']} window). That place is tried first from now on")
@@ -5146,6 +5293,7 @@ def wait_champion(sct, rect, most=45):
 
 def land_after_return(sct, rect, click_pt, who):
     """Click Return on a results screen, then wait for Champion City to land. True when landed."""
+    KNOWN["mount"] = None
     click_at(*click_pt)
     return wait_champion(sct, rect)
 
@@ -12897,6 +13045,15 @@ def seg_part_due(part, skull, area, total=SEG_AREAS):
 
 
 def mounted_now(sct, rect):
+    """mounted_look, and while a boost's timer hides the word: what is known of it (v80, see KNOWN)."""
+    state = mounted_look(sct, rect)
+    if state is not None:
+        KNOWN["mount"] = state
+        return state
+    return known_now(sct, rect, "mount")
+
+
+def mounted_look(sct, rect):
     """The mount button at the bottom right: True when it says "Dismount" (on the mount), False when it says
     "Mount", None when neither is read."""
     for exact in ((False, True) if READER["use"] == "fast" else (False,)):
@@ -14468,6 +14625,7 @@ def raid_in(sct, hwnd, rect, who, again=False):
     again (v48): this raid comes after Retry, so auto attack is as the raid before left it: on. When the Auto
     button can't be read now, T is NOT pressed (that T switched auto attack off: "the macro still press T when
     starting another winter raid run even though the auto atk is already active"); it is looked at after part 1."""
+    KNOWN["mount"] = None
     brain_ = SHARED.get("brain")
     if brain_ is not None:
         brain_.entered_at = mono()      # (v43: the macro walked in itself: stage 1 plays from the spawn, see start_stage)
@@ -14906,7 +15064,87 @@ def auto_look_at(sct, rect, hit=None):
     return None
 
 
+BOOST_BOX = (1110, 668, 1192, 708)      # where a boost's timer stands (window 1280x720): over "Mount", left of the G
+
+
+def boost_over(part):
+    """A picture of BOOST_BOX: is a boost's timer there? A dark blue box with a blue line above and under it. (a member's clip:
+    lines 1.0 and 1.0, dark 0.33; two boosts 1.0, 1.0, 0.54. 4,631 pictures without one: never more than 0.72, 0.74, 0.21)"""
+    part = part[..., :3].astype(np.int16)
+    b, g, r = part[..., 0], part[..., 1], part[..., 2]
+    dark = (b >= 44) & (b <= 100) & (g >= 32) & (g <= 80) & (r <= 42) & (b - r >= 26) & (b >= g)
+    line = (b >= 112) & (b - r >= 55) & (b - g >= 18) & (r <= 120)
+    return (float(dark[11:29].mean()) > 0.27 and float(line[3:12].mean(axis=1).max()) > 0.85
+            and float(line[28:38].mean(axis=1).max()) > 0.85)
+
+
+def auto_half(img):
+    """With ONE boost the event's boxes end at the middle of the Auto button (x 956): its left half still shows. True on
+    (dark teal), False off (grey), None: not told. With two boosts their timer is wider (it reaches x 1067, one: 1093) and
+    the boxes cover the whole button: None then. (4,530 pictures of the button: on 0.68 to 0.91 teal and 63 to 76 bright,
+    off 0.33 teal at most and 41 to 49 bright; a member's clip: 0.63 to 0.65 teal, 70 bright, on.)"""
+    if (img.shape[1], img.shape[0]) != FIXED_SIZE:
+        return None
+    x0, y0, x1, y1 = BOOST_BOX
+    if not boost_over(img[y0:y1, x0:x1]):
+        return None
+    side = img[y0:y1, 1074:1086, :3].astype(np.int16)
+    b, g, r = side[..., 0], side[..., 1], side[..., 2]
+    line = (b >= 112) & (b - r >= 55) & (b - g >= 18) & (r <= 120)
+    if float(line[3:12].mean(axis=1).max()) > 0.6 and float(line[28:38].mean(axis=1).max()) > 0.6:
+        return None                             # (two boosts)
+    (cx, cy), r = AUTO_AT, 17
+    yy, xx = np.mgrid[cy - r:cy + r + 1, cx - r:cx + r + 1]
+    left = ((xx - cx) ** 2 + (yy - cy) ** 2 <= r * r) & (xx <= cx - 5)
+    hsv = cv2.cvtColor(np.ascontiguousarray(img[cy - r:cy + r + 1, cx - r:cx + r + 1, :3]), cv2.COLOR_BGR2HSV)[left]
+    teal = float(((hsv[:, 0] >= 88) & (hsv[:, 0] <= 108) & (hsv[:, 1] >= 140) & (hsv[:, 2] <= 150)).mean())
+    grey, bright = float((hsv[:, 1] < 70).mean()), float(np.median(hsv[:, 2]))
+    if teal >= 0.55 and grey <= 0.32 and 58 <= bright <= 82:
+        return True
+    if teal <= 0.35 and grey >= 0.35 and 36 <= bright <= 54:
+        return False
+    return None
+
+
+def boost_covers(sct, rect):
+    """A running boost's timer lies over the game's buttons at the bottom right, right now."""
+    try:
+        if (rect["width"], rect["height"]) != FIXED_SIZE:
+            return False
+        x0, y0, x1, y1 = BOOST_BOX
+        return boost_over(grab(sct, {"left": rect["left"] + x0, "top": rect["top"] + y0, "width": x1 - x0,
+                                     "height": y1 - y0}))
+    except Stopped:
+        raise
+    except Exception:
+        return False
+
+
+def known_now(sct, rect, what):
+    """What the Auto button ("auto") or Mount ("mount") said last, while a boost's timer hides it now. None: not hidden, or
+    never seen."""
+    if KNOWN[what] is None or not boost_covers(sct, rect):
+        return None
+    if mono() - KNOWN["told"] > 600:
+        KNOWN["told"] = mono()
+        log("(your boost's timer lies over the game's Mount and Auto buttons: going by what they said last)")
+    return KNOWN[what]
+
+
 def auto_attack_on(sct, rect):
+    """auto_attack_look, and while a boost's timer hides the button: its left half, else what is known of it (v80)."""
+    on, blue = auto_attack_look(sct, rect)
+    if on is None and (rect["width"], rect["height"]) == FIXED_SIZE:
+        on = auto_half(grab(sct, rect))
+        blue = blue if on is None else AUTO_LOOK_ON if on else AUTO_LOOK_OFF
+    if on is not None:
+        KNOWN["auto"] = on
+        return on, blue
+    on = known_now(sct, rect, "auto")
+    return (None, blue) if on is None else (on, AUTO_LOOK_ON if on else AUTO_LOOK_OFF)
+
+
+def auto_attack_look(sct, rect):
     """The round Auto button (bottom right, next to your units, "Auto" under it): True = on (blue), False = off
     (grey), None = not found. Returns (state, how blue) for the log."""
     seen = auto_look_at(sct, rect)          # (v48: by its own look, where it stands with five champion slots)
@@ -15890,8 +16128,8 @@ YETI_END = 1798264180           # Dec 26 2026, 05:49:40 UTC: "Christmas Day, liv
 YETI_LEAD = 900                 # from xx:45 on nothing new is started (10:09: "xx:45 till yeti, that time is only for yeti")
 YETI_FORCE = 300                # xx:55 and something is still running: it is left with Forfeit (10:10: "just a fallback okay")
 YETI_LATE = 25                  # later than this after the full hour no trip to him is started
-YETI_GO, YETI_CLOSES = -52, 46  # the trip to the Upgrades hall starts 52 s before the full hour (the tornado is open since
-#                                 xx:58:46 then; 10:11: "That was perfect timing to go in"); it closes 46 s after it
+YETI_GO, YETI_CLOSES = -62, 46  # the way in starts 62 s before the full hour, 12 s after his tornado opened (v80, 12:14: "just make
+#                                 it go 10 secs eariler"): Blue Planet, the Upgrades hall, the walk; it closes 46 s after the hour
 YETI_COMES = -14                # he comes 14 s before the full hour, his tornado opens YETI_ALONE before that
 YETI_ALONE = 60
 YETI_VISITS = 4                 # a visit that ends before he is there (a disconnect) is started again, this often at most
@@ -15990,9 +16228,19 @@ def yeti_sign(sct, rect):
     return None
 
 
-def yeti_hall(sct, hwnd, rect, who, opens_at):
+def yeti_hall(sct, hwnd, rect, who, opens_at, fresh=True):
     """Travel > Champion City > Upgrades: into the hall next to his tornado. The Travel menu says when it opens: that moment
-    (time.time()), or `opens_at` when it can't be read; None when it didn't get there."""
+    (time.time()), or `opens_at` when it can't be read; None when it didn't get there.
+    fresh (v80; a member, Dec 25 11:08: "the angling was wrong though ... bc i was in city it didnt return and fix angle";
+    XinRosa: "it shud go blue planent then upgrades"): through Blue Planet. A trip inside Champion City keeps the camera as it
+    was (her video of 10:00: still tilted in the hall), and the walk goes by the camera; from another town it is a fresh one."""
+    if fresh:
+        TRAVEL_QUICK["on"] = True
+        try:
+            if not town_travel(sct, rect, "Blue Planet", "blue", who=who):
+                log(f"{who}: Blue Planet didn't work out: straight to the hall")
+        finally:
+            TRAVEL_QUICK["on"] = False
     if holiday_travel_open(sct, rect, who):
         sign = yeti_sign(sct, rect)
         if sign and sign[0] == "arrives" and sign[1] < 600:
@@ -16028,7 +16276,7 @@ def yeti_enter(sct, hwnd, rect, who, opens_at, closes_at):
         if time.time() > closes_at - 12:
             log(f"!! {who}: too late, his tornado closes")
             return False
-        got = yeti_hall(sct, hwnd, rect, who, opens_at)
+        got = yeti_hall(sct, hwnd, rect, who, opens_at, fresh=time.time() < closes_at - 24)
         if got is None:
             continue
         opens_at = got
@@ -16054,6 +16302,8 @@ def yeti_enter(sct, hwnd, rect, who, opens_at, closes_at):
                 return True
             pause(0.05)
         log(f"{who}: the tornado didn't take it in")
+        if boost_covers(sct, rect):             # (Mount can't be read: the other way round then, see KNOWN)
+            KNOWN["mount"] = not KNOWN["mount"]
     return False
 
 
@@ -16087,7 +16337,7 @@ def yeti_follow(sct, rect, who):
 def yeti_fight(sct, hwnd, rect, who):
     """In his arena until the rewards window is up: the point to click. None: it is over without it."""
     t0 = told = checked = mono()
-    zero, seen, last = 0, False, mono()
+    zero, rounds, seen, last = 0, 0, False, mono()
     while True:
         check_stop()
         spot = geto_rewards(sct, rect)
@@ -16105,10 +16355,16 @@ def yeti_fight(sct, hwnd, rect, who):
         if gone < 6:                                    # (he is there: is he being hit?)
             dps = " ".join(t for t, _r in lines_in(sct, rect, (0.0, 0.13, 0.14, 0.21)))
             zero = zero + 1 if re.search(r"(^|[^0-9.,])[0oO]\s*dps", dps, re.I) else 0
+            rounds = rounds if zero else 0
             if zero >= 5:
-                zero = 0
+                zero, rounds = 1, rounds + 1
                 if not yeti_follow(sct, rect, who):
-                    set_auto_attack(sct, rect, True, who)
+                    on = set_auto_attack(sct, rect, True, who)
+                    if (seen and (not on or rounds >= 2) and boost_covers(sct, rect)
+                            and auto_half(grab(sct, rect)) is None):
+                        rounds = 0              # (v80: the Auto button is hidden and nothing gets hit: T)
+                        log(f"{who}: no damage, and your boost's timer hides the Auto button: T")
+                        play_timed([[0.0, "t", 0.12]])
             if mono() - checked > 45:
                 checked = mono()
                 focus(hwnd)
@@ -16124,6 +16380,7 @@ def yeti_claim(sct, hwnd, rect, who, spot):
     """The rewards window is up (the game opened his chest and went back to Champion City by itself): Click to continue."""
     log(f"{who}: he has fallen, the rewards are here: Click to continue")
     YETI_INFO["kills"] += 1
+    pause(1.5)          # (v80: the rewards pop up one after the other. 12:15: "3 loaded and last one didnt")
     try:
         geto_webhook(hwnd, "🎁 Rewards claimed", "King Yeti", YETI_INFO)
     except Exception as exc:
@@ -16296,7 +16553,7 @@ class DefenseStep:
         self.goal = int(step["n"])
         self.done = 0
         self.failures = self.returns = 0
-        self.leaving = False
+        self.leaving = self.boosted = False
 
     def progress(self):
         done = defense_today() if self.daily else self.done
@@ -18316,6 +18573,36 @@ def defense_resting(step, until_fn):
     return brain is not None and brain.raids_out()
 
 
+def boost_on_screen(hwnd):
+    """boost_covers for a window (its game view), as a look of its own."""
+    rect = client_rect(hwnd) if hwnd else None
+    if rect is None:
+        return False
+    with mss.MSS() as sct:
+        return boost_covers(sct, rect)
+
+
+def defense_boost_wait(hwnd, until=None):
+    """v80, before Defense goes in: while a boost's timer hides the buttons it needs all the time (Mount, the sword), it
+    waits where it is instead of travelling to the portal again and again. Ends early when `until` says so."""
+    told, jump = None, mono()
+    while boost_on_screen(hwnd):
+        check_stop()
+        if until is not None and until():
+            return
+        DEFENSE["step"] = "Waiting for your boost to end (its timer covers the Mount button)"
+        if told is None or mono() - told > 300:
+            told = mono()
+            log("Defense | Your boost's timer covers the Mount button. Waiting until the boost is over, then Defense starts.")
+        if mono() - jump > 480:                 # (Roblox disconnects after 20 minutes without a key press)
+            jump = mono()
+            if focus(hwnd):
+                tap_key("space")
+        pause(3.0)
+    if told is not None:
+        log("Defense | The boost is over.")
+
+
 def queue_defense(hwnd, step, until_fn, target=None):
     """Run the explicit Defense quota or fill an idle gap until scheduled work is available."""
     def resume():
@@ -18348,6 +18635,7 @@ def queue_defense(hwnd, step, until_fn, target=None):
             log(f"Queue: {defense_today()} Defense runs today, your limit. Gems until the reset at 08:00 UTC.")
         return ok
     finally:
+        KNOWN.update(auto=None, mount=None)     # (Defense sends its own T and G)
         with DEFENSE_LOCK:
             DEFENSE.update(on=False, queued=False, hwnd=None, target=None)
             session_clock()
@@ -18453,7 +18741,10 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
             log("Queue: gem step done (0 min)")
             return True
     if not retry and not step.get("no_defense") and defense_resting(step, until_fn):
-        return queue_defense(hwnd, step, until_fn)
+        ok = queue_defense(hwnd, step, until_fn)
+        if ok != "boost":
+            return ok
+        log("Queue: your boost's timer covers the Mount button Defense needs: the gem farm this time")
     if not trip(in_champion, city=from_pres):
         street_mode(False)
         return False
@@ -18941,7 +19232,8 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                         if ok == "skipped":
                             # Preserve an unfinished fixed quota until this visit can be resumed.
                             visit.failures = 0
-                            defense_later[slot] = mono()+60
+                            defense_later[slot] = mono() + (300 if visit.boosted else 60)
+                            visit.boosted = False
                         elif ok:
                             defense_visits.pop(slot,None)
                             defense_later.pop(slot,None)
@@ -25005,6 +25297,7 @@ def signin_in(lines):
 def rejoin_open(cfg, way=None):
     """Open your server: the way chosen on the Rejoin page, or (Automatic) the `way` given: "app" / "browser".
     Raises OSError with a plain reason."""
+    KNOWN.update(auto=None, mount=None)         # (v80: a new game)
     link = (cfg.get("rejoin_link") or "").strip()
     way = way if way in REJOIN_WAYS and rejoin_via(cfg) != "ram" else rejoin_way(cfg)
     if way == "ram":
@@ -25394,6 +25687,7 @@ def session_clock():
     elif WEBHOOK["on_at"] is not None:
         WEBHOOK["on_total"] += mono() - WEBHOOK["on_at"]
         WEBHOOK["on_at"] = None
+        KNOWN.update(auto=None, mount=None)     # (v80: from here on you press T and G yourself)
 
 
 def session_reset():
@@ -38196,6 +38490,17 @@ def defense_session(mode, hwnd, inside=False, resume=None, still_idle=None, targ
                     inside = mode.entry_state(game) == "inside"
                     if target is not None and target.leaving and not inside:
                         return True
+                    if not inside and boost_on_screen(hwnd):
+                        if target is not None:          # (a Queue step: the other steps first)
+                            target.boosted = True
+                            log("Queue: your boost's timer covers the Mount button Defense needs: this step again in "
+                                "5 minutes")
+                            return "skipped"
+                        if still_idle is not None:      # (it would only fill the time: the gem farm does that then)
+                            return "boost"
+                        defense_boost_wait(hwnd, resume)
+                        if resume is not None and resume():
+                            return True
                     if not inside and not main_team_ready(hwnd, client_rect(hwnd), "Defense"):
                         raise mode.Halt("The Main team is not back on yet.")
                 if inside:
@@ -38334,6 +38639,7 @@ def run_defense():
     except Stopped:
         DEFENSE["step"] = "Stopped."
     finally:
+        KNOWN.update(auto=None, mount=None)
         YETI_BREAK["thread"] = None
         with DEFENSE_LOCK:
             DEFENSE.update(on=False, inside=False, hwnd=None)

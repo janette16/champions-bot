@@ -696,6 +696,21 @@ RAID_AREAS = {"curse": 3, "fire": 3, "ant": 3, "deadman": 3, "marines": 4, "holi
 RAID_SECTIONS = {"fire": "fire", "ant": "ant", "marines": "marines_tl", "deadman": "deadman"}   # the raids with one path of their own
 RAID_TIER_KEYS = {"curse": "auto_tier", "fire": "fire_tier", "ant": "ant_tier", "marines": "marines_tier",
                   "deadman": "deadman_tier", "holiday": "holiday_tier"}
+# v81 (XinRosa, Dec 25: "each raid has its own team? if off it picks main team"): the team a raid is played with, 0 = off, the Main team
+RAID_TEAM_KEYS = {"curse": "curse_team", "fire": "fire_team", "ant": "ant_team", "marines": "marines_team",
+                  "deadman": "deadman_team", "holiday": "holiday_team"}
+DEFAULT_CONFIG.update({key: 0 for key in RAID_TEAM_KEYS.values()})
+
+
+def raid_team(cfg, raid):
+    """The team picked for this raid on My plan (1 to 10), or 0: off."""
+    raw = str((cfg or {}).get(RAID_TEAM_KEYS.get(raid), 0))
+    return int(raw) if raw in {str(n) for n in range(1, 11)} else 0
+
+
+def whose(name):
+    """Ant Hive's, Marines'."""
+    return name + ("'" if name.endswith("s") else "'s")
 
 
 RAID_PATH_KEYS = {"curse": "path", "fire": "fire_path", "marines": "marines_path", "ant": "ant_path",
@@ -3306,7 +3321,7 @@ class Brain:
         if self.claims:
             # (its Items Obtained window was seen and clicked away: no E any more, whatever stands near)
             self.no_keys = now - 4
-            self.note("Small chest opened with the Loot team on: on to the Results window, then your Main team and Retry")
+            self.note("Small chest opened with the Loot team on: on to the Results window, then your own team and Retry")
             return None
         if not self.small_walked:
             self.small_walked = True
@@ -3333,7 +3348,7 @@ class Brain:
                 return []               # (the VICTORY banner lies over the Teams window's title for a moment)
             self.loot_asked = True
             self.loot_on = True         # (from here on the Main team is put back before Retry, whatever happens)
-            self.team_job = {"team": teams[0], "what": "loot"}
+            self.team_job = {"team": teams[0], "what": "loot", "raid": self.raid_kind}
             self.note(f"Loot team: the boss is dead: switching to team {teams[0]} (Champions > Teams) before the small chest")
             return [("team", self.team_job, "Loot team")]
         job = self.team_job
@@ -3404,7 +3419,7 @@ class Brain:
             return []                   # (the VICTORY banner lies over the Teams window's title for a moment)
         self.loot_asked = True
         self.loot_on = True             # (from here on the Main team is put back before Retry, whatever happens)
-        self.team_job = {"team": teams[0], "what": "loot"}
+        self.team_job = {"team": teams[0], "what": "loot", "raid": self.raid_kind}
         self.note(f"Loot team: the boss is dead: switching to team {teams[0]} (Champions > Teams) before the chests")
         return [("team", self.team_job, "Loot team")]
 
@@ -3433,8 +3448,10 @@ class Brain:
                 return None
         if not self._cool("team-main", obs.now, 1.5):
             return []
-        self.team_job = {"team": teams[1], "what": "main"}
-        self.note("Loot team: putting the Main team back on before Retry")
+        own = raid_team(self.cfg, self.raid_kind)       # (v81)
+        self.team_job = {"team": own or teams[1], "what": "main", "raid": self.raid_kind}
+        self.note(f"Loot team: putting {whose(self.raid_label())} team back on before Retry" if own and own != teams[1] else
+                  "Loot team: putting the Main team back on before Retry")
         return [("team", self.team_job, "Main team")]
 
     def marines_boss(self, obs, mv):

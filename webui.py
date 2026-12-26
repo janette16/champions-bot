@@ -30,7 +30,8 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what Auto gem farm (F6) and the queue's gem
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {80: ['Desert Race (gem farm and The President): the macro now clicks the middle of the Boss icon and only rides on when the teleport really worked. If it did not, it lands again and retries.', 'King Yeti: the macro now leaves 10 seconds earlier and goes through Blue Planet first, so the camera is always right. The Discord picture waits until all rewards are shown.', 'Boosts: when a boost timer covers the Mount and Auto buttons, the macro remembers what they showed. Defense starts as soon as the boost is over.', 'Christmas Day only: King Yeti. Every full hour the macro walks into his tornado in Champion City, fights him and takes the rewards, then goes on with what it was doing. Switch it on in the new King Yeti tab. It works with F3, F4 and F5. From xx:45 it starts nothing new and waits for him.', 'New raid: Dead Man’s Run. Pick it in Raids & Paths. The macro walks all 7 rooms, goes to the boss and finds the chests. If you recorded it under Fire Clan, set Fire Clan back to Built-in (7/7).', 'Each part of Dead Man’s Run starts as soon as the skull is 0 and always plays to its end, in your own paths too. Recording a path is more exact now.', 'New boss: The President, in Desert Race. The macro rides to him, kills him and opens his chest with your Loot team. He is back every 5 minutes, and it farms gems in between. See his own tab.', 'Dead Man’s Run starts at your selected raid’s tier or the highest saved regular raid tier. You can change it at any time.', 'Turn on Record the boss too to save the boss walk with your path. You can redo just the boss. Shared paths with a boss need V78 or newer. Fire Clan and Dead Man’s Run find the chests automatically.', 'Team switching works with the new Inventory, even with fewer than five saved teams. If a team won’t load, raids and gem farming continue and the macro tries again later.', 'Defense counts the blue gems you actually earn, including late rewards. It checks the side roads before going back to an empty middle road.', 'Add Defense to the Queue for a set number of runs each loop or a daily goal. Only Run Over counts. F3 runs count too. The day resets at 08:00 UTC.', 'F4 can play Defense before farming gems. Set a daily limit or use 0 for unlimited runs. The new default is 20. If you already had this option on, it stays unlimited.'],
+NOTES = {81: ['Simple view: only 3 pages: My plan, Setup and Help. The rest is behind All settings. You can switch at any time.', 'My plan (F4): everything the macro can do in a day is on one page. Switch on what you want, click a line to change it, press F4. Your settings stay as they are.', 'Up next: see what comes next, and at what time. Also on the Discord panel.', 'Raid teams: every raid can have its own team now, the Holiday Raid too. My plan: click Raids, pick a Team. Off is your Main team.', 'Geto and The President can both be on. The raids can be switched off.', "Boosts: the macro now knows if you are on your mount, even when a boost's timer covers the word. (Defense Mode still waits until the boost is over.)", 'Only Roblox is ever in a picture, in the log or on Discord. Never your desktop or another window.', 'King Yeti: the macro goes in with the Enter button in the Travel menu now, no walk. If you went in yourself, press Start and it takes over.', "Fixed: a raid room that doesn't move on, the Tower's Claim window that stayed open, the camera stuck in first person, and Defense that hangs. The macro gets out of these by itself.", 'Discord panel: the buttons answer at once, and Start can run My plan or Defense Mode.'],
+         80: ['Desert Race (gem farm and The President): the macro now clicks the middle of the Boss icon and only rides on when the teleport really worked. If it did not, it lands again and retries.', 'King Yeti: the macro now leaves 10 seconds earlier and goes through Blue Planet first, so the camera is always right. The Discord picture waits until all rewards are shown.', 'Boosts: when a boost timer covers the Mount and Auto buttons, the macro remembers what they showed. Defense starts as soon as the boost is over.', 'Christmas Day only: King Yeti. Every full hour the macro walks into his tornado in Champion City, fights him and takes the rewards, then goes on with what it was doing. Switch it on in the new King Yeti tab. It works with F3, F4 and F5. From xx:45 it starts nothing new and waits for him.', 'New raid: Dead Man’s Run. Pick it in Raids & Paths. The macro walks all 7 rooms, goes to the boss and finds the chests. If you recorded it under Fire Clan, set Fire Clan back to Built-in (7/7).', 'Each part of Dead Man’s Run starts as soon as the skull is 0 and always plays to its end, in your own paths too. Recording a path is more exact now.', 'New boss: The President, in Desert Race. The macro rides to him, kills him and opens his chest with your Loot team. He is back every 5 minutes, and it farms gems in between. See his own tab.', 'Dead Man’s Run starts at your selected raid’s tier or the highest saved regular raid tier. You can change it at any time.', 'Turn on Record the boss too to save the boss walk with your path. You can redo just the boss. Shared paths with a boss need V78 or newer. Fire Clan and Dead Man’s Run find the chests automatically.', 'Team switching works with the new Inventory, even with fewer than five saved teams. If a team won’t load, raids and gem farming continue and the macro tries again later.', 'Defense counts the blue gems you actually earn, including late rewards. It checks the side roads before going back to an empty middle road.', 'Add Defense to the Queue for a set number of runs each loop or a daily goal. Only Run Over counts. F3 runs count too. The day resets at 08:00 UTC.', 'F4 can play Defense before farming gems. Set a daily limit or use 0 for unlimited runs. The new default is 20. If you already had this option on, it stays unlimited.'],
          77: ['My own paths: play a raid once and the macro copies your walk. Save it, use it, share it. (Raids & Paths)', 'Gem farm team: one team for gems. Your Main team goes back on before the next raid. (Gem Farm)', 'Restart after a crash: the macro opens again and goes on. Off until you turn it on. (Customize)', 'Stuck raids now recover by themselves.', 'Slow PCs: the macro notices when the raid has started.', 'No more random Forfeit at the start of a new raid.', 'Roblox goes back to the right size after a rejoin. Works with 125% and 150% scaling too.', 'When a gem boost ends, the macro stays at the boss.', 'Defense goes on after a disconnect or a trip back to the lobby.', 'The macro gets off your mount before walking and keeps your PC awake while it runs.'], 76: ["Defense Mode checks the timer, name and blue smoke to find Middle chests. It keeps checking for nearby chests while riding and on the way back.",
               "On Waves 20 and 25, Defense checks Auto Attack when it stops at a chest and tries again if it is off.",
               "On the Possibly 25 path, after the Wave 20 hunt you now ride back for four seconds, reset and defend spawn until Wave 21. Wave 25 stays the same.",
@@ -497,7 +498,7 @@ def status():
         short = step.split(" (")[0]          # (for the bar at the top: the long names cut to their start)
         short = ("Raid at xx:00" if short.startswith("Raid at xx:00") else
                  "Gem farm: filling the wait" if short.startswith("Gem farm: until the queue") else short)
-        return "queue", ((C.queue_label() + " · ") + short
+        return "queue", ((C.queue_name() + " · ") + short
                          + (f" · {stage_text}" if stage_text else ""))
     if C.GETO["on"]:
         return "run", C.BOSS_NOW["name"]
@@ -518,6 +519,7 @@ def clean_cfg(cfg):
     """The settings the page shows. Secrets never leave the bot: the page only learns whether they are set."""
     ms = int(round(float(cfg.get("autoclick_ms", 100) or 100)))
     return {
+        "ui_simple": cfg.get("ui_simple") if isinstance(cfg.get("ui_simple"), bool) else None,     # (v81; None: not picked yet)
         "auto_tier": int(cfg.get("auto_tier", 1) or 1),
         "fire_tier": int(cfg.get("fire_tier", 1) or 1),
         "ant_tier": int(cfg.get("ant_tier", 1) or 1),
@@ -607,7 +609,7 @@ def path_key(cfg):
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = ("farm_team", "gem_president", "segment_pick", "defense_path", "defense_priority_on", "defense_card_order", "defense_idle", "defense_idle_max", "queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "deadman_tier", "holiday_tier", "holiday_first", "auto_raid_game", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "deadman_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_spot_picked", "gem_spot_v71", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
+PROFILE_KEYS = (*C.logic.RAID_TEAM_KEYS.values(), "farm_team", "plan_raids", "gem_president", "segment_pick", "defense_path", "defense_priority_on", "defense_card_order", "defense_idle", "defense_idle_max", "queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "deadman_tier", "holiday_tier", "holiday_first", "auto_raid_game", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "deadman_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_spot_picked", "gem_spot_v71", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -634,7 +636,10 @@ def profile_values(saved):
     vals.setdefault("defense_idle", False)
     vals.setdefault("defense_idle_max", 0 if vals["defense_idle"] else 20)
     vals.setdefault("gem_president", False)  # (v79: a profile saved before v78 kept the last profile's switch)
+    vals.setdefault("plan_raids", True)     # (v81: My plan's raids: on in a profile from before)
     vals.setdefault("farm_team", 0)         # (a profile saved before these two: no farm team, the built-in paths)
+    for key in C.logic.RAID_TEAM_KEYS.values():
+        vals.setdefault(key, 0)             # (v81: and no team of its own for a raid)
     vals.setdefault("segment_pick", {})
     vals["deadman_tier"] = C.logic.deadman_start_tier(vals)
     return vals
@@ -776,7 +781,7 @@ def first_look():
         # always said "What's new in version N").
         thanks = next((THANKS[ver] for ver in sorted(THANKS, reverse=True) if seen < ver <= v), None)
         join = JOIN_EVERY_UPDATE or next((JOIN[ver] for ver in sorted(JOIN, reverse=True) if seen < ver <= v), None)
-        return {"kind": "new", "v": v, "thanks": thanks, "join": join, "notes": list(NOTES[v]),"notes_pt":['Desert Race (farm de gemas e The President): agora a macro clica no meio do ícone do chefe e só continua quando o teleporte funcionou mesmo. Se não funcionou, ela pousa de novo e tenta outra vez.', 'King Yeti: agora a macro sai 10 segundos mais cedo e passa primeiro pelo Blue Planet, assim a câmera fica sempre certa. A imagem no Discord espera todas as recompensas aparecerem.', 'Boosts: quando o tempo de um boost cobre os botões Mount e Auto, a macro lembra o que eles mostravam. A Defesa começa assim que o boost acaba.', 'Só no dia de Natal: King Yeti. A cada hora cheia a macro entra no tornado dele na Champion City, luta contra ele, pega as recompensas e depois continua o que estava fazendo. Ative na nova aba King Yeti. Funciona com F3, F4 e F5. A partir de xx:45 ela não começa nada novo e espera por ele.', 'Raid nova: Dead Man’s Run. Escolha em Raids e Caminhos. A macro faz as 7 salas, vai até o chefe e encontra os baús. Se você gravou essa raid em Fire Clan, volte Fire Clan para Padrão (7/7).', 'Na Dead Man’s Run, cada parte começa assim que a caveira chega a 0 e sempre vai até o fim, também nos seus caminhos. A gravação de caminhos está mais exata.', 'Novo chefe: The President, na Desert Race. A macro vai até ele na montaria, derrota ele e abre o baú com a sua equipe de loot. Ele volta a cada 5 minutos, e enquanto isso ela farma gemas. Veja a aba dele.', 'Dead Man’s Run começa no nível da raid selecionada ou no maior nível salvo entre as raids normais. Você pode mudar quando quiser.', 'Ative Gravar o chefe também para salvar o caminho até o chefe. Dá para regravar só essa parte. Caminhos compartilhados com chefe exigem V78 ou superior. Em Fire Clan e Dead Man’s Run, a macro encontra os baús sozinha.', 'A troca de equipes voltou a funcionar no novo Inventário, mesmo com menos de cinco equipes salvas. Se uma equipe não carregar, as raids e o farm de gemas continuam e a macro tenta de novo mais tarde.', 'A Defesa conta as gemas azuis que você recebe, inclusive nos últimos segundos. A macro verifica as laterais antes de voltar ao meio vazio.', 'Adicione Defesa à Fila por ciclo ou até uma meta diária. Só conta quando aparece Run Over. As partidas com F3 também contam. A contagem reinicia às 08:00 UTC.', 'O F4 pode jogar Defesa antes do farm de gemas. Escolha um limite diário ou use 0 para jogar sem limite. O padrão é 20. Quem já usava essa opção continua sem limite.'] if v==80 else ['Raids travadas agora se recuperam sozinhas.', 'PCs lentos: a macro percebe quando a raid começou.', 'Chega de Forfeit aleatório no começo de uma raid.', 'O Roblox volta ao tamanho certo depois de reconectar. Funciona também com escala de 125% e 150%.', 'Quando o bônus de gemas acaba, a macro continua no chefe.', 'A macro desmonta antes de andar e mantém o PC ligado enquanto roda.'] if v==77 else None}
+        return {"kind": "new", "v": v, "thanks": thanks, "join": join, "notes": list(NOTES[v]),"notes_pt":['Simple view: só 3 páginas: My plan, Setup e Help. O resto fica em All settings. Você pode trocar quando quiser.', 'My plan (F4): tudo o que a macro pode fazer no dia está em uma página. Ligue o que você quer, clique na linha para mudar, aperte F4. Suas configurações continuam as mesmas.', 'Up next: veja o que vem depois, e a que horas. Também no painel do Discord.', 'Times por raid: cada raid pode ter o seu próprio time, a Holiday Raid também. My plan: clique em Raids e escolha um Time. Desligado é o seu time principal.', 'O Geto e The President podem ficar ligados juntos. As raids podem ser desligadas.', 'Boosts: agora a macro sabe se você está na montaria, mesmo quando o tempo do boost cobre a palavra. (O Defense Mode ainda espera o boost acabar.)', 'Só o Roblox aparece em imagens, no log ou no Discord. Nunca sua área de trabalho ou outra janela.', 'King Yeti: agora a macro entra com o botão Enter do menu Travel, sem andar. Se você entrou sozinho, aperte Start e ela assume.', 'Corrigido: uma sala da raid que não avança, a janela do Claim da Tower que ficava aberta, a câmera presa em primeira pessoa e a Defesa travada. A macro sai disso sozinha.', 'Painel do Discord: os botões respondem na hora, e o Start pode iniciar o My plan ou o Defense Mode.'] if v==81 else ['Desert Race (farm de gemas e The President): agora a macro clica no meio do ícone do chefe e só continua quando o teleporte funcionou mesmo. Se não funcionou, ela pousa de novo e tenta outra vez.', 'King Yeti: agora a macro sai 10 segundos mais cedo e passa primeiro pelo Blue Planet, assim a câmera fica sempre certa. A imagem no Discord espera todas as recompensas aparecerem.', 'Boosts: quando o tempo de um boost cobre os botões Mount e Auto, a macro lembra o que eles mostravam. A Defesa começa assim que o boost acaba.', 'Só no dia de Natal: King Yeti. A cada hora cheia a macro entra no tornado dele na Champion City, luta contra ele, pega as recompensas e depois continua o que estava fazendo. Ative na nova aba King Yeti. Funciona com F3, F4 e F5. A partir de xx:45 ela não começa nada novo e espera por ele.', 'Raid nova: Dead Man’s Run. Escolha em Raids e Caminhos. A macro faz as 7 salas, vai até o chefe e encontra os baús. Se você gravou essa raid em Fire Clan, volte Fire Clan para Padrão (7/7).', 'Na Dead Man’s Run, cada parte começa assim que a caveira chega a 0 e sempre vai até o fim, também nos seus caminhos. A gravação de caminhos está mais exata.', 'Novo chefe: The President, na Desert Race. A macro vai até ele na montaria, derrota ele e abre o baú com a sua equipe de loot. Ele volta a cada 5 minutos, e enquanto isso ela farma gemas. Veja a aba dele.', 'Dead Man’s Run começa no nível da raid selecionada ou no maior nível salvo entre as raids normais. Você pode mudar quando quiser.', 'Ative Gravar o chefe também para salvar o caminho até o chefe. Dá para regravar só essa parte. Caminhos compartilhados com chefe exigem V78 ou superior. Em Fire Clan e Dead Man’s Run, a macro encontra os baús sozinha.', 'A troca de equipes voltou a funcionar no novo Inventário, mesmo com menos de cinco equipes salvas. Se uma equipe não carregar, as raids e o farm de gemas continuam e a macro tenta de novo mais tarde.', 'A Defesa conta as gemas azuis que você recebe, inclusive nos últimos segundos. A macro verifica as laterais antes de voltar ao meio vazio.', 'Adicione Defesa à Fila por ciclo ou até uma meta diária. Só conta quando aparece Run Over. As partidas com F3 também contam. A contagem reinicia às 08:00 UTC.', 'O F4 pode jogar Defesa antes do farm de gemas. Escolha um limite diário ou use 0 para jogar sem limite. O padrão é 20. Quem já usava essa opção continua sem limite.'] if v==80 else ['Raids travadas agora se recuperam sozinhas.', 'PCs lentos: a macro percebe quando a raid começou.', 'Chega de Forfeit aleatório no começo de uma raid.', 'O Roblox volta ao tamanho certo depois de reconectar. Funciona também com escala de 125% e 150%.', 'Quando o bônus de gemas acaba, a macro continua no chefe.', 'A macro desmonta antes de andar e mantém o PC ligado enquanto roda.'] if v==77 else None}
     return None
 
 
@@ -845,7 +850,7 @@ def snapshot(since):
                   # (Auto raid runs its own two steps on the queue's loop: "steps" stays your queue)
                   "auto": bool(C.QUEUE["on"] and C.QUEUE.get("auto")),
                   # (F4 itself has no name of its own: "Auto raid" + what it does until xx:00, for the dashboard)
-                  "label": ((C.QUEUE.get("label") or ("Auto raid \u00b7 " + C.WINS_OUT_NAMES[C.wins_out(cfg)]
+                  "label": ((C.QUEUE.get("label") or ("My plan \u00b7 " + C.WINS_OUT_NAMES[C.wins_out(cfg)]
                                                       if C.QUEUE.get("auto") else None)) if C.QUEUE["on"] else None),
                   "run": [dict(s, name=C.step_name(s)) for s in (C.QUEUE.get("steps") or [])]},
         "runs": 0, "all_raids": stats.get("raids", 0), "runtime": int(time.time() - STATE["run_since"]) if on else None,
@@ -915,6 +920,14 @@ def snapshot(since):
     out["geto"] = {"kills": C.GETO_INFO.get("kills", 0), "back_in": max(0, int(due - C.mono())) if due else None}
     due = C.PRES_INFO.get("due")
     out["yeti"] = {"kills": C.YETI_INFO.get("kills", 0), "over": time.time() >= C.YETI_END}
+    try:
+        out["plan"] = C.plan_view(cfg)              # (v81: My plan: what is on, what comes next)
+        out["plan_queue"] = C.plan_view(cfg, queue=True)["next"] if not out["plan"]["on"] else None
+    except Exception as exc:
+        out["plan"] = out["plan_queue"] = None
+        if not STATE.get("plan_told"):
+            STATE["plan_told"] = True
+            C.log(f"!! My plan can't be shown ({type(exc).__name__}: {exc})")
     out["president"] = {"kills": C.PRES_INFO.get("kills", 0), "back_in": max(0, int(due - C.mono())) if due else None}
     st = C.tower_today()        # (v64: the Elemental Tower tab's line: today's claims and tired teams)
     out["tower"] = {"left": st["left"], "tired": list(st["tired"]), "off": C.tower_off_now()}
@@ -1255,7 +1268,7 @@ def save_group(name, v):
     elif name == "wins_out":
         want = v.get("wins_out")
         if want not in C.WINS_OUT_NAMES:
-            raise ValueError("pick Gem farm only, Geto + Gem farm, The President + Gem farm or Stay and Retry")
+            raise ValueError("pick Gem farm only, Geto + Gem farm, The President + Gem farm, both or Stay and Retry")
         if want != C.wins_out(cfg):
             cfg_set({"wins_out": want})
             say("F4 / F7, when the hour's wins are used: " + (
@@ -1438,6 +1451,128 @@ def save_group(name, v):
         C.reader_apply({"reader": want})
     else:
         raise ValueError("unknown settings group")
+
+
+def plan_chests(cfg, raid, want):
+    """Chests in one line of My plan: for that raid only (the ticks of Raids & Paths > Chests)."""
+    if want not in ("both", "small"):
+        raise ValueError("chests: both or small")
+    picked = set(C.logic.big_chest_raids(cfg)) if cfg.get("chests") == "both" else set()
+    picked = picked | {raid} if want == "both" else picked - {raid}
+    save_group("chests", dict({"chests": "both"}, **{f"big_{r}": r in picked for r in C.logic.BIG_CHEST_RAIDS}) if picked
+               else {"chests": "small"})
+
+
+def plan_team(raid, want):
+    """v81: the team a raid is played with, 0 = off, the Main team."""
+    team, name = num(want, 0, C.TEAM_MOST, "team"), C.logic.RAID_NAMES[raid]
+    cfg_set({C.logic.RAID_TEAM_KEYS[raid]: team})
+    say(f"My plan: {name} is played with " + (f"team {team}" if team else "your Main team")
+        + (", after the raid that is running" if C.plan_team_swap(raid) else ""))
+
+
+def plan_set(req):
+    """v81, the page My plan: one change there. Everything is kept where its own page keeps it (the same settings), so both pages
+    always show the same; only "raids off" is a setting of its own."""
+    cfg = C.SHARED.get("cfg") or {}
+    key = req.get("key")
+    on = req.get("on") if isinstance(req.get("on"), bool) else None
+    if key == "yeti":
+        save_group("yeti_on", {"yeti_on": on is True})
+    elif key == "tower":
+        teams, floor, _after = C.tower_cfg(cfg)
+        v = {"tower_on": bool(cfg.get("tower_on")), "tower_floor": floor, "tower_order": C.tower_first(cfg),
+             "tower_after": cfg.get("tower_after", 0) or 0}
+        if on is not None:
+            v["tower_on"] = on
+        if isinstance(req.get("teams"), list):
+            teams = [t for t in req["teams"] if t]
+            if not teams:
+                v["tower_on"] = False
+        if "floor" in req:
+            v["tower_floor"] = req["floor"]
+        if req.get("first") in ("tower", "holiday"):
+            v["tower_order"] = req["first"]
+        v.update({f"tower_team{n + 1}": (teams[n] if n < len(teams) else 0) for n in range(3)})
+        save_group("tower", v)
+    elif key == "holiday":
+        v = {}
+        if on is not None:
+            v["holiday_first"] = on
+            if not on and cfg.get("auto_raid") == "holiday":     # (picked as the raid on Raids & Paths: the raids go on without it)
+                v["auto_raid"] = C.logic.raid_priority(cfg)[0]
+        if "tier" in req:
+            v["holiday_tier"] = req["tier"]
+        if v:
+            save_group("tier", v)
+        if "chests" in req:
+            plan_chests(cfg, "holiday", req["chests"])
+        if "team" in req:
+            plan_team("holiday", req["team"])
+        if "tier" in req:
+            C.plan_swap("holiday", int(C.raid_tier("holiday")))
+    elif key == "raids":
+        v = {}
+        picked = cfg.get("auto_raid") == "holiday"
+        if on is not None and on != (C.plan_raid(cfg)[0]):
+            if on and picked:
+                cfg_set({"holiday_after": "raids"})
+            cfg_set({"plan_raids": on})
+            say("My plan: the raids are " + ("on" if on else "off: Auto raid (F4) does everything else on the plan"))
+        if "raid" in req:
+            if req["raid"] not in C.logic.RAID_ORDER:
+                raise ValueError("no such raid")
+            v["auto_raid"] = req["raid"]
+            if picked:
+                v["holiday_first"] = True           # (it stays on the plan)
+        other = req.get("of") in C.logic.RAID_ORDER     # (the raids that are played when the picked one can't be: a tier,
+        if "tier" in req:                               #  the picked raid's tier for all of them, their order)
+            v[C.logic.RAID_TIER_KEYS[req["of"] if other else C.plan_raid(cfg)[1]]] = req["tier"]
+        if "team" in req:
+            plan_team(req["of"] if other else C.plan_raid(cfg)[1], req["team"])
+        if req.get("same") is True:
+            v.update({C.logic.RAID_TIER_KEYS[r]: C.plan_raid(cfg)[2] for r in C.logic.RAID_ORDER})
+        if isinstance(req.get("rest"), list):
+            full, raid = C.logic.raid_priority(cfg), C.plan_raid(cfg)[1]
+            if sorted(map(str, req["rest"])) != sorted(r for r in full if r != raid):
+                raise ValueError("the list needs every raid once")
+            rest = iter(req["rest"])
+            save_group("raid_priority", {"raid_priority": [r if r == raid else next(rest) for r in full]})
+        if isinstance(req.get("game"), bool):
+            v["auto_raid_game"] = req["game"]
+        if "chests" in req:
+            plan_chests(cfg, C.plan_raid(cfg)[1], req["chests"])
+        if v:
+            save_group("tier", v)
+            if ("tier" in req and not other) or "raid" in req:
+                raid = C.plan_raid(C.SHARED.get("cfg") or {})[1]
+                if C.plan_swap(raid, C.raid_tier(raid)) and C.QUEUE.get("auto"):
+                    say(f"My plan: {C.logic.RAID_NAMES[raid]} Tier {C.raid_tier(raid)} after the raid that is running")
+    elif key == "defense":
+        most = C.defense_idle_most(cfg)
+        save_group("defense", {"defense_idle": bool(cfg.get("defense_idle")) if on is None else on,
+                               "defense_idle_max": req.get("n", most)})
+        say("My plan: Defense Mode is " + ("on" + (f", up to {C.defense_idle_most()} runs a day" if C.defense_idle_most() else ", without a limit")
+                                           if (C.SHARED.get("cfg") or {}).get("defense_idle") else "off"))
+    elif key in ("president", "geto") and on is not None:
+        have = {k for k in ("president", "geto") if cfg.get("wins_out") in (k, "both")}
+        have = have | {key} if on else have - {key}
+        save_group("wins_out", {"wins_out": "both" if len(have) == 2 else next(iter(have), "gems")})
+    elif key == "gems" and "spot" in req:
+        save_group("gem_spot", {"gem_spot": req["spot"]})
+    elif key == "gems" and "team" in req:
+        save_group("farm_team", {"farm_team": str(req["team"])})
+    elif key == "teams":
+        if "team_swap" in req:                      # (a raid with the rule "No Vanguards")
+            save_group("team_swap", {"team_swap": req["team_swap"]})
+        else:
+            save_group("loot", {k: req[k] for k in ("loot_team", "main_team") if k in req})
+    elif key == "stay":
+        save_group("wins_out", {"wins_out": "gems"})
+    else:
+        raise ValueError("unknown")
+    C.QUEUE["replan"] = C.mono()                    # (the gem farm looks at the plan again)
+    return {"plan": C.plan_view()}
 
 
 def reader_note():
@@ -1726,6 +1861,10 @@ def do(req):
         STATE["close"]=True
     elif a == "save":
         save_group(req.get("group"), req.get("values") or {})
+    elif a == "plan":
+        return plan_set(req)
+    elif a == "view":                   # (v81: Simple view: three pages; or all of them)
+        cfg_set({"ui_simple": req.get("simple") is True})
     elif a == "queue":
         return {"steps": [dict(s, name=C.step_name(s)) for s in queue_save(req.get("steps"))]}
     elif a == "cards":
@@ -2807,7 +2946,7 @@ class Dock(threading.Thread):
         row.pack(fill="x", padx=14, pady=(6, 8))
         buttons = [("▶ Raid macro (F7)", lambda: self.press({"a": "start", "what": "raid"})),
                    ("■ Stop", lambda: self.press({"a": "stop"})),
-                   ("Auto raid (F4)", lambda: self.press({"a": "start", "what": "autoraid"})),
+                   ("My plan (F4)", lambda: self.press({"a": "start", "what": "autoraid"})),
                    ("Queue (F5)", lambda: self.press({"a": "start", "what": "queue"})),
                    ("Pause (F2)", lambda: self.press({"a": "pause", "on": not C.PAUSE["on"]})),
                    ("Windows apart", self.on_apart)]

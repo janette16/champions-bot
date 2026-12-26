@@ -474,6 +474,78 @@ def other_windows(root, points, seen=True):
     return out
 
 
+GLASS = {}                              # another window -> (is it a see-through layer?, when that was looked up)
+GLASS_TOLD = set()                      # the programs the log named for one
+
+
+def window_who(hwnd):
+    """v83: for the log: the program a window belongs to ("Discord"). Never its title: that can be private."""
+    try:
+        title = ctypes.create_unicode_buffer(256)
+        user32.GetWindowTextW(hwnd, title, 256)
+        if "xinrosa" in title.value.lower():
+            return "the macro's own window"
+        name = _process_name(hwnd)
+        return re.sub(r"\.exe$", "", name, flags=re.I)[:40] or "Windows"
+    except Exception:
+        return "a program"
+
+
+def glass(hwnd, view):
+    """v83: a layer that lies over the whole game, always on top, without a title bar, of a kind that can be seen through: messages over
+    the game, a recorder, a crosshair. What shows there is the game, so it isn't painted grey for the macro's own reading. (A
+    member's log of Dec 26, V82: something came over the game again and again that she couldn't see. A picture for Discord is
+    still only taken without it: photo_look.)"""
+    now, was = time.monotonic(), GLASS.get(hwnd)
+    if was and now - was[1] < 3.0:
+        return was[0]
+    got = False
+    try:
+        style, more, f = user32.GetWindowLongW(hwnd, -16), user32.GetWindowLongW(hwnd, -20), window_frame(hwnd)
+        if more & 0x8 and more & 0x280000 and style & 0x00C00000 != 0x00C00000 and f:       # (on top; layered or composed; no title bar)
+            w = min(f[2], view["left"] + view["width"]) - max(f[0], view["left"])
+            h = min(f[3], view["top"] + view["height"]) - max(f[1], view["top"])
+            got = w > 0 and h > 0 and w * h >= 0.9 * view["width"] * view["height"]
+        if got:
+            who = window_who(hwnd)
+            if who not in GLASS_TOLD:
+                GLASS_TOLD.add(who)
+                log(f"(A see-through window of {who} lies over the game. The macro looks through it. Pictures for Discord wait until it is gone.)")
+    except Stopped:
+        raise
+    except Exception:
+        got = False
+    if len(GLASS) > 60:
+        GLASS.clear()
+    GLASS[hwnd] = (got, now)
+    return got
+
+
+def hiding(others, view):
+    """v83: other_windows' answer without the see-through layers."""
+    return {other: points for other, points in others.items() if not glass(other, view)} if others else others
+
+
+def covered(rect, box=(0.0, 0.0, 1.0, 1.0)):
+    """v83: does another window lie over this part of the game right now? It is grey in the macro's pictures then, so "not read"
+    says nothing about what is there."""
+    try:
+        if (SHARED.get("cfg") or {}).get("only_roblox") is False:
+            return False
+        seen = roblox_at(rect)
+        if seen is None:
+            return False
+        root = user32.GetAncestor(seen[0], 2) or seen[0]
+        x0, y0 = rect["left"] + box[0] * rect["width"], rect["top"] + box[1] * rect["height"]
+        w, h = (box[2] - box[0]) * rect["width"], (box[3] - box[1]) * rect["height"]
+        points = [(int(x0 + (i + 0.5) * w / 6), int(y0 + (j + 0.5) * h / 4)) for i in range(6) for j in range(4)]
+        return bool(hiding(other_windows(root, points), seen[1]))
+    except Stopped:
+        raise
+    except Exception:
+        return False
+
+
 def only_roblox(img, rect):
     """`img` is the picture of `rect` (a piece of the screen): everything in it that isn't the game is painted grey. True when
     something was (only the taskbar: False). ("only_roblox": false in config.json switches the painting off, should it ever hide
@@ -510,14 +582,14 @@ def only_roblox(img, rect):
             quick += [(left + x, top + y) for x in (12, w - 13) for y in (12, h - 13)]
             quick += [(left + x, top + y) for x in (2, w - 3) for y in (h // 3, 2 * h // 3)]
             quick += [(left + x, top + y) for y in (2, h - 3) for x in (w // 3, 2 * w // 3)]
-        if not other_windows(root, quick):
+        if not hiding(other_windows(root, quick), view):
             return painted
         half = ROBLOX_CELL // 2
         cells = [(left + min(x + half, w - 1), top + min(y + half, h - 1))
                  for x in range(0, w, ROBLOX_CELL) for y in range(0, h, ROBLOX_CELL)] + quick
         cells += [(left + x, top + min(y + half, h - 1)) for x in (2, w - 3) for y in range(0, h, ROBLOX_CELL) if w > 6]
         cells += [(left + min(x + half, w - 1), top + y) for y in (2, h - 3) for x in range(0, w, ROBLOX_CELL) if h > 6]
-        for other, points in other_windows(root, cells).items():
+        for other, points in hiding(other_windows(root, cells), view).items():
             f, bar = window_frame(other), is_taskbar(other)
             for x, y in points:                 # (each point stands for itself and what is around it, inside that window)
                 a, b, c, d = x - 3 * half, y - 3 * half, x + 3 * half, y + 3 * half
@@ -707,11 +779,12 @@ def front_again(rect):
         return False
     root = user32.GetAncestor(seen[0], 2) or seen[0]
     points = [(rect["left"] + x, rect["top"] + y) for x in range(20, rect["width"], 40) for y in range(20, rect["height"], 40)]
+    over = [other for other in hiding(other_windows(root, points), seen[1]) if not is_taskbar(other)]      # (v83: for the log)
     for _ in range(2):
         if not game_on_top(seen[0]):
             return False
         time.sleep(0.15)
-        stays = [other for other in other_windows(root, points) if not is_taskbar(other)]
+        stays = [other for other in hiding(other_windows(root, points), seen[1]) if not is_taskbar(other)]
         if not stays:
             break
     FRONT.since = None
@@ -719,8 +792,9 @@ def front_again(rect):
     FRONT.rest = now + 30 if stays else -1e9
     if now - FRONT_TOLD[what] > (1800 if stays else 300):
         FRONT_TOLD[what] = now
-        log("!! Another window stays on top of the game. Move it away: the macro can't see what is under it." if stays else
-            "Another window was over the game: the game is in front again")
+        who = ", ".join(sorted({window_who(other) for other in stays or over})[:3])
+        log(("!! Another window stays on top of the game. Move it away: the macro can't see what is under it." if stays else
+             "Another window was over the game: the game is in front again") + (f" (It belongs to: {who})" if who else ""))
     return not stays
 
 
@@ -7878,19 +7952,33 @@ def team_switch(sct, hwnd, rect, team, who="Auto raid", was=None, blocked=None, 
         return False
 
     def close_all():
-        """The panel's X, then the Inventory's X, until "Inventory" is gone (C as the last try)."""
+        """The panel's X, then the Inventory's X, until "Inventory" is gone (C as the last try).
+        v83 (a member's log of Dec 26 08:20): "not read" counted as closed while another window lay over the game, and the Inventory stayed
+        open. Now it is closed when it isn't there on a picture that shows its place."""
         if panel_up():
             click_at(*at(*T2["panel_x"]))
             pause(0.4)
-        for _ in range(3):
-            if not inventory_up():
-                return True
-            click_at(*at(*T2["inventory_x"]))
+        clicks, t0 = 0, mono()
+        while True:
+            look = inventory_now(sct, rect)
+            if look == "teams" and clicks < 4:
+                clicks += 1
+                click_at(*at(*T2["panel_x"]))
+                pause(0.4)
+                continue
+            if not look and not inventory_up():
+                if mono() - t0 > 40.0 or not (covered(rect, T2["inventory"]) or covered(rect, T2["teams_button"])):
+                    return True
+                pause(0.5)                      # (another window lies there: grab brings the game to the front again)
+                continue
+            if clicks >= 4:
+                return False
+            clicks += 1
+            if clicks == 4:
+                play_timed([[0.0, "c", 0.08]])
+            else:
+                click_at(*at(*T2["inventory_x"]))
             pause(0.5)
-        if inventory_up():
-            play_timed([[0.0, "c", 0.08]])
-            pause(0.5)
-        return not inventory_up()
 
     if not 1 <= int(team) <= TEAM_MOST:
         log(f"!! {who}: team swap: team {team}: only teams 1 to {TEAM_MOST} can be switched to")
@@ -8426,7 +8514,7 @@ def holiday_icon(sct, rect, wait=4.0, word="upgrades"):
     while mono() - t0 < wait:
         spot = holiday_icon_look(sct, rect, word=word)
         looks += 1
-        if not spot and looks % 4 == 0 and READER["use"] == "fast":
+        if not spot and (looks % 4 == 0 or word == "dungeons" and looks > 2) and READER["use"] == "fast":
             try:
                 spot = holiday_icon_look(sct, rect, exact=True, word=word)     # (the Fast reader may not read it: the Standard one)
             except Stopped:
@@ -8614,6 +8702,52 @@ def items_away(sct, rect, who, clear=2):
     except Exception as exc:
         log(f"(Loot team: couldn't look for the Items window: {type(exc).__name__})")
     return did
+
+
+def inventory_open(img):
+    """v83: "open": the Inventory (its Champions page, as C opens it) is on the screen; "teams": its Teams window lies over it; None:
+    neither. Told by its two wide buttons at the bottom left, "Teams" (light blue) and "Equip Best" (green), without reading. On 169
+    pictures of it 0.57 to 0.67 of the smaller one's place has its colour, 0.16 to 0.49 with the Teams window over it; on 13,700
+    other pictures of the game 0.08 at most."""
+    if img is None or (img.shape[1], img.shape[0]) != FIXED_SIZE:
+        return None
+
+    def share(x0, x1, low, high):
+        hsv = cv2.cvtColor(np.ascontiguousarray(img[646:665, x0:x1, :3]), cv2.COLOR_BGR2HSV)
+        return float((cv2.inRange(hsv, low, high) > 0).mean())
+    least = min(share(162, 280, (90, 110, 150), (110, 255, 255)), share(296, 408, (38, 120, 150), (68, 255, 255)))
+    return "open" if least >= 0.52 else "teams" if least >= 0.13 else None
+
+
+def inventory_now(sct, rect):
+    """v83: inventory_open of the screen as it is now. Never raises but for a stop."""
+    try:
+        return inventory_open(grab(sct, rect))
+    except Stopped:
+        raise
+    except Exception:
+        return None
+
+
+def inventory_away(sct, rect, who):
+    """v83 (a member's log of Dec 26 08:20, V82: after a team swap the Inventory stayed open over the Holiday Raid's results window. The
+    macro waited there for four minutes and then left the Holiday Raid alone for half an hour): the Inventory is closed with its X when it
+    is open where it shouldn't be. True when it was open and is gone now."""
+    for n in range(5):
+        now = inventory_now(sct, rect)
+        if not now:
+            if n:
+                log(f"{who}: the Inventory is closed")
+            return n > 0
+        if not n:
+            log(f"{who}: the Inventory is still open (from a team swap?): closing it")
+        if n == 3 and now == "open":
+            play_timed([[0.0, "c", 0.08]])
+        else:
+            x, y = TEAM2["panel_x"] if now == "teams" else TEAM2["inventory_x"]
+            click_at(rect["left"] + int(x * rect["width"] / 1280.0), rect["top"] + int(y * rect["height"] / 720.0))
+        pause(0.6)
+    return False
 
 
 INVENTORY_LEFT_AFTER = 20.0     # v59: no raid screen this long and the Inventory's X in sight: it is closed
@@ -9047,7 +9181,14 @@ def holiday_gate(sct, hwnd, rect, who, at_gate, mark, dropped):
         mark("walk to the gate")
     # (her words: "you can make it press E fast multiple times, for slow PCs in case one E doesn't pick up")
     pause(0.12)
-    for attempt in range(4):
+    # (v83: on two members' PCs the walk ended beside the gate in 41 of 51 tries, and four rounds of E at the same spot never helped there.
+    #  So from the third round on a short step comes first: a bit further the same way, twice, then back past the first spot.)
+    steps = {} if at_gate else {2: [[0.0, "a", 0.3], [0.0, "s", 0.3]], 3: [[0.0, "a", 0.4], [0.0, "s", 0.4]], 4: [[0.0, "w", 1.0], [0.0, "d", 1.0]]}
+    rounds = 4 + bool(steps)
+    for attempt in range(rounds):
+        if attempt in steps:
+            play_timed(steps[attempt])
+            pause(0.15)
         play_timed([[round(0.12 * i, 2), "e", 0.07] for i in range(5)])
         t0 = mono()
         while mono() - t0 < 1.2:
@@ -9056,8 +9197,8 @@ def holiday_gate(sct, hwnd, rect, who, at_gate, mark, dropped):
             pause(0.15)
         if dropped():
             return False
-        if attempt < 3:
-            log(f"{who}: the Holiday Raid window isn't open yet: E again")
+        if attempt < rounds - 1:
+            log(f"{who}: the Holiday Raid window isn't open yet: E again" + (" after a short step" if attempt + 1 in steps else ""))
     log(f"!! {who}: the Holiday Raid window never opened (not at its gate?)")
     mount_other(sct, rect, who, False)
     return False
@@ -12376,9 +12517,14 @@ def small_chest_walk(sct, rect, who, first):
                 log(f"{who}: the small chest isn't seen any more and no prompt is up: the walk stops here, no E")
                 return False
             small, hidden = again[0], 0
-    if proof(""):
-        return True
-    title = prompt_now(sct, rect)
+    title = None
+    for again in range(6):                      # (v83: right after a step the prompt still moves or fades in: looked at again,
+        if proof("" if not again else f", look {again + 1}"):       # for about four seconds, by the same strict rule)
+            return True
+        title = prompt_now(sct, rect)
+        if title == "big":
+            break
+        pause(0.25)
     log(f"{who}: no proof that the prompt here is the small chest's: no Loot team, no E ("
         + {"big": "its title says Big Chest", "none": "no prompt is up", "small": "it didn't stay Chest",
            None: "its title can't be told"}[title] + "; the small chest "
@@ -12542,7 +12688,9 @@ def holiday_left_set(left):
         pass
 
 
-HOLIDAY_SKIP = {"day": None, "fails": 0, "until": 0.0}      # "Holiday Raid first": what went wrong today
+HOLIDAY_SKIP = {"day": None, "fails": 0, "until": 0.0,      # "Holiday Raid first": what went wrong today
+                "row": 0, "fresh": False}                   # v83: tries that went wrong since the last finished raid; a rejoin was made for them
+HOLIDAY_WAITS = (0.0, 0.0, 600.0, 1800.0, 1800.0, 3600.0)   # v83: seconds until the next try, after the 1st, 2nd, 3rd ... in a row (the last one: from then on)
 HOLIDAY_GATE = {"none": False}                              # its window at the gate said 0 wins left
 HOLIDAY_LOSSES = 3          # this many lost in a row: back to the usual raids, not again today
 HOLIDAY_TRIES = 3           # this many failed tries at it in a day (way in, a part's moment missed): not again today
@@ -12693,10 +12841,26 @@ def holiday_auto_retry_counts(sct, rect):
     return holiday_auto_panel(exact_lines(more))
 
 
+GAME_BACK_MOST, GAME_BACK_TOWN = 150.0, 25.0
+
+
+def game_auto_gone(sct, rect, gone, town):
+    """v83 (a member's Holiday Raid, Dec 26: "Rejoining in 0:53" stood under the game's Auto Raid after 10 raids. Then its window was gone,
+    and 15 s later the macro began its own way in, in the middle of the loading: three tries, and the Holiday Raid was put off): the
+    game rejoins by itself now and then, against Roblox's AFK kick, and its Auto Raid goes on after that. So its window is waited for:
+    GAME_BACK_MOST s while the game loads, GAME_BACK_TOWN s once it stands in a town. gone: since when it isn't there; town: since when
+    it stands in a town (None: it doesn't). (is it over?, town)."""
+    now = mono()
+    if now - gone < 5.0:
+        return False, town
+    town = (now if town is None else town) if travel_button_seen(sct, rect) else None
+    return (now - town >= GAME_BACK_TOWN if town is not None else now - gone >= GAME_BACK_MOST), town
+
+
 def holiday_auto_watch(hwnd, rect, plan):
     """Watch the Holiday window without touching the normal Small Chest clock or its totals."""
     plan["hwnd"] = hwnd
-    gone = stopping = last_stop = None
+    gone = stopping = last_stop = town = None
     last_read = mono()
     back_at = None
     with mss.MSS() as sct:
@@ -12709,7 +12873,9 @@ def holiday_auto_watch(hwnd, rect, plan):
             running = stop or logic.has_phrase(lines, "anti-afk is active", .8) or logic.has_phrase(lines, "next small chest", .8)
             back = logic.has_phrase(lines, "back to raids", .8)
             if running:
-                gone = None
+                if gone is not None and not last_stop and mono() - gone > 5.0:
+                    log(f"Holiday Raid. The game came back by itself after {mono() - gone:.0f}s. Its Auto Raid goes on.")
+                gone = town = None
                 WEBHOOK["progress"] = mono()
                 panel = holiday_auto_panel(lines)
                 if panel["left"] is None and panel["cleared"] is None:
@@ -12760,8 +12926,14 @@ def holiday_auto_watch(hwnd, rect, plan):
                 close_menu(sct, rect)
                 return "return" if holiday_done() else "again"
             if gone is None:
-                gone = mono()
-            if mono() - gone > (4 if last_stop else 15):
+                gone, town = mono(), None
+            if last_stop:
+                over = mono() - gone > 4
+            else:
+                over, town = game_auto_gone(sct, rect, gone, town)      # (v83: is it the game's own rejoin?)
+            if over:
+                if not last_stop:
+                    log(f"Holiday Raid. The Auto Raid window is gone for {mono() - gone:.0f}s: into it again.")
                 return "return" if holiday_done() else "again"
             qwait(.5)
 
@@ -12825,6 +12997,8 @@ def holiday_auto_session(hwnd, rect, tier, inside=False):
                         return False
                 raid_menu_close(hwnd, rect, "Holiday Raid")
                 retries += 1
+                if retries < HOLIDAY_AGAINS:
+                    holiday_clear(hwnd, rect, "Holiday Raid")       # (v83)
             if retries >= HOLIDAY_AGAINS:
                 holiday_put_off("couldn't start or read Holiday Auto Raid after repeated attempts")
                 return True
@@ -12882,16 +13056,66 @@ def holiday_hourly(cfg=None):
     return raid, raid_tier(raid, cfg)
 
 
-def holiday_put_off(why, today=False):
-    """A try at the Holiday Raid went wrong: not again for half an hour; `today` (or the third time): not today."""
+def holiday_put_off(why, today=False, wait=None):
+    """A try at the Holiday Raid went wrong. `today`: not again until its wins refill (too many losses).
+    v83 (two members on Dec 26: "how come plan switched to another task when first wasn't done?", "it should have continued holiday right"):
+    one hiccup took it away for half an hour, the third one of a day for the rest of the day. Now the first two in a row are tried again
+    right away, the third after 10 minutes, then after half an hour or an hour, and a finished raid forgets them. wait: seconds, for one
+    that needs more."""
     day = holiday_day()
     if HOLIDAY_SKIP["day"] != day:
-        HOLIDAY_SKIP.update(day=day, fails=0, until=0.0)
-    HOLIDAY_SKIP["fails"] = HOLIDAY_TRIES if today else HOLIDAY_SKIP["fails"] + 1
-    HOLIDAY_SKIP["until"] = mono() + HOLIDAY_AGAIN
-    again = ("not again until its wins refill" if HOLIDAY_SKIP["fails"] >= HOLIDAY_TRIES
-             else f"again in {HOLIDAY_AGAIN / 60:g} minutes")
-    log(f"Auto raid: Holiday Raid first: {why}: {again}. Your raids go on.")
+        HOLIDAY_SKIP.update(day=day, fails=0, until=0.0, row=0, fresh=False)
+    HOLIDAY_SKIP["row"] = HOLIDAY_SKIP.get("row", 0) + 1
+    HOLIDAY_SKIP["fails"] = HOLIDAY_TRIES if today else min(HOLIDAY_SKIP["row"], HOLIDAY_TRIES - 1)
+    wait = max(HOLIDAY_WAITS[min(HOLIDAY_SKIP["row"], len(HOLIDAY_WAITS)) - 1], wait or 0.0)
+    HOLIDAY_SKIP["until"] = mono() + wait
+    if today:
+        log(f"Auto raid: Holiday Raid first: {why}: not again until its wins refill. Your raids go on.")
+    elif wait:
+        log(f"Auto raid: Holiday Raid first: {why}: again in {wait / 60:g} minutes. Your raids go on.")
+    else:
+        log(f"Auto raid: Holiday Raid first: {why}: again right away")
+
+
+def holiday_row():
+    """v83: how many tries at the Holiday Raid went wrong in a row (0 after a finished raid, and on a new day)."""
+    return HOLIDAY_SKIP.get("row", 0) if HOLIDAY_SKIP["day"] == holiday_day() else 0
+
+
+def holiday_clear(hwnd, rect, who="Auto raid"):
+    """v83: after a try that went wrong: the Inventory closed, out of the raid or its results window, in a town. True: the way in can start."""
+    try:
+        with mss.MSS() as sct:
+            rect = client_rect(hwnd) or rect
+            inventory_away(sct, rect, who)
+            if travel_button_seen(sct, rect):
+                return True
+            if screen_disconnect(sct, rect):
+                return False
+            return bool(reset_to_champion(sct, hwnd, rect))
+    except Stopped:
+        raise
+    except Exception as exc:
+        log(f"{who}: couldn't tidy up before the next try ({type(exc).__name__})")
+        return False
+
+
+def holiday_way_in(hwnd, rect, tier, tries=3):
+    """v83: the way into the Holiday Raid, three times at most, like the other raids' (a walk that ends beside its gate, a window that
+    didn't open). True: in the raid."""
+    for n in range(1, tries + 1):
+        rect = client_rect(hwnd) or rect
+        if enter_raid(hwnd, rect, "holiday", tier):
+            return True
+        if HOLIDAY_GATE["none"] or n == tries or QUEUE.get("stop") or holiday_switched_off():
+            return False
+        with mss.MSS() as sct:
+            if screen_disconnect(sct, client_rect(hwnd) or rect):
+                return False
+        raid_menu_close(hwnd, rect, "Auto raid")
+        log(f"Auto raid: the Holiday Raid: the whole way in again ({n + 1}/{tries})")
+        holiday_clear(hwnd, rect)
+    return False
 
 
 def holiday_gate_wins(sct, rect, exact=False):
@@ -12905,6 +13129,20 @@ def holiday_gate_wins(sct, rect, exact=False):
         last = read
         pause(0.2)
     return None
+
+
+def holiday_left_right(sct, rect, who, left):
+    """v83: "Wins left 11/25" with its first digit lost would be 1 and end the Holiday Raid for the day. When today's last number says
+    that this is what happened, it is looked at once more with the other reader before it counts."""
+    known = holiday_left_now()
+    lost = next((left + t for t in (10, 20) if known is not None and left < 10 and left + t in (known, known - 1)), None)
+    if lost is None:
+        return left
+    again = holiday_gate_wins(sct, rect, exact=True)
+    if again == left:
+        return left
+    log(f"{who}: Holiday Raid: wins left was read as {left}/{HOLIDAY_WINS}. It is {lost if again is None else again}/{HOLIDAY_WINS}")
+    return lost if again is None else again
 
 
 def holiday_landing(sct, rect, who):
@@ -12954,6 +13192,8 @@ def holiday_count(kind, left, hwnd, tier, seconds=None):
     update (every N raids / minutes, the three-losses alert). kind: "win", "lost" (defeat) or "timeout"."""
     if left is not None:
         holiday_left_set(left)
+    if HOLIDAY_SKIP["fails"] < HOLIDAY_TRIES:       # (v83: a finished raid: what went wrong before it is forgotten)
+        HOLIDAY_SKIP.update(fails=0, until=0.0, row=0, fresh=False)
     plan_pace("holiday")            # (v81)
     brain, stats, cfg = SHARED.get("brain"), SHARED.get("stats"), SHARED.get("cfg") or {}
     if brain is None:
@@ -13152,6 +13392,9 @@ def holiday_after(sct, rect, who="Holiday Raid", results_button=False, lost=Fals
                 + ". Stopping here." + (f" (What the macro saw at the end: {seen}.)" if seen and not tries else ""))
             return None
         img = grab(sct, rect)
+        if inventory_open(img) and inventory_away(sct, rect, who):      # (v83: it hides the results window)
+            last, same, t_free, looked = None, 0, mono(), False
+            continue
         lines = read_lines(img)
         key_used_count(lines, who)      # (v60: "Key used" on the big chest's window or on the results window: once a raid)
         if holiday_robux(lines, img, rect, who):
@@ -13589,17 +13832,18 @@ ANT_SEG_PARTS = [
 # "First part plays at beginning ... cards after 4, and last ... Boss part untouched, it's same". Part 1: her T (left
 # out: the raid's start sees to auto attack; its time stays), G (the mount: only when not on it), W. Parts 2 to 7: W
 # (part 7: W and D to the boss gate).
-FIRE_SEG_PARTS = [
-    {"area": None, "skull": None, "keys": [[0.711, "mount", 0.097], [4.395, "w", 0.942]]},
-    {"area": 1, "skull": 0, "keys": [[0.0, "w", 1.313]]},
-    {"area": 2, "skull": 0, "keys": [[0.0, "w", 1.124]]},
-    {"area": 3, "skull": 0, "keys": [[0.0, "w", 1.977]]},
+FIRE_SEG_PARTS = [                  # (v83: XinRosa's new path of Dec 26)
+    {"area": None, "skull": None, "keys": [[0.0, "mount", 0.103], [2.256, "w", 0.886]]},
+    {"area": 1, "skull": 0, "keys": [[0.0, "w", 1.349]]},
+    {"area": 2, "skull": 0,
+     "keys": [[0.0, "w", 1.513], [2.023, "d", 2.429], [2.05, "w", 2.413], [4.794, "a", 0.541], [6.081, "s", 0.378],
+              [6.767, "a", 0.785], [7.798, "s", 0.516]]},
+    {"area": 3, "skull": 0, "keys": [[0.0, "w", 1.887]]},
     {"cards": True},
-    {"area": 5, "skull": None, "keys": [[0.0, "w", 1.508]]},
-    {"area": 5, "skull": 0, "keys": [[0.0, "w", 2.187]]},      # (v71, XinRosa 13:11: "press W 0.050 longer": was 2.137)
+    {"area": 5, "skull": None, "keys": [[0.0, "w", 1.387]]},
+    {"area": 5, "skull": 0, "keys": [[0.0, "w", 2.719]]},      # (her short last tap joined to the hold)
     {"area": 6, "skull": 0,
-     "keys": [[0.0, "w", 0.453], [0.745, "d", 1.068], [2.029, "w", 0.212], [2.58, "d", 0.432], [3.457, "w", 0.114],
-              [4.113, "d", 1.452], [6.168, "w", 0.446], [7.369, "d", 0.163]]},
+     "keys": [[0.0, "d", 1.32], [1.598, "w", 0.152], [2.055, "d", 0.841], [3.095, "w", 0.27], [3.525, "d", 0.651]]},
     {"cards": True},
     {"fight": True},
 ]
@@ -14388,7 +14632,7 @@ def holiday_session(hwnd, rect, step=False):
         + (": played until none are left, then the queue goes on." if step else
            ": played until none are left, then your raids go on."))
     try:
-        if not enter_raid(hwnd, rect, "holiday", tier):
+        if not holiday_way_in(hwnd, rect, tier):
             if HOLIDAY_GATE["none"]:
                 return True                         # (0 wins at the gate: said there, nothing to do until the refill)
             with mss.MSS() as s9:
@@ -14413,7 +14657,7 @@ def holiday_session(hwnd, rect, step=False):
                         if screen_disconnect(s9, client_rect(hwnd) or rect):
                             return False
                 rect = client_rect(hwnd) or rect
-                if not enter_raid(hwnd, rect, "holiday", tier):
+                if not holiday_way_in(hwnd, rect, tier):
                     if HOLIDAY_GATE["none"]:
                         return True
                     holiday_put_off("couldn't get into it again on the new tier")
@@ -14424,11 +14668,11 @@ def holiday_session(hwnd, rect, step=False):
                 continue
             agains = 1 if raids else agains + 1
             if agains >= HOLIDAY_AGAINS:
-                holiday_put_off(f"left with Forfeit {HOLIDAY_AGAINS} times in a row without finishing a raid")
+                holiday_put_off(f"left with Forfeit {HOLIDAY_AGAINS} times in a row without finishing a raid", wait=HOLIDAY_AGAIN)
                 return True
             log(f"Auto raid: Holiday Raid first: in again from the start (try {agains + 1} of {HOLIDAY_AGAINS})")
             rect = client_rect(hwnd) or rect
-            if not enter_raid(hwnd, rect, "holiday", tier):
+            if not holiday_way_in(hwnd, rect, tier):
                 if HOLIDAY_GATE["none"]:
                     return True
                 holiday_put_off("couldn't get into it again after the Forfeit")
@@ -14614,7 +14858,7 @@ def holiday_test(inside=False):
                         else:
                             log(f"!! Holiday Raid: left with Forfeit {HOLIDAY_AGAINS} times in a row without finishing a raid: "
                                 "send me the log.")
-                            holiday_put_off(f"left with Forfeit {HOLIDAY_AGAINS} times in a row without finishing a raid")
+                            holiday_put_off(f"left with Forfeit {HOLIDAY_AGAINS} times in a row without finishing a raid", wait=HOLIDAY_AGAIN)
                             log("Holiday Raid: the macro doesn't stop there: " + HOLIDAY_ON_TEXT)
                             go_on = "raid"
                         break
@@ -14630,7 +14874,7 @@ def holiday_test(inside=False):
                 if entering and not holiday_coin():
                     entry_failures += 1
                     if entry_failures >= HOLIDAY_TRIES:
-                        holiday_put_off(f"entry failed {entry_failures} times", today=True)
+                        holiday_put_off(f"entry failed {entry_failures} times")
                         raid_menu_close(hwnd, rect, "Auto raid")
                         check_stop()
                         go_on = True  # No raid was played, so do not reconnect after a raid.
@@ -14938,6 +15182,7 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
                     close_menu(sct, rect)
                     return False
             if left is not None:
+                left = holiday_left_right(sct, rect, who, left)
                 holiday_left_set(left)
             if game_auto and left <= HOLIDAY_KEEP:
                 log(f"Holiday Raid. {left} wins left. Continuing your schedule.")
@@ -17157,6 +17402,8 @@ def step_name(step):
         return "The President"
     if t == "tower":
         return "Elemental Tower"
+    if t == "dungeon":
+        return "Dungeons"
     if t == "gem":
         if step.get("until") == "hour":
             return "Gem farm: until xx:00 (then the raids are looked at again)"
@@ -17468,6 +17715,76 @@ def game_auto_find(sct, rect, word, region=GAME_AUTO_WINDOW, need=0.8, tries=1):
     return None
 
 
+CHESTS_BARS = {"menu": (498, 910, 219), "results": (928, 1014, 104)}      # (its left end, its right end, its height; 1280x720)
+
+
+def chests_bar(img, where):
+    """v83: how many Small Chests the orange bar next to "left today N/60" shows, about (one is 7 px of it in the raid menu, 1.4 px
+    on the results window). None: this picture can't be measured. On her pictures of Dec 19: 55/60 gives 54, 59/60 gives 59; a
+    member's 41/60 gives 41."""
+    try:
+        if img is None or (img.shape[1], img.shape[0]) != FIXED_SIZE:
+            return None
+        x0, x1, y = CHESTS_BARS[where]
+        hsv = cv2.cvtColor(np.ascontiguousarray(img[y - 2:y + 3, x0 - 8:x1 + 8, :3]), cv2.COLOR_BGR2HSV)
+        lit = np.flatnonzero((cv2.inRange(hsv, (4, 90, 130), (28, 255, 255)) > 0).sum(axis=0) >= 3)
+        if not len(lit) or lit[0] > 22:         # (nothing orange where it starts: empty)
+            return 0
+        gap = np.flatnonzero(np.diff(lit) > 6)  # (thin lines stand between its pieces)
+        end = int(lit[gap[0]] if len(gap) else lit[-1])
+        return int(round(60 * min(1.0, max(0.0, (end - 7) / (x1 - x0)))))
+    except Exception:
+        return None
+
+
+def chests_look(img, lines):
+    """v83: a closer look at "Small Chests left today N/60" (top right of the results window), for Brain.count_wins: what the bar next to
+    it shows, and, when the number has one digit only, the line read again from a 3x enlargement. None when the words aren't there."""
+    rect = logic.daily_row(lines)
+    if rect is None:
+        return None
+    seen, bar = logic.daily_left_in(lines), chests_bar(img, "results")
+    if seen is not None and seen[0] >= 10:
+        return {"lines": [], "boxes": None, "chests": bar}
+    x0, y0, x1, y1 = (int(v) for v in rect)
+    H, W = img.shape[:2]
+    h, close = max(8, y1 - y0), []
+    try:
+        crop = img[max(0, y0 - h // 2):min(H, y1 + h // 2), max(0, x0 - h // 2):min(W, x1 + 5 * h)]
+        close = exact_lines(cv2.resize(crop, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC))
+    except Stopped:
+        raise
+    except Exception:
+        close = []
+    return {"lines": close, "boxes": None, "chests": bar}
+
+
+def chests_menu(sct, rect, who, daily):
+    """v83: the raid menu's number ("Small Chests left today 41/60"), put right when a digit was lost. None: it says that they are used
+    up, and nothing else says so (that would end the raids until the refill)."""
+    if daily is None:
+        return None
+    brain, of = SHARED.get("brain"), daily[1]
+    known, played = brain.chests_known() if hasattr(brain, "chests_known") else (None, 0)
+    reads, bar, bar_ok = [daily[0]], chests_bar(grab(sct, rect), "menu"), getattr(brain, "bar_ok", False)
+    left, sure = logic.chests_decide(reads, of, bar, known, played, bar_ok)
+    if not sure or left != daily[0]:
+        again = logic.daily_left_in(lines_in(sct, rect, GAME_AUTO_TOP, up=2, exact=True))
+        if again is not None:
+            left, sure = logic.chests_decide(reads + [again[0]], of, bar, known, played, bar_ok)
+    if left != daily[0]:
+        log(f"{who}: Small Chests left today was read as {daily[0]}/{of}. It is {left}/{of}")
+    if left <= GAME_AUTO_KEEP and not sure:
+        log(f"{who}: Small Chests left today reads {left}/{of}, but nothing else says so"
+            + (f" (it was {known} before)" if known is not None else "") + ": the raid is played")
+        return None
+    if hasattr(brain, "chests_set"):
+        brain.chests_set(left, of)
+        if bar is not None and left >= 8 and sure and abs(bar - left) <= 3:
+            brain.bar_ok = True
+    return left, of
+
+
 def chests_out(sct, rect, who):
     """The raid menu's top line says GAME_AUTO_KEEP Small Chests or fewer are left today: no raid is started (the
     raids wait for the refill, game_auto_rest), the menu is closed. True then."""
@@ -17477,7 +17794,7 @@ def chests_out(sct, rect, who):
         daily = logic.daily_left_in(top)
         if daily is not None:
             break
-    AUTO_GAME["menu_balance"] = daily
+    daily = AUTO_GAME["menu_balance"] = chests_menu(sct, rect, who, daily)
     if daily is None or daily[0] > GAME_AUTO_KEEP:
         return False
     game_auto_rest(who, daily[0], game_auto_refill(top))
@@ -17781,6 +18098,8 @@ def game_auto_wins(gained, left, raid, tier, sct, rect):
             brain.session["wins"] += 1
             brain.last_result, brain.last_run_seconds, brain.last_timed = "win", None, False
             brain.daily_mode, brain.daily_left = True, (remaining, total)
+            if hasattr(brain, "chests_set"):
+                brain.chests_set(remaining, total)      # (v83)
             plan_pace("raids")              # (v81)
             if isinstance(stats, dict):
                 stats["raids"] = stats.get("raids", 0) + 1
@@ -17822,7 +18141,7 @@ def game_auto_watch(hwnd, rect, who="Auto raid", leave=None, raid=None, tier=Non
     again, right there (3 times at most in a row). "again" = the window is gone and it isn't the raid menu either: the
     raid step goes into the raid menu once more (queue_raid), not on to the gem farm."""
     brain = SHARED.get("brain")
-    gone_since, restarts = None, 0
+    gone_since, restarts, town = None, 0, None
     if AUTO_GAME.get("on"):
         raid, tier = AUTO_GAME["on"]        # (the raid and tier it really started: a rotation or a lowered tier)
     name = logic.RAID_NAMES.get(raid, "the raid") if raid else "the raid"
@@ -17939,7 +18258,7 @@ def game_auto_watch(hwnd, rect, who="Auto raid", leave=None, raid=None, tier=Non
                     AUTO_GAME["gate"] = True
                     return "again"
                 if gone_since is None:
-                    gone_since = mono()
+                    gone_since, town = mono(), None
                     try:
                         name = time.strftime("auto_raid_unknown_%Y%m%d_%H%M%S")
                         keep_shot(name, grab(sct, rect))
@@ -17951,9 +18270,11 @@ def game_auto_watch(hwnd, rect, who="Auto raid", leave=None, raid=None, tier=Non
                         raise
                     except Exception:
                         pass
-                elif mono() - gone_since > 30:
-                    log(f"{who}: the game's Auto Raid window is gone (30 s): into the raid menu again")
-                    return "again"
+                else:
+                    over, town = game_auto_gone(sct, rect, gone_since, town)        # (v83: is it the game's own rejoin?)
+                    if over:
+                        log(f"{who}: the game's Auto Raid window is gone ({mono() - gone_since:.0f} s): into the raid menu again")
+                        return "again"
             qwait(GAME_AUTO_LOOK)
 
 
@@ -18656,7 +18977,10 @@ def tower_claim(sct, rect, who):
 
 
 def tower_runover_seen(lines, rect):
-    """v64b: the tower's Run Over window in these lines (the whole window): two of its words, or one and its Claim."""
+    """v64b: the tower's Run Over window in these lines (the whole window): two of its words, or one and its Claim.
+    v83: a raid's results window has "Your Stats" and "Current Party" too (the same log of Dec 26 08:24: the Holiday Raid's was taken for it)."""
+    if any(logic.has_phrase(lines, w, 0.85) for w in ("raid completed", "raid lost", "obtained rewards", "wins left", "small chests left today")):
+        return False
     marks = sum(1 for w in ("run over", "floor reached", "your stats", "claimable rewards", "current party")
                 if logic.has_phrase(lines, w, 0.8))
     claim = tower_word(lines, "claim", (0.35, 0.60, 0.65, 0.78), rect)
@@ -19019,6 +19343,2289 @@ def tower_session(hwnd, rect, who="Elemental Tower", step=False):
         return True
     finally:
         TRAVEL_QUICK["on"] = False
+
+
+# --- Dungeons (v83, a test: its own tab and button) -----------------------------------------------------------------------
+# XinRosa, Dec 26 14:01: "hi theres a new mode ... Gonna show you how to get there, how to retry, how to forfeit, how to enter,
+# and the different difficulties". 14:57: "Yes, make a separate tab for it for now. And ill test it ... Once in the middle of
+# boss room, hold "W" for 0.5 sec just in case". What her videos show (game v3.0.4, 1280x720: a whole A-Rank run of 6:29 with
+# Retry, two ways in, three forfeits):
+# Travel > the Champion City planet > the icon "Dungeons" (left column, under Tower): it lands at a portal, its prompt "Dungeons
+# / Play" is up; E: the window with six cards (E D C B A S, the picked one is wider, its name "B-Rank Dungeon" below), "Full
+# rewards remaining: 7/10", "Select Dungeon"; then the party panel's Start. Loading, a short film, "Starting in 3 2 1 GO!".
+# Inside, the map at the top right tells everything by its colours: a square for every room found so far (green tent: the
+# start, blue: cleared, red: a fight is on, white "?": a chest or an ambush, an element's sign: enemies, gold edge: a chest to
+# open or strong enemies, the big red one two rooms on: the boss), the light blue ring: my room, the arrow: me, live, and it
+# points where the camera looks. A click makes that map bigger. The rooms are laid out anew every time; new doors show when a
+# room is cleared. On the mount W goes where the arrow points, A left of it, D right, S back, 2.4 s from room to room. She
+# never touched the camera, stayed on the mount and stood in the middle of each room until its square wasn't red any more.
+# A chest: E, then "Click to continue". The first one has the Boss Key, the title over the map goes from "Search chests" to
+# "Find the boss". The rooms on the way to him had his own sign (the one beside his name). Then the gate: E, and W into the
+# middle of his room. "Dungeon Cleared" (green) or "Run Over" (red): Return and Retry. A run given up costs nothing.
+# 16:26: "We will have "Red Gate only" setting on/off. if enabled, it goes in, if there is no red gate it forfeits and enters
+# again". 16:29 (with the window: 20 keys): "If its off, it plays it normally, kill final boss ... If played a non-red gate, it
+# uses a key. if red gate, it doesnt consume. also when there's only 1 key left, it switches on Red Gate by default. default runs
+# per day 10, can set to 0 for "forever". when out of attempts, automatically switch to Red Gate as well."
+# 16:41, with a D-Rank run that has a Red Gate: "for last boss ... you need a Boss key from one of the chests ... with red gate on
+# or off either way, it should always find all chests before going to boss. ... use mini map for navigation, always be in the middle
+# of the square ... sometimes there are dead ends so you'd have to walk back". What it shows: the Red Gate is a room with a red edge
+# on the map before anybody was in it, its doorway a red swirl (W goes through it like through any door). A fight, then "Red Gate
+# cleared! This dungeon won't cost a key", and a chest of its own comes down (no Boss Key in it): the number of chests at the top
+# goes from 0/2 to 0/3 when the Red Gate shows. The areas count the boss's room too.
+DUN_RANKS = ("E", "D", "C", "B", "A", "S")
+DUN_LEVELS = {"E": 40, "D": 55, "C": 70, "B": 85, "A": 95, "S": 100}
+DUN_AREAS = {"E": 10, "D": 12, "C": 15, "B": 20, "A": 25, "S": 30}     # how many areas a dungeon has ("1/25" at the top). One more
+#                                 ("1/26"): there is a Red Gate in it (XinRosa, Dec 26 16:08, with a picture of all twelve)
+DUN_CHESTS = {"E": 2, "D": 2, "C": 3, "B": 4, "A": 5, "S": 6}       # its chests; the Red Gate has one more
+DUN_FULL = 10                   # runs with full rewards a day (they refill with everything else, 08:00 UTC)
+DUN_LOSSES = 3                  # this many lost in a row: one rank lower, until the macro is started again
+DUN_FAILS = 3                   # this many runs in a row that had to be given up: the queue's own way (a rejoin)
+DUN_BOX = (930, 10, 1270, 340)  # the piece of the 1280x720 window with the map
+DUN_FIELD = (944, 82, 1254, 292)    # the big map's own field in it: under its title, over the boss's name
+DUN_DIRS = {">": (1, 0), "v": (0, 1), "<": (-1, 0), "^": (0, -1)}
+DUN_SPEED = 0.415               # rooms a second on the mount (her run: 0.39 to 0.43, the same in all four directions)
+DUN_EARLY = 0.03                # the key goes up this far (rooms) before the middle: what it still rolls
+DUN_NEAR = 0.07                 # further than this from the middle: a short tap back
+DUN_STUCK = 0.9                 # no way made for this long with the key held: something is in the way
+DUN_NEW = 6.0                   # a new room where nothing happens for this long counts as cleared
+DUN_CALM = 0.45                 # the square not red for this long: the room is cleared
+DUN_STALL = 600.0               # no room cleared, no chest opened, the boss not dead for this long: stuck. (XinRosa, Dec 26 16:49: "if
+#                                 nothing is happening or stuck for 10 minutes. it rejoins the game, enters dungeon again and does the
+#                                 dungeon from scratch")
+DUN_IDLE = 60.0                 # enemies are left, but no damage for this long: somebody stands out of reach
+DUN_FIGHT = 1800.0              # one fight longer than this counts as stuck, damage or not (a team that can never win it)
+DUN_DPS = (0.0094, 0.143, 0.111, 0.191)     # where the game shows the team's damage ("198K DPS"), of the window
+DUN_MOST = 7200.0               # a whole run longer than this: given up
+DUN_AWAY = 75.0                 # nothing known on the screen for this long: given up
+DUN_LOAD = 75.0                 # from Start (or Retry) to the map
+DUN_HANG = 240.0                # ... while the game's loading screen is still up
+DUN_BOSS_W = 0.5                # her "hold W for 0.5 sec just in case" in the middle of the boss's room
+DUN_COLOURS = {"E": 0x9AA7B8, "D": 0x4FA3FF, "C": 0x3ECF8E, "B": 0xB57BFF, "A": 0xFF9F45, "S": 0xFFD23F}    # (a message's edge: the rank)
+DUN_LOOKING = 10                # this many dungeons in a row without a Red Gate: one message that it is still looking
+DUN_TITLES = {"search": "searchchests", "open": "openthechest", "boss": "findtheboss", "gate": "enterthegate",
+              "fight": "defeattheboss"}
+DUNGEON = {"day": None, "left": None, "runs": 0, "keys": None, "row": 0, "drop": 0, "fails": 0, "now": None, "last": None, "passed": 0,
+           "won": 0, "lost": 0, "crystals": 0, "chests": 0, "secs": [], "pics": 0, "notes": 0, "shut": 0,
+           "gates": 0, "skipped": 0, "why": None, "in": False}
+
+
+def dun_cfg(cfg=None):
+    """(rank, runs a day (0: no limit)) from the Dungeons tab. The rank: the picked one, lower after losses."""
+    cfg = cfg if cfg is not None else (SHARED.get("cfg") or {})
+    rank = cfg.get("dungeon_rank")
+    rank = rank if rank in DUN_RANKS else "E"
+    rank = DUN_RANKS[max(0, DUN_RANKS.index(rank) - int(DUNGEON["drop"] or 0))]
+    runs = cfg.get("dungeon_runs")
+    return rank, runs if type(runs) is int and 0 <= runs <= 99 else DUN_FULL
+
+
+def dun_only_gates(cfg=None):
+    """Are only dungeons with a Red Gate played now (one without is left right away)? Why: "set" (the tab's switch), "keys" (one key is
+    left: a normal dungeon takes a key, one with a Red Gate doesn't), "runs" (today's runs are used up), or None: normal ones too."""
+    cfg = cfg if cfg is not None else (SHARED.get("cfg") or {})
+    st, runs = dun_today(), dun_cfg(cfg)[1]
+    if cfg.get("dungeon_redgate"):
+        return "set"
+    if st["keys"] is not None and st["keys"] <= 1:
+        return "keys"
+    if runs and (st["runs"] >= runs or runs <= DUN_FULL and st["left"] == 0):
+        return "runs"
+    return None
+
+
+# (for the log)
+DUN_WHY = {"set": "Red Gate only", "keys": "1 key left: Red Gate only", "runs": "today's runs are used up: Red Gate only"}
+
+
+def dun_red_gate(areas):
+    """Is there a Red Gate in a dungeon with this many areas? None: a number that isn't known."""
+    return False if areas in DUN_AREAS.values() else True if areas - 1 in DUN_AREAS.values() else None
+
+
+def dun_today():
+    """Today's runs, also from before a restart (config.json's "dungeon_seen": [day, full rewards left or None, runs])."""
+    day = holiday_day()
+    if DUNGEON["day"] != day:
+        seen = (SHARED.get("cfg") or {}).get("dungeon_seen")
+        if (isinstance(seen, list) and len(seen) == 3 and seen[0] == day and (seen[1] is None or type(seen[1]) is int)
+                and type(seen[2]) is int):
+            DUNGEON.update(day=day, left=seen[1], runs=seen[2])
+        else:
+            DUNGEON.update(day=day, left=None, runs=0)
+    return DUNGEON
+
+
+def dun_keep(left=None, run=False):
+    """The full rewards left (as the window showed them), or one more cleared run: kept for today, in config.json too."""
+    st = dun_today()
+    if left is not None:
+        st["left"] = max(0, min(DUN_FULL, int(left)))
+    if run:
+        st["runs"] += 1
+        if st["left"]:
+            st["left"] -= 1
+    seen = [st["day"], st["left"], st["runs"]]
+    cfg = SHARED.get("cfg")
+    if isinstance(cfg, dict):
+        cfg["dungeon_seen"] = seen
+    try:
+        save_user_config({"dungeon_seen": seen})
+    except Exception:
+        pass
+
+
+def dun_told(step, **more):
+    """For the tab: what it is doing right now."""
+    DUNGEON["now"] = dict(more, step=step, at=time.time())
+
+
+def dun_state():
+    """For the tab: what it does now, today's and this session's numbers."""
+    st, secs, now = dun_today(), DUNGEON["secs"], DUNGEON["now"]
+    return {"on": QUEUE.get("label") == "Dungeons", "now": dict(now) if now else None, "left": st["left"], "runs": st["runs"],
+            "won": DUNGEON["won"], "lost": DUNGEON["lost"], "crystals": DUNGEON["crystals"], "chests": DUNGEON["chests"],
+            "gates": DUNGEON["gates"], "skipped": DUNGEON["skipped"], "only": dun_only_gates(), "keys": st["keys"],
+            "avg": round(sum(secs) / len(secs)) if secs else None, "rank": dun_cfg()[0]}
+
+
+def dun_short():
+    """For the bar at the top: "A-Rank, room 9 of 25"."""
+    now = DUNGEON["now"] or {}
+    rooms = now.get("rooms")
+    return f"{now.get('rank') or dun_cfg()[0]}-Rank" + (f", room {rooms[0]} of {rooms[1]}" if rooms else ", " + str(now.get("step") or "starting").lower())
+
+
+def dun_span(secs):
+    """"6h 4m 56s", "9m 0s"."""
+    h, m, s = int(secs) // 3600, int(secs) // 60 % 60, int(secs) % 60
+    return (f"{h}h " if h else "") + f"{m}m {s}s"
+
+
+def dun_photo(sct, rect):
+    """The game right now, for a message (only when one can be sent, and never anything but the game: roblox_photo); or None."""
+    cfg = SHARED.get("cfg") or {}
+    if not webhook_ok(cfg.get("webhook_url", "")) or not cfg.get("webhook_shot", True):
+        return None
+    try:
+        return roblox_photo(None, sct, rect)
+    except Stopped:
+        raise
+    except Exception:
+        return None
+
+
+def dun_loot(frame):
+    """What a chest had in it: the piece of the "Chest Opened" window with its things, cut to them; or None."""
+    if frame is None or (frame.shape[1], frame.shape[0]) != FIXED_SIZE:
+        return None
+    band = frame[304:430, 300:980]
+    lit = np.flatnonzero((band[16:112].max(axis=2) > 120).mean(axis=0) > 0.25)
+    if not len(lit):
+        return None
+    a, b = max(0, int(lit[0]) - 14), min(band.shape[1], int(lit[-1]) + 15)
+    return band[:, a:b].copy() if b - a >= 90 else None
+
+
+def dun_report(end, map_, loot):
+    """The picture of a run's message: its last window, next to it the finished map and what was in every chest. (All of it cut out of
+    the game's own pictures.)"""
+    if end is None or (end.shape[1], end.shape[0]) != FIXED_SIZE or (map_ is None and not loot):
+        return end
+    big, gap, wide = end[30:606, 138:1122, :3].copy(), 8, 326
+    big[92:, :32] = (30, 20, 16)                    # (the left buttons' edges, beside the window)
+    tall, side, y = big.shape[0], np.full((big.shape[0], wide, 3), (30, 20, 16), np.uint8), 0
+    if map_ is not None:
+        m = cv2.resize(map_, (wide, min(330, int(round(wide * map_.shape[0] / map_.shape[1])))), interpolation=cv2.INTER_AREA)
+        side[:m.shape[0]] = m
+        y = m.shape[0] + gap
+    if loot:
+        cols = 1 if len(loot) <= 3 else 2
+        rows = -(-len(loot) // cols)
+        tw, th = (wide - gap * (cols - 1)) // cols, min(110, (tall - y - gap * (rows - 1)) // rows)
+        for i, piece in enumerate(loot[:rows * cols]):
+            f = min(tw / piece.shape[1], th / piece.shape[0])
+            t = cv2.resize(piece, (max(1, int(piece.shape[1] * f)), max(1, int(piece.shape[0] * f))), interpolation=cv2.INTER_AREA)
+            r, c = divmod(i, cols)
+            top, left = y + r * (th + gap) + (th - t.shape[0]) // 2, c * (tw + gap) + (tw - t.shape[1]) // 2
+            side[top:top + t.shape[0], left:left + t.shape[1]] = t
+    return np.hstack([big, np.full((tall, gap, 3), (30, 20, 16), np.uint8), side])
+
+
+def dun_session():
+    """The small line under every message: this session's numbers."""
+    secs = DUNGEON["secs"]
+    avg = sum(secs) / len(secs) if secs else 0
+    parts = [f"{DUNGEON['won']} won", f"{DUNGEON['lost']} lost", f"{DUNGEON['chests']} chests"]
+    if DUNGEON["gates"]:
+        parts.append(f"{DUNGEON['gates']} Red Gate{'' if DUNGEON['gates'] == 1 else 's'}")
+    if DUNGEON["crystals"]:
+        parts.append(f"{DUNGEON['crystals']:,} crystals")
+    if avg:
+        parts.append(f"{int(avg) // 60}:{int(avg) % 60:02d} on average")
+    parts.append(dun_span(session_seconds()))
+    return "-# This session: " + " \u00b7 ".join(parts)
+
+
+def dun_tell(sct, rect, title, rows, color, frame=None, map_=None, loot=()):
+    """One message for the Discord webhook. One for each dungeon, with everything in it: its last window, the finished map and what was in the
+    chests. (XinRosa, Dec 26 18:23: "make it diff and better, use your own ideas".)"""
+    cfg = SHARED.get("cfg") or {}
+    url = cfg.get("webhook_url", "")
+    if not webhook_ok(url):
+        return
+    FRONT.why = None
+    frame = dun_photo(sct, rect) if frame is None else frame
+    why, FRONT.why = FRONT.why if frame is None else None, None
+    embed = {"title": title, "description": "\n".join([r for r in rows if r] + [dun_session()]), "color": color,
+             "footer": {"text": "Champions Raid Macro - by XinRosa"}, "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+
+    def post():
+        try:
+            image = None
+            if frame is not None:
+                try:
+                    picture = dun_report(frame, map_, list(loot))
+                except Exception:
+                    picture = frame
+                ok, buf = cv2.imencode(".jpg", picture, [cv2.IMWRITE_JPEG_QUALITY, 88])
+                if ok:
+                    image = buf.tobytes()
+                    embed["image"] = {"url": "attachment://raid.jpg"}
+            FRONT.why = why
+            webhook_post(url, {"embeds": [embed]}, image)
+        except Exception:
+            log("!! Could not send the Dungeons message. The run continues.")
+    threading.Thread(target=post, daemon=True, name="dungeon-message").start()
+
+
+def dun_note(text):
+    """Only in a test build: one line about a ride, in shots\\dungeons\\rides.txt."""
+    try:
+        if SHOTS_DIR.is_dir() and DUNGEON["notes"] < 6000:
+            DUNGEON["notes"] += 1
+            (SHOTS_DIR / "dungeons").mkdir(exist_ok=True)
+            with open(SHOTS_DIR / "dungeons" / "rides.txt", "a", encoding="utf-8") as f:
+                if f.tell() < 3000000:
+                    f.write(time.strftime("%m-%d %H:%M:%S ") + text + "\n")
+    except Exception:
+        pass
+
+
+def dun_pic(sct, rect, what, img=None):
+    """Only in a test build (the "shots" folder is there): a picture of the game at this moment, sixty at most."""
+    try:
+        if not SHOTS_DIR.is_dir() or DUNGEON["pics"] >= 60:
+            return
+        img = grab(sct, rect) if img is None else img
+        where = SHOTS_DIR / "dungeons"
+        where.mkdir(exist_ok=True)
+        if sum(1 for _ in where.glob("*.jpg")) >= 150:      # (in all: the folder doesn't grow for ever)
+            return
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 92])
+        if ok:
+            DUNGEON["pics"] += 1
+            (where / (time.strftime("%m%d_%H%M%S_") + re.sub(r"[^a-z0-9]+", "_", what.lower())[:40] + ".jpg")).write_bytes(buf.tobytes())
+    except Stopped:
+        raise
+    except Exception:
+        pass
+
+
+# (the map, read by its colours alone: about 10 ms a look)
+def dun_hue(rgb):
+    """(hue in degrees, saturation 0..1, the brightest channel) of one colour."""
+    r, g, b = (float(v) for v in rgb)
+    hi, lo = max(r, g, b), min(r, g, b)
+    d = hi - lo
+    if hi <= 0 or d < 1e-6:
+        return 0.0, 0.0, hi
+    h = ((g - b) / d) % 6 if hi == r else (b - r) / d + 2 if hi == g else (r - g) / d + 4
+    return h * 60.0, d / hi, hi
+
+
+def dun_kind(rgb, blue=0.565):
+    """What a square's edge says: "fight" (red), "gold" (a chest, or strong enemies), "start", "done", or, not been there yet:
+    "?", "dark", "fire", "leaf", "cold" (lightning and water). None: no edge. blue: how blue a cleared room's edge is at least."""
+    h, s, v = dun_hue(rgb)
+    if v < 85:
+        return None
+    if s < 0.24 or s < 0.40 and 150 <= h <= 260:
+        return "?"
+    if h < 14 or h >= 335:
+        return "fight"
+    if h < 33:
+        return "fire"
+    if h < 62:
+        return "gold"
+    if h < 160:
+        return "start" if s >= 0.62 or (s >= 0.46 and rgb[1] >= 205) else "leaf"
+    if h < 225:
+        return "done" if s >= blue else "cold"
+    return "dark"
+
+
+def dun_edge(m, cx, cy, half, near, ringed=False):
+    """The colour of a square's edge around (cx, cy): the brightest pixel across the edge at sixteen places (never at the
+    sides' middles, where the ways start), the middle one of them. (rgb, how many places have an edge) or (None, how many).
+    ringed: the light blue ring is right outside of it (my room): that one doesn't count."""
+    h, w = m.shape[:2]
+    got = []
+    for k in (-0.55, -0.36, 0.36, 0.55):
+        for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            best, most = None, -1
+            for n in range(-near - ringed, near + 1 - ringed):
+                x = int(round(cx + sx * (half + n) + (k * half if sx == 0 else 0)))
+                y = int(round(cy + sy * (half + n) + (k * half if sy == 0 else 0)))
+                if 0 <= x < w and 0 <= y < h:
+                    p = m[y, x]
+                    v = int(max(p[0], p[1], p[2]))
+                    if ringed and int(p[1]) - int(p[2]) > 45 and int(p[0]) - int(p[2]) > 45 and abs(int(p[0]) - int(p[1])) < 42:
+                        continue
+                    if v > most:
+                        most, best = v, p
+            if best is not None and most >= 85:
+                got.append((int(best[2]), int(best[1]), int(best[0])))
+    if len(got) < 9:
+        return None, len(got)
+    return tuple(int(v) for v in np.median(np.array(got), axis=0)), len(got)
+
+
+def dun_green(m, cx, cy, half):
+    """How much of the square around (cx, cy) is the start's bright green (0..1)."""
+    k = half + 1
+    q = m[max(0, int(cy - k)):int(cy + k + 1), max(0, int(cx - k)):int(cx + k + 1)].astype(np.int16)
+    if q.size < 60:
+        return 0.0
+    return float(((q[..., 1] > 165) & (np.minimum(q[..., 0], q[..., 2]) * 2 < q[..., 1]) & (np.maximum(q[..., 0], q[..., 2]) * 4 < q[..., 1] * 3)).mean())
+
+
+def dun_white(m, cx, cy, r):
+    """The white question mark inside a square: enough white in its middle, and not wider than high (that is the check mark of a
+    cleared room)."""
+    q = m[max(0, int(cy - r)):int(cy + r + 1), max(0, int(cx - r)):int(cx + r + 1)].astype(np.int16)
+    if not q.size:
+        return False
+    hi, lo = q.max(axis=2), q.min(axis=2)
+    white = (lo > 128) & ((hi - lo) * 4 < hi + 12)
+    colour = (hi > 120) & ((hi - lo) * 2 > hi)
+    if not (white.sum() >= max(3, 0.045 * white.size) and white.sum() > colour.sum()):
+        return False
+    ys, xs = np.nonzero(white)
+    return bool(np.ptp(ys) + 1 >= 1.15 * (np.ptp(xs) + 1))      # (on her maps: the question mark 1.45 to 1.6, the check mark 0.55 to 1.0)
+
+
+def dun_cyan(m):
+    """Where the picture has the light blue of the ring and the arrow."""
+    b, g, r = m[..., 0].astype(np.int16), m[..., 1].astype(np.int16), m[..., 2].astype(np.int16)
+    return ((r < 140) & (g > 165) & (b > 150) & (b - g < 20) & (g - b < 60) & (np.minimum(g, b) - r > 62)).astype(np.uint8)
+
+
+def dun_ring(cyan, cx, cy, half, near):
+    """How much of a square line of light blue stands round (cx, cy), half: from its middle to its sides (0..1)."""
+    h, w = cyan.shape
+    hits = total = 0
+    for k in (-0.6, -0.3, 0.3, 0.6):
+        for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            total += 1
+            for off in range(-near, near + 1):
+                u = int(round(cx + sx * (half + off) + (k * half if sx == 0 else 0)))
+                v = int(round(cy + sy * (half + off) + (k * half if sy == 0 else 0)))
+                if 0 <= u < w and 0 <= v < h and cyan[v, u]:
+                    hits += 1
+                    break
+    return hits / total
+
+
+def dun_arrow(cyan, low=1.6):
+    """The arrow (me): the thickest piece of light blue: (x, y, its width, "<", ">", "^" or "v", how clear that is), or None."""
+    d = cv2.distanceTransform(cyan, cv2.DIST_L2, 5)
+    _lo, most, _p, at = cv2.minMaxLoc(d)
+    if most < low:
+        return None
+    r = max(1, int(round(most * 0.55)))
+    core = cv2.morphologyEx(cyan, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
+    _n, lab, st, cen = cv2.connectedComponentsWithStats(core, connectivity=4)
+    i = lab[at[1], at[0]]
+    if not i:
+        return None
+    x, y, w, h = (int(v) for v in st[i][:4])
+    if not 0.55 < w / max(1, h) < 1.8:
+        return None
+    cx, cy = x + (w - 1) / 2.0, y + (h - 1) / 2.0
+    dx, dy = (cx - cen[i][0]) / max(4, w), (cy - cen[i][1]) / max(4, h)       # (a triangle's weight sits at its back)
+    way = (">" if dx > 0 else "<") if abs(dx) >= abs(dy) else ("v" if dy > 0 else "^")
+    return cx, cy, w, way, abs(abs(dx) - abs(dy))
+
+
+def dun_map(m, hint=None, known=()):
+    """dun_map_at. The more rooms, the smaller the game draws the map: from 7 rows of rooms on (28 pixels from room to room, 24 at 8,
+    16 at 12) a square's edge is one pixel, and it is looked at in twice the size. (XinRosa's B-Rank Red Gate of Dec 26 19:17, 8 rows:
+    the rooms weren't seen any more, and the run was given up at 4 of 5 chests.)"""
+    r = dun_map_at(m, hint, known)
+    if m is None or r is not None and r["p"] >= 30:
+        return r
+    two = dun_map_at(cv2.resize(m, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC), hint * 2 if hint else None, known, True)
+    if two is None or r is not None and len(r["rooms"]) > len(two["rooms"]):
+        return r
+    return dict(two, p=two["p"] / 2.0, at=tuple(v / 2.0 for v in two["at"]) if two["at"] else None)
+
+
+def dun_map_at(m, hint=None, known=(), thin=False):
+    """The big map's field (310 x 210 pixels, BGR): {"p": pixels from room to room, "rooms": {(x, y): what its edge says},
+    "ways": {((x, y), (x2, y2))}, "room": the room with the ring, "me": (x, y) in rooms, "look": the way the camera looks,
+    "sure": how clear that is, "boss": (x, y) or None, "at": the ring's middle in pixels}. (0, 0) is the start, x to the right,
+    y down, as on the map. None when it can't be told. hint: the last look's "p". known: the rooms seen so far (the start can be
+    hidden under the arrow, and another green square is not the start)."""
+    if m is None or m.shape[0] < 200 or m.shape[1] < 300:
+        return None
+    H, W = m.shape[:2]
+    top = m.max(axis=2)
+    ink = ((top > 100) & (top.astype(np.int16) - cv2.GaussianBlur(top, (0, 0), 9) > 14)).astype(np.uint8)
+    found, tree = cv2.findContours(ink, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+    if tree is None:
+        return None
+    cyan = dun_cyan(m)
+    holes, rings = [], []
+    for c, t in zip(found, tree[0]):
+        if t[3] < 0:
+            continue                            # (the insides of closed edges only)
+        x, y, w, h = cv2.boundingRect(c)
+        if not (8 <= w <= 62 and 8 <= h <= 62 and 0.78 < w / h < 1.28):
+            continue
+        cx, cy = x + (w - 1) / 2.0, y + (h - 1) / 2.0
+        if dun_ring(cyan, cx, cy, (w + h) / 4.0 + 1.0, 2) >= 0.7:
+            rings.append((cx, cy, (w + h) / 2.0))           # (the ring round my room)
+        elif cv2.contourArea(c) > 0.6 * w * h:
+            holes.append((cx, cy, (w + h) / 2.0))
+    if not holes and not rings:
+        return None
+    # the size most squares have (the ring is about a third bigger than the square in it)
+    size = max((h[2] for h in holes), key=lambda s: (sum(1 for h in holes if abs(h[2] - s) <= max(1.6, 0.07 * s)), s)) \
+        if holes else rings[0][2] / 1.35
+    sq = [h for h in holes if abs(h[2] - size) <= max(1.8, 0.1 * size)]
+    sq += [(x, y, size) for x, y, r in rings if 1.1 * size <= r <= 1.5 * size
+           and not any(abs(x - q[0]) + abs(y - q[1]) < 0.5 * size for q in sq)]
+    if not sq:
+        return None
+    # from room to room: neighbours in a row or a column
+    steps = []
+    for i, a in enumerate(sq):
+        for b in sq[i + 1:]:
+            dx, dy = abs(a[0] - b[0]), abs(a[1] - b[1])
+            if min(dx, dy) <= 0.09 * size + 1 and 1.15 * size < max(dx, dy) < 1.95 * size:
+                steps.append(max(dx, dy))
+    arrow = dun_arrow(cyan)
+    if steps:
+        p = float(np.median(steps))
+    elif hint and 0.6 < size / hint < 0.85:
+        p = float(hint)
+    else:
+        p = size * 1.53 if size > 30 else size * 1.42
+    near = max(1, int(round(0.035 * p)))
+    blue = 0.53 if thin or p < 30 else 0.565    # (a thin edge is paler)
+    half, reach = size / 2.0 + (0.5 if p > 30 else 0.024 * p), near + (p > 30)     # (a small map's edge is one pixel: right there)
+    ox, oy = sq[0][0], sq[0][1]              # (any square first: the start is looked for on the grid below)
+    # the grid through all squares (small errors add up over ten rooms)
+    for _ in range(2):
+        A, X, Y = [], [], []
+        for x, y, _s in sq:
+            ix, iy = round((x - ox) / p), round((y - oy) / p)
+            if abs(x - ox - ix * p) < 0.22 * p and abs(y - oy - iy * p) < 0.22 * p:
+                A.append((ix, iy)), X.append(x), Y.append(y)
+        if len(A) < 2:
+            break
+        ax, ay = np.array([a[0] for a in A], float), np.array([a[1] for a in A], float)
+        X, Y = np.array(X), np.array(Y)
+        up = ((ax - ax.mean()) * (X - X.mean())).sum() + ((ay - ay.mean()) * (Y - Y.mean())).sum()
+        low = ((ax - ax.mean()) ** 2).sum() + ((ay - ay.mean()) ** 2).sum()
+        if low <= 0 or not 0.88 * p < up / low < 1.12 * p:
+            break
+        p = float(up / low)
+        ox, oy = float(X.mean() - p * ax.mean()), float(Y.mean() - p * ay.mean())
+    B, G, R = m[..., 0].astype(np.int16), m[..., 1].astype(np.int16), m[..., 2].astype(np.int16)
+    line = (B > 105) & (R < 125) & (B - R > 48) & (B - G > 14)         # (a way; the ring is as blue as it is green)
+    red = ((R > 125) & (G < 105) & (B < 105) & (R - G > 60)).astype(np.uint8)
+
+    def at(ix, iy):
+        return ox + ix * p, oy + iy * p
+
+    def way(ix, iy, dx, dy):
+        x, y = at(ix, iy)
+        hits = 0
+        for f in (0.5, 0.45, 0.55, 0.4, 0.6):       # (the ring covers two of these at most, its rim looks like a way at one)
+            u, v = int(round(x + dx * f * p)), int(round(y + dy * f * p))
+            if 1 <= u < W - 1 and 1 <= v < H - 1:
+                hits += bool((line[v - 1:v + 2, u] if dx else line[v, u - 1:u + 2]).any())
+        return hits >= 3
+
+    # the boss: a red square bigger than the others, two rooms away from the last one
+    boss = None
+    n, _lab, st, _c = cv2.connectedComponentsWithStats(cv2.dilate(red, np.ones((2, 2), np.uint8)), connectivity=8)
+    for i in range(1, n):
+        x, y, w, h = (int(v) for v in st[i][:4])
+        if 1.08 * p <= w <= 1.75 * p and 1.08 * p <= h <= 1.75 * p:
+            ix, iy = round((x + w / 2.0 - ox) / p), round((y + h / 2.0 - oy) / p)
+            if abs(x + w / 2.0 - ox - ix * p) < 0.3 * p and abs(y + h / 2.0 - oy - iy * p) < 0.3 * p:
+                boss = (ix, iy)
+    for x, y, q in holes + rings:
+        if boss is None and 1.12 * p <= q <= 1.75 * p:
+            u, v, k = int(x), int(y), int(0.33 * q)
+            mid = m[max(0, v - k):v + k, max(0, u - k):u + k].reshape(-1, 3).mean(axis=0)
+            ix, iy = round((x - ox) / p), round((y - oy) / p)
+            if mid[2] > 1.35 * mid[1] and mid[2] > 45 and abs(x - ox - ix * p) < 0.3 * p and abs(y - oy - iy * p) < 0.3 * p:
+                boss = (ix, iy)
+    todo = []
+    for x, y, _s in sq:
+        c = (round((x - ox) / p), round((y - oy) / p))
+        if abs(x - ox - c[0] * p) < 0.22 * p and abs(y - oy - c[1] * p) < 0.22 * p and c not in todo:
+            todo.append(c)
+    rooms, ways, seen, green = {}, set(), set(todo), []
+    while todo and len(seen) < 90:
+        c = todo.pop()
+        x, y = at(*c)
+        rgb, n = dun_edge(m, x, y, half, reach)
+        kind = dun_kind(rgb, blue) if rgb and n >= 10 else None
+        if kind is None:
+            continue
+        h, s, v = dun_hue(rgb)
+        if kind in ("?", "cold") or kind == "done" and s < 0.66:
+            if dun_white(m, x, y, 0.2 * p):
+                kind = "?"
+            elif kind == "?":
+                kind = "cold"
+        rooms[c] = kind
+        if 88 <= h <= 150 and v >= 130:
+            green.append((s * v, c))
+        for dx, dy in DUN_DIRS.values():
+            o = (c[0] + dx, c[1] + dy)
+            if way(c[0], c[1], dx, dy):
+                if boss is not None and (c[0] + 2 * dx, c[1] + 2 * dy) == boss:
+                    ways.add((c, boss)), ways.add((boss, c))
+                    continue
+                ways.add((c, o)), ways.add((o, c))
+                if o not in seen:
+                    seen.add(o)
+                    todo.append(o)
+    # everything is counted from the start: the greenest square, or where the rooms seen so far fit
+    start = max(green)[1] if green else None
+    if len(known) >= 4:
+        fits = collections.Counter((c[0] - k[0], c[1] - k[1]) for c in rooms for k in known).most_common(2)
+        if fits and fits[0][1] >= 0.75 * len(known) and (len(fits) < 2 or fits[1][1] < fits[0][1]):
+            start = fits[0][0]
+    if start is None and known:                 # (the arrow stands on the start's edge: where its green would have to be)
+        most = 0.10
+        for c in list(rooms):
+            for k in known:
+                s = (c[0] - k[0], c[1] - k[1])
+                got = dun_green(m, *at(*s), half)
+                if got > most:
+                    most, start = got, s
+    if start is None:
+        return None
+    zx, zy = start
+    ox, oy = at(zx, zy)
+    rooms = {(x - zx, y - zy): "leaf" if k == "start" else k for (x, y), k in rooms.items()}
+    ways = {((a[0] - zx, a[1] - zy), (b[0] - zx, b[1] - zy)) for a, b in ways}
+    if boss is not None:
+        boss = (boss[0] - zx, boss[1] - zy)
+    rooms[(0, 0)] = "start"
+    ways = {(a, b) for a, b in ways if (a in rooms or a == boss) and (b in rooms or b == boss)}
+    if boss is not None:
+        rooms[boss] = "boss"
+    # the ring: my room (also one that was seen before and can't be told now: the ring and the arrow are over it)
+    ring, best = None, 0.0
+    for c in list(rooms) + [k for k in known if k not in rooms]:
+        x, y = at(*c)
+        got = dun_ring(cyan, x, y, (0.455 if c != boss else 0.78) * p, near + 1)
+        if got > best:
+            best, ring = got, c
+    if best < 0.5:
+        ring = None
+    elif ring not in ((0, 0), boss):
+        x, y = at(*ring)
+        rgb, n = dun_edge(m, x, y, half, reach, True)
+        kind = dun_kind(rgb, blue) if rgb and n >= 9 else None
+        if kind in ("gold", "fight"):           # (its edge once more, without the ring)
+            rooms[ring] = kind
+        rooms.setdefault(ring, kind or "?")
+    if arrow is None and ring is not None:      # (a tiny map: the arrow is hardly thicker than the ring. Looked for without the ring)
+        x, y = at(*ring)
+        k, t = (0.455 if ring != boss else 0.78) * p, 0.05 * p + 1.0
+        rest = cyan.copy()
+        for u, v in ((x - k, None), (x + k, None), (None, y - k), (None, y + k)):
+            if u is not None:
+                rest[max(0, int(y - k - t)):int(y + k + t) + 1, max(0, int(round(u - t))):max(0, int(round(u + t)) + 1)] = 0
+            else:
+                rest[max(0, int(round(v - t))):max(0, int(round(v + t)) + 1), max(0, int(x - k - t)):int(x + k + t) + 1] = 0
+        arrow = dun_arrow(rest, 1.2)
+    me = None
+    if arrow:
+        me = ((arrow[0] - ox) / p, (arrow[1] - oy) / p)
+        if ring is None:
+            near_r = min(rooms, key=lambda c: (c[0] - me[0]) ** 2 + (c[1] - me[1]) ** 2)
+            if max(abs(near_r[0] - me[0]), abs(near_r[1] - me[1])) <= 0.75:
+                ring = near_r
+    return {"p": p, "rooms": rooms, "ways": ways, "room": ring, "me": me, "look": arrow[3] if arrow else None,
+            "sure": arrow[4] if arrow else 0.0, "boss": boss, "ring": round(best, 2),
+            "at": at(*ring) if ring is not None else None}
+
+
+def dun_red(m, r):
+    """How red my room's square is (a fight is on), 0..1, by the last look r."""
+    if not r or r["room"] is None:
+        return None
+    x, y, k = r["at"][0], r["at"][1], 0.40 * r["p"]
+    q = m[max(0, int(round(y - k))):int(round(y + k)) + 1, max(0, int(round(x - k))):int(round(x + k)) + 1].astype(np.int16)
+    if not q.size:
+        return None
+    red = (q[..., 2] > 105) & (q[..., 2] - np.maximum(q[..., 0], q[..., 1]) > 42) & (q[..., 1] * 1.9 < q[..., 2])
+    return float(red.mean())
+
+
+def dun_shot(sct, rect):
+    """The top right of the game, where the map is (DUN_BOX), always in the size it has in a 1280x720 window."""
+    kx, ky = rect["width"] / 1280.0, rect["height"] / 720.0
+    x0, y0, x1, y1 = DUN_BOX
+    img = grab(sct, {"left": rect["left"] + int(round(x0 * kx)), "top": rect["top"] + int(round(y0 * ky)),
+                     "width": int(round((x1 - x0) * kx)), "height": int(round((y1 - y0) * ky))})
+    if img.shape[:2] != (y1 - y0, x1 - x0):
+        img = cv2.resize(img, (x1 - x0, y1 - y0), interpolation=cv2.INTER_AREA)
+    return img
+
+
+def dun_field(q):
+    """The big map's field in dun_shot's picture."""
+    x, y = DUN_BOX[:2]
+    return q[DUN_FIELD[1] - y:DUN_FIELD[3] - y, DUN_FIELD[0] - x:DUN_FIELD[2] - x]
+
+
+def dun_panel(q):
+    """The map in dun_shot's picture, by its light blue frame: "big", "small" (a click makes it big), "dim" (the big one with a
+    window of the game over it, as after a chest) or None."""
+    def side(p, x, y0, y1):
+        """The frame's left side near column x: (its blue, how blue it is, how much darker the panel is beside it)."""
+        cols = np.median(p[y0:y1, x - 9:x + 12].astype(np.int16), axis=0)      # (the middle one of each column)
+        i = 9 + int(np.argmax(cols[6:13, 0])) - 3
+        return int(cols[i, 0]), int(cols[i, 0] - cols[i, 2]), int(cols[i, 0] - cols[min(20, i + 7), 0])
+
+    def under(y, x0, x1):
+        """The thin line under the title near row y: how much bluer than the panel under it."""
+        rows = np.median(q[y - 3:y + 9, x0:x1].astype(np.int16), axis=1)
+        i = int(np.argmax(rows[1:6, 0])) + 1
+        return int(rows[i, 0] - rows[i + 5 if i + 5 < 12 else 11, 0]), int(rows[i, 0] - rows[i, 2])
+    x, y = DUN_BOX[:2]
+    left = side(q, 942 - x, 60 - y, 280 - y)
+    if left[0] > 150 and left[1] > 45 and left[2] > 60:
+        line, colour = under(78 - y, 965 - x, 1235 - x)
+        if line > 18 and colour > 30:
+            return "big"
+    blue, tint, step = side(q, 1083 - x, 56 - y, 165 - y)
+    if blue > 150 and tint > 45 and step > 60:
+        line, colour = under(51 - y, 1100 - x, 1240 - x)
+        if line > 12 and colour > 22:
+            return "small"
+    if 50 <= left[0] <= 150 and left[1] > 6 and left[2] > 28:       # (the last one: a wall behind the small map can look like it on one side)
+        right = side(q[:, ::-1], q.shape[1] - 1 - (1255 - x), 60 - y, 280 - y)
+        line, colour = under(78 - y, 965 - x, 1235 - x)
+        if line > 5 and colour > 6 and abs(right[0] - left[0]) < 30 and right[1] > 6 and right[2] > 20:
+            return "dim"
+    return None
+
+
+def dun_sign(q):
+    """The boss's own element, by the colour of the sign beside his name on the big map (as dun_kind's words), or None."""
+    x, y = DUN_BOX[:2]
+    p = q[300 - y:327 - y, 1212 - x:1242 - x].reshape(-1, 3).astype(np.int16)
+    hi, lo = p.max(axis=1), p.min(axis=1)
+    lit = (hi > 110) & ((hi - lo) * 100 > 38 * hi)
+    if lit.sum() < 25:
+        return None
+    kind = dun_kind(tuple(int(v) for v in np.median(p[lit], axis=0)[::-1]))
+    return {"fight": "fire", "start": "leaf", "done": "cold", "?": None}.get(kind, kind)
+
+
+def dun_words(lines):
+    """Which of the map's titles these lines say (a key of DUN_TITLES), or None."""
+    text = "".join(re.findall(r"[a-z]", " ".join(t for t, _r in lines).lower()))
+    if len(text) < 7:
+        return None
+    best = max(DUN_TITLES, key=lambda k: difflib.SequenceMatcher(None, DUN_TITLES[k], text).ratio())
+    return best if difflib.SequenceMatcher(None, DUN_TITLES[best], text).ratio() >= 0.72 else None
+
+
+def dun_title(sct, rect):
+    """The big map's title ("Search chests", "Open the chest", "Find the boss", "Enter the gate", "Defeat the boss")."""
+    return dun_words(lines_in(sct, rect, (0.775, 0.03, 0.955, 0.108), exact=True))
+
+
+def dun_counts(sct, rect):
+    """The top bar: ((chests opened, of how many), (rooms seen, of how many)), each None when it wasn't read."""
+    chests = rooms = None
+    for text, (a, _b, c, _d) in lines_in(sct, rect, (0.39, 0.055, 0.62, 0.108), exact=True):
+        m = re.search(r"([0-9]{1,3})\s*/\s*([0-9]{1,2})(?![0-9])", text)
+        if not m:
+            continue
+        got = int(m.group(1)), int(m.group(2))
+        if got[0] > got[1] or not got[1]:
+            continue
+        if ((a + c) / 2.0 - rect["left"]) / rect["width"] < 0.5:
+            chests = got
+        else:
+            rooms = got
+    return chests, rooms
+
+
+def dun_end(img):
+    """A run's last window by its colours alone: ("won" / "lost", Retry's middle, Return's middle) in the picture's own pixels, or
+    None. (The same frame and buttons as a raid's or the Tower's: only asked inside a dungeon, else see dun_end_words.)"""
+    if img is None or not getattr(img, "size", 0):
+        return None
+    h, w = img.shape[:2]
+    if (w, h) != (1280, 720):
+        img = cv2.resize(img[..., :3], (1280, 720), interpolation=cv2.INTER_AREA)
+    hsv = cv2.cvtColor(np.ascontiguousarray(img[56:100, 440:560, :3]), cv2.COLOR_BGR2HSV)
+    hue, lit = hsv[..., 0], (hsv[..., 1] > 100) & (hsv[..., 2] > 90)
+    won, lost = float((lit & (hue >= 38) & (hue <= 80)).mean()), float((lit & ((hue < 10) | (hue > 150))).mean())
+    if max(won, lost) < 0.7:
+        return None
+    red, yellow, _green = button_colours(img[400:610, 180:1100])
+    left = colour_box(red, (15, 135, 470, 200), (380, 446, 18, 48))
+    right = colour_box(yellow, (460, 135, 910, 200), (380, 446, 18, 48))
+    if not left and not right:                  # (one of them can look different under the mouse)
+        return None
+    return ("won" if won > lost else "lost", (int(861 * w / 1280), int(567 * h / 720)), (int(425 * w / 1280), int(567 * h / 720)))
+
+
+def dun_end_now(sct, rect):
+    """dun_end twice, a moment apart, the same both times: ("won" / "lost", Retry's point, Return's point) on the screen."""
+    first = dun_end(grab(sct, rect))
+    if first is None:
+        return None
+    pause(0.2)
+    again = dun_end(grab(sct, rect))
+    if again is None or again[0] != first[0]:
+        return None
+    return (again[0],) + tuple((rect["left"] + p[0], rect["top"] + p[1]) for p in again[1:])
+
+
+def dun_end_read(sct, rect):
+    """What a dungeon's last window says: {"rank": "A", "crystals": 96, "time": "05:59", "dungeon": True}."""
+    out = {"rank": None, "crystals": None, "time": None, "dungeon": False}
+    for text, _r in lines_in(sct, rect, (0.10, 0.06, 0.90, 0.72), exact=True):
+        m = re.search(r"\b([EDCBAS])\s*[-~_.\u2013\u2014]*\s*rank", text, re.I)
+        if m:
+            out["rank"] = m.group(1).upper()
+        if logic.has_phrase([(text, _r)], "dungeon", 0.8):
+            out["dungeon"] = True
+        m = re.fullmatch(r"\W*([0-9]{1,2})[:.;]([0-9]{2})\W*", text.strip())
+        if m:
+            out["time"] = f"{int(m.group(1))}:{m.group(2)}"
+    out["crystals"] = dun_crystals(sct, rect)
+    return out
+
+
+def dun_crystals(sct, rect):
+    """The number on the Rift Crystal's picture among the rewards ("x57"), or None. (With a Red Gate another reward stands before it.)"""
+    try:
+        img = grab(sct, rect)
+        if (img.shape[1], img.shape[0]) != FIXED_SIZE:
+            return None
+        blue = {}
+        for i in range(5):                          # (five places, 92 px apart: the crystal's middle is blue, its place purple)
+            hsv = cv2.cvtColor(np.ascontiguousarray(img[462:512, 236 + 92 * i:294 + 92 * i, :3]), cv2.COLOR_BGR2HSV)
+            hue, strong = hsv[..., 0], (hsv[..., 1] > 110) & (hsv[..., 2] > 110)
+            if float((strong & (hue >= 92) & (hue <= 122)).mean()) > 0.08 and float((strong & (hue > 122) & (hue <= 155)).mean()) > 0.15:
+                blue[i] = None
+        for text, (a, _b, c, _d) in exact_lines(cv2.resize(img[442:476, 222:690, :3], None, fx=4, fy=4, interpolation=cv2.INTER_CUBIC)):
+            m = re.search(r"([0-9]{1,4})\s*$", text.strip())
+            i = int(((a + c) / 8.0 + 222 - 228) // 92)
+            if m and i in blue:
+                blue[i] = int(m.group(1))
+        return max((n for n in blue.values() if n), default=None)
+    except Stopped:
+        raise
+    except Exception:
+        return None
+
+
+# (the way in)
+def dun_dps(sct, rect):
+    """The team's damage a second, as the game shows it at the top left ("198K DPS", "0 DPS"), or None when it can't be read."""
+    text = " ".join(t for t, _r in lines_in(sct, rect, DUN_DPS, up=3, exact=True))
+    m = re.search(r"([0-9OoQ][0-9OoQ.,]*)\s*([KMBT]?)\s*[DO0]\s*P\s*S", text, re.I)
+    if not m:
+        return None
+    try:
+        return float(re.sub("[OoQ]", "0", m.group(1)).replace(",", ".").rstrip(".")) * {"": 1.0, "K": 1e3, "M": 1e6, "B": 1e9, "T": 1e12}[m.group(2).upper()]
+    except ValueError:
+        return None
+
+
+def dun_prompt(sct, rect):
+    """It stands at the portal: its prompt "Dungeons / Play" is up."""
+    for exact in ((False, True) if READER["use"] == "fast" else (True,)):
+        names, play = [], []
+        for text, (a, b, c, d) in lines_in(sct, rect, (0.27, 0.27, 0.77, 0.76), exact=exact):
+            word = logic.normalize(text)
+            if c - a > rect["width"] * 0.16:
+                continue
+            if word in ("dungeonsplay", "edungeonsplay"):
+                return True
+            if logic.phrase_score("dungeons", word) >= 0.85 and len(word) <= 10:
+                names.append(((a + c) / 2.0, (b + d) / 2.0))
+            elif word == "play":
+                play.append(((a + c) / 2.0, (b + d) / 2.0))
+        if any(abs(x - u) < 0.05 * rect["width"] and 0 < v - y < 0.06 * rect["height"] for x, y in names for u, v in play):
+            return True
+    return False
+
+
+def dun_window_lines(lines, rect):
+    """The Dungeons window in these lines of the whole window: {"rank": the picked card's, "left": full rewards left or None,
+    "keys": the key count at its top right or None, "select": "Select Dungeon"'s point or None}, or None when it isn't up."""
+    out = {"rank": None, "left": None, "keys": None, "select": None}
+    signs = 0
+    for text, (a, b, c, d) in lines:
+        fx, fy = ((a + c) / 2.0 - rect["left"]) / rect["width"], ((b + d) / 2.0 - rect["top"]) / rect["height"]
+        if fy > 0.70:
+            m = re.search(r"\b([EDCBAS])\s*[-~_.\u2013\u2014]*\s*rank", text, re.I)
+            if m and fx < 0.5:
+                out["rank"], signs = m.group(1).upper(), signs + 1
+            if fx > 0.6 and logic.phrase_score("selectdungeon", logic.normalize(text)) >= 0.75:
+                out["select"], signs = ((a + c) // 2, (b + d) // 2), signs + 1
+        elif fy < 0.32 and fx > 0.45:
+            m = re.search(r"([0-9]{1,2})\s*/\s*([0-9]{1,2})", text)
+            if m and int(m.group(2)) == DUN_FULL and int(m.group(1)) <= DUN_FULL:
+                out["left"], signs = int(m.group(1)), signs + 1
+            elif logic.phrase_score("fullrewardsremaining", logic.normalize(re.sub(r"[0-9/]", "", text))) >= 0.8:
+                signs += 1
+    return out if signs >= 2 else None
+
+
+def dun_window(sct, rect, wait=4.0):
+    """dun_window_lines as soon as the window is up, or None after `wait` seconds."""
+    t0 = mono()
+    while True:
+        got = dun_window_lines(lines_in(sct, rect, (0.14, 0.17, 0.86, 0.83), exact=True), rect)
+        if got or mono() - t0 >= wait:
+            return got
+        pause(0.25)
+
+
+def dun_number(text):
+    """The number in a read text of digits only (a lone O or l in it is a 0 or a 1), or None."""
+    text = re.sub(r"[^0-9A-Za-z]", "", text or "").translate(str.maketrans("OoQDlI|iSsBZz", "0000111155822"))
+    return int(text) if re.fullmatch(r"[0-9]{1,4}", text) else None
+
+
+def dun_keys_look(q):
+    """The number beside the key in this piece of the window (87 x 50 pixels, x from 900, y from 150 in 1280x720), or None. It ends at
+    the same place however many digits it has. Read twice: where the reader finds it, and where its white digits stand (the reader
+    doesn't find a lone "1")."""
+    lo, hi = q.min(axis=2).astype(np.int16), q.max(axis=2).astype(np.int16)
+    n, _lab, st, _c = cv2.connectedComponentsWithStats(((lo > 165) & (hi - lo < 40)).astype(np.uint8), connectivity=8)
+    parts = sorted((tuple(int(v) for v in st[i][:4]) for i in range(1, n) if 9 <= st[i][3] <= 22 and st[i][4] >= 14 and st[i][0] > 36), reverse=True)
+    here = None
+    if parts:
+        some = parts[:1]
+        for t in parts[1:]:
+            if some[-1][0] - (t[0] + t[2]) <= 5 and abs(t[1] - some[0][1]) <= 3:
+                some.append(t)
+        x0, x1 = min(t[0] for t in some), max(t[0] + t[2] for t in some)
+        y0, y1 = min(t[1] for t in some), max(t[1] + t[3] for t in some)
+        crop = cv2.resize(q[max(0, y0 - 4):y1 + 4, max(0, x0 - 5):x1 + 5], None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+        with STD_LOCK:
+            got = ocr_engine()(crop, use_det=False, use_cls=False)[0]
+        if got and float(got[0][1]) >= 0.3:
+            here = dun_number(got[0][0])
+    found = [dun_number(t) for t, _r in exact_lines(cv2.resize(q[4:46, 36:87], None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC))]
+    found = next((v for v in found if v is not None), None)
+    if here is None or found is None or here == found:
+        return here if found is None else found
+    a, b = sorted((str(here), str(found)), key=len)
+    return int(b) if len(a) < len(b) and b.endswith(a) else None        # (one of them lost its first digit)
+
+
+def dun_keys(sct, rect):
+    """How many keys are left (the number at the window's top right), the same in two looks, or None. The "+" beside it is never
+    touched."""
+    last = None
+    for _ in range(5):
+        q = grab(sct, {"left": rect["left"] + int(round(900 * rect["width"] / 1280)), "top": rect["top"] + int(round(150 * rect["height"] / 720)),
+                       "width": int(round(87 * rect["width"] / 1280)), "height": int(round(50 * rect["height"] / 720))})
+        if q.shape[:2] != (50, 87):
+            q = cv2.resize(q, (87, 50), interpolation=cv2.INTER_AREA)
+        got = dun_keys_look(q)
+        if got is not None and got == last:
+            return got
+        last = got
+        pause(0.12)
+    return None
+
+
+def dun_card(rect, picked, want):
+    """Where the card of rank `want` stands while `picked` is the wide one (its cards: 122 apart, the picked one twice as wide)."""
+    p, i = DUN_RANKS.index(picked if picked in DUN_RANKS else "E"), DUN_RANKS.index(want)
+    x = 281 + 122 * i + (61 if i == p else 122 if i > p else 0)
+    return rect["left"] + int(round(x * rect["width"] / 1280.0)), rect["top"] + int(round(322 * rect["height"] / 720.0))
+
+
+def dun_party(sct, rect, rank=None):
+    """The party panel after Select Dungeon: its Start's point, or None. rank: only when it says that rank."""
+    lines = lines_in(sct, rect, (0.68, 0.30, 1.0, 0.86), exact=True)
+    start = tower_word(lines, "start", (0.72, 0.6, 1.0, 0.9), rect)
+    if start is None:
+        return None
+    said = next((m.group(1).upper() for t, _r in lines for m in [re.search(r"\b([EDCBAS])\s*[-~_.\u2013\u2014]*\s*rank", t, re.I)] if m), None)
+    if said is None and not logic.has_phrase(lines, "change rank", 0.8):
+        return None
+    return start if not rank or said in (None, rank) else None
+
+
+def dun_wait_map(sct, hwnd, rect, who, most=DUN_LOAD):
+    """The loading screen, the film and "Starting in 3" until the map shows. True, "off" (no loading at all), False (it never
+    came) or None (disconnected). Now and then the game hangs on its loading screen ("Connecting...", XinRosa's run of Dec 26
+    19:07) and puts you back at the portal after a minute and a half: nothing can be clicked while that screen is up, so it is
+    waited for, up to DUN_HANG seconds."""
+    t0, look, dark, seen = mono(), 8.0, False, -1e9
+    while mono() - t0 < most or (mono() - seen < 20.0 and mono() - t0 < DUN_HANG):      # (20: the film after it)
+        check_stop()
+        if dun_panel(dun_shot(sct, rect)) in ("small", "big"):
+            pause(0.15)
+            if dun_panel(dun_shot(sct, rect)) in ("small", "big"):
+                return True
+        if loading_now(sct, rect):
+            dark, seen = True, mono()
+            if mono() - t0 > most and most:
+                most = 0
+                log(f"{who}: the game is still on its loading screen after {DUN_LOAD:g}s: waiting for it")
+        if mono() - t0 > look:
+            look = mono() - t0 + 5.0
+            if screen_disconnect(sct, rect):
+                return None
+            if not dark and (dun_party(sct, rect) or dun_end(grab(sct, rect))):
+                return "off"
+            if dark and mono() - seen > 3.0 and dun_prompt(sct, rect):
+                log(f"{who}: the game couldn't connect and put me back at the portal")
+                return False
+        pause(0.25)
+    return False
+
+
+def dun_enter(sct, hwnd, rect, who):
+    """From anywhere outside a raid into a dungeon of the picked rank, until its map shows. True; "none": no key left; False: it
+    didn't work out."""
+    rank = dun_cfg()[0]
+    dun_told("Going in", rank=rank)
+    if not dun_prompt(sct, rect):
+        for n in range(2):
+            if holiday_to_upgrades(sct, rect, who, word="dungeons", name="Dungeons", place="Champion City's Dungeons landing"):
+                break
+            dun_pic(sct, rect, "no landing")
+            if n or screen_disconnect(sct, rect):
+                return False
+            log(f"{who}: closing what may be open in the game, then the way there again")
+            close_menu(sct, rect)
+            pause(1.5)
+        t0 = mono()
+        while not dun_prompt(sct, rect):
+            if mono() - t0 > 6.0:
+                log(f"!! {who}: the portal's prompt (Dungeons / Play) didn't show")
+                dun_pic(sct, rect, "no prompt")
+                return False
+            pause(0.3)
+    win = None
+    for n in range(4):
+        if not focus(hwnd):
+            return False
+        tap_key("e")
+        win = dun_window(sct, rect, wait=2.5)
+        if win:
+            break
+    if not win:
+        log(f"!! {who}: E doesn't open the Dungeons window at the portal")
+        dun_pic(sct, rect, "no window")
+        return False
+    if win["left"] is not None:
+        dun_keep(left=win["left"])
+    keys = dun_keys(sct, rect)
+    if keys is None:
+        dun_pic(sct, rect, "keys")
+    else:
+        DUNGEON["keys"] = keys
+    log(f"{who}: the window is open: " + (f"{win['left']} of {DUN_FULL} full rewards left today" if win["left"] is not None
+        else "how many full rewards are left couldn't be read") + (f", {keys} key{'' if keys == 1 else 's'}" if keys is not None else ", the number of keys couldn't be read"))
+    if keys == 0:                               # (nothing is clicked in there without a key: the game sells them)
+        close_menu(sct, rect)
+        return "none"
+    why = dun_only_gates()
+    if why != DUNGEON["why"]:
+        DUNGEON["why"] = why
+        if why in ("keys", "runs"):
+            log(f"{who}: " + ("only 1 key is left" if why == "keys" else "today's runs are used up") + ": Red Gate only from now on (such a dungeon "
+                "takes no key)" + (", until the new day at 08:00 UTC" if why == "runs" else ""))
+        elif not why:
+            log(f"{who}: normal dungeons again")
+    for n in range(5):
+        if win and win["rank"] == rank:
+            break
+        x, y = dun_card(rect, win["rank"] if win else "E", rank)
+        click_at(x, y)
+        pause(0.6)
+        win = dun_window(sct, rect, wait=1.5) or win
+    if not win or win["rank"] != rank:
+        log(f"!! {who}: couldn't pick rank {rank} (the window says {win['rank'] if win else 'nothing'})")
+        dun_pic(sct, rect, "rank")
+        close_menu(sct, rect)
+        return False
+    start = None
+    for n in range(3):
+        click_at(*(win["select"] or (rect["left"] + int(0.731 * rect["width"]), rect["top"] + int(0.768 * rect["height"]))))
+        t0 = mono()
+        while start is None and mono() - t0 < 3.0:
+            pause(0.3)
+            start = dun_party(sct, rect, rank)
+        if start:
+            break
+        win = dun_window(sct, rect, wait=0.4)
+        if not win:
+            break
+    if not start:
+        DUNGEON["shut"] += 1
+        said = [t.strip()[:30] for t, _r in lines_in(sct, rect, (0.0, 0.0, 1.0, 1.0), exact=True) if t.strip()][:16]
+        log(f"!! {who}: Select Dungeon didn't open the party panel for rank {rank} (it asks for level {DUN_LEVELS[rank]}). On the screen: "
+            + " | ".join(said))
+        dun_pic(sct, rect, "no party")
+        close_menu(sct, rect)
+        if DUNGEON["shut"] >= 2 and DUN_RANKS.index(rank) > 0:
+            DUNGEON.update(shut=0, drop=DUNGEON["drop"] + 1)
+            log(f"{who}: rank {rank} doesn't open for you: rank {dun_cfg()[0]} from now on (until you start the macro again)")
+        return False
+    DUNGEON["shut"] = 0
+    log(f"{who}: {rank}-Rank Dungeon: Start")
+    for n in range(3):
+        click_at(*start)
+        KNOWN["mount"] = False                  # (you come in on foot)
+        got = dun_wait_map(sct, hwnd, rect, who)
+        if got != "off":
+            break
+        log(f"{who}: Start did nothing: clicking it again")
+        start = dun_party(sct, rect) or start
+    if got is not True:
+        log(f"!! {who}: " + ("disconnected while loading" if got is None else "the dungeon didn't load"))
+        dun_pic(sct, rect, "not loaded")
+        return False
+    DUNGEON["in"] = True                        # (the queue counts its three tries from here again)
+    return True
+
+
+class DunRun:
+    """One dungeon: what its map has shown so far, and the way through it."""
+
+    def __init__(self, sct, hwnd, rect, who):
+        self.sct, self.hwnd, self.rect, self.who = sct, hwnd, rect, who
+        self.rank = dun_cfg()[0]
+        self.only, self.gates = dun_only_gates(), None      # only Red Gates now (why), and: is there one in here?
+        self.t0 = mono()
+        self.kinds, self.ways, self.done = {(0, 0): "start"}, set(), {(0, 0)}
+        self.golds = {}                     # rooms with a gold edge I'm not in (a chest that is still shut): in how many looks in a row
+        self.blue = {}                      # rooms that look cleared on the map: in how many looks (only used by found_done)
+        self.fresh = {}                     # rooms, ways and the boss seen once: counted from the second look on
+        self.shut = {}                      # ways that didn't open: how often
+        self.boss = self.sign = self.camera = self.p = None
+        self.room, self.me = (0, 0), (0.0, 0.0)
+        self.red = self.gold = False
+        self.edge = None
+        self.panel = None
+        self.title = self.chests = self.rooms = None
+        self.speed, self.on_foot = DUN_SPEED, -1e9
+        self.lost = {}                      # ways it gave up on: how often in this run
+        self.missed = {}                    # rooms whose chest didn't open: how often it was tried
+        self.odd = None                     # since when the map doesn't fit what was seen before
+        self.good = None                    # when the map was last read
+        self.anew = None                    # looks since its picture was started again (then: which rooms are cleared already?)
+        self.stir = 0                       # small walks while nothing is hit
+        self.hit_at = self.dps_at = self.centre_at = 0.0    # in a fight: when the team last did damage; when that, and my place, are looked at next
+        self.dps_seen = False               # does the game show its DPS here?
+        self.why = ""                       # why it was stuck (for the message)
+        self.moved = mono()                 # when it last got on: a room cleared, a chest opened, the boss's room
+        self.been = {(0, 0)}                # rooms it was in itself
+        self.away_at = None                 # since when the map isn't there
+        self.next_look = self.next_net = self.next_click = 0.0
+        self.calm = self.fight_at = self.new_at = None
+        self.asked, self.asks = 0.0, 0      # a room without a fight: when the line on top is read next, and how often it was
+        self.lit = 0.0                      # when auto attack was last looked at
+        self.opened, self.chest_rooms = 0, set()
+        self.red_room, self.red_done = None, False      # the Red Gate's room, and: is it cleared? (then this run takes no key)
+        self.keyed, self.keyless = False, 0     # the boss's key is found; how often it stood at his gate without it
+        self.fought = 0                     # how often it came into the boss's room
+        self.loot, self.map_pic = [], None  # for the message at the end: what was in the chests, the finished map
+
+    # --- the map ---
+    def read(self):
+        """One look at the map. True when it was read: self.room, self.me, self.red and self.gold are from now."""
+        q = dun_shot(self.sct, self.rect)
+        self.panel = dun_panel(q)
+        if self.panel != "big":
+            return False
+        if self.sign is None:
+            self.sign = dun_sign(q)
+        m = dun_field(q)
+        r = dun_map(m, self.p, self.kinds)
+        if r is None or r["room"] is None or r["me"] is None:
+            return False
+        return self.take(r, m)
+
+    def take(self, r, m):
+        """What a look at the map says goes into what is known. False: it doesn't fit."""
+        there, now = sum(1 for c in self.kinds if c in r["rooms"]), mono()
+        far = max(abs(a - b) for a, b in zip(r["me"], self.me)) if self.good is not None else 0.0
+        if there < 0.75 * len(self.kinds) or (self.odd is None and far > 1.3 + 0.5 * (now - self.good if self.good is not None else 0)):
+            self.odd = self.odd if self.odd is not None else now
+            if now - self.odd < 3.0:
+                return False
+            if len(r["rooms"]) < len(self.kinds) and self.p and r["p"] < 1.25 * self.p and now - self.odd < 40.0:
+                return False                    # (fewer rooms than before on a map that is as small as before: badly read. What is known stays)
+            log(f"{self.who}: (the map looks different from before: starting its picture again)")
+            dun_pic(self.sct, self.rect, "map again")
+            self.kinds, self.ways, self.done, self.fresh, self.blue = {(0, 0): "start"}, set(), {(0, 0)}, {}, {}
+            self.boss, self.anew = None, 0
+        self.odd, self.good = None, now
+        if self.anew is not None:
+            self.anew += 1
+        self.p = r["p"]
+        new = {c: k for c, k in r["rooms"].items() if c not in self.kinds and k != "boss"}
+        new.update({w: None for w in r["ways"] if w not in self.ways})
+        if r["boss"] is not None and r["boss"] != self.boss:
+            new["boss", r["boss"]] = None
+        for what, kind in new.items():
+            if what not in self.fresh:
+                continue
+            if what[0] == "boss":
+                self.boss = what[1]
+                self.kinds.pop(what[1], None)
+            elif isinstance(what[0], tuple):
+                self.ways.add(what)
+            elif what != self.boss:
+                self.kinds[what] = kind
+        self.fresh = new
+        self.golds = {c: self.golds.get(c, 0) + 1 for c, k in r["rooms"].items() if k == "gold" and c != r["room"]}
+        for c, k in r["rooms"].items():
+            if k == "done" and c != r["room"]:
+                self.blue[c] = self.blue.get(c, 0) + 1
+        self.room, self.me = r["room"], r["me"]
+        self.been.add(self.room)
+        if self.room not in self.kinds and self.room != self.boss:
+            self.kinds[self.room] = r["rooms"].get(self.room) or "?"
+        self.edge = r["rooms"].get(self.room)
+        red = dun_red(m, r) or 0.0
+        self.red = red > 0.012 or self.edge == "fight"
+        self.gold = self.edge == "gold" and not self.red
+        self.arrow = r["look"], r["sure"]
+        return True
+
+    def found_done(self):
+        """Rooms somebody cleared before this run was picked up (started in the middle of one): the blue ones, and those with a way on
+        to a room that isn't cleared and has no other way yet (a room's ways show when it is cleared)."""
+        self.done |= {c for c in self.kinds if c != self.room and self.blue.get(c, 0) >= 3}
+        ends = {c for c in self.kinds if c not in self.done and sum(1 for a, _b in self.ways if a == c) == 1}
+        self.done |= {a for a, b in self.ways if b in ends and a not in ends and a != self.room and a in self.kinds}
+
+    def look(self, tries=12):
+        """read() until it works, `tries` times at most."""
+        for n in range(tries):
+            if self.read():
+                return True
+            if self.panel in ("dim", None, "small") and n >= 3:
+                return False
+            pause(0.05)
+        return False
+
+    def hud(self, counts=True):
+        """The words over the map and the top bar's numbers."""
+        title = dun_title(self.sct, self.rect)
+        self.title = title or self.title
+        if title in ("search", "boss", "gate", "fight"):
+            self.keyed = title != "search"
+        if counts:
+            chests, rooms = dun_counts(self.sct, self.rect)
+            if chests and (self.chests is None or chests[1] == self.chests[1] or chests[0] >= self.chests[0]):
+                self.chests = chests
+            if rooms:
+                self.rooms = rooms
+                self.gates = dun_red_gate(rooms[1])
+        dun_told({"search": "Looking for chests", "open": "Opening a chest", "boss": "Looking for the boss", "gate": "At the boss's gate",
+                  "fight": "Fighting the boss"}.get(self.title, "Playing"), rank=self.rank, chests=self.chests, rooms=self.rooms)
+        return title
+
+    # --- walking ---
+    def key(self, way):
+        """The key for a way on the map: W goes where the camera looks."""
+        (cx, cy), want = DUN_DIRS[self.camera], DUN_DIRS[way]
+        return {(cx, cy): "w", (cy, -cx): "a", (-cy, cx): "d"}.get(want, "s")
+
+    def camera_from(self, key, way):
+        """The camera's way when `key` goes `way` on the map."""
+        dx, dy = DUN_DIRS[way]
+        want = {"w": (dx, dy), "s": (-dx, -dy), "a": (-dy, dx), "d": (dy, -dx)}[key]
+        return next(k for k, v in DUN_DIRS.items() if v == want)
+
+    def camera_seen(self):
+        """The way the arrow on the map points now, when several looks agree; None when it is too small to tell."""
+        votes, n = {}, 0
+        for _ in range(9):
+            if self.read() and self.arrow[0] and (self.p or 0) >= 24 and self.arrow[1] > 0.03:
+                votes[self.arrow[0]] = votes.get(self.arrow[0], 0) + 1
+                n += 1
+            pause(0.03)
+        best = max(votes, key=votes.get) if votes else None
+        return best if n >= 4 and votes[best] >= 0.75 * n else None
+
+    def camera_check(self, guess=None):
+        """The camera may look another way than thought: the arrow says so, or (too small a map) two short steps do. guess: what a
+        ride just showed. True when it was changed."""
+        was, seen = self.camera, self.camera_seen()
+        if seen is None and guess and guess != was:
+            for key in ("w", "s", "a", "d"):        # (one step that goes anywhere tells it)
+                if not self.look(6):
+                    return False
+                x, y = self.me
+                play_timed([[0.0, key, 0.32]])
+                pause(0.12)
+                if not self.look(6):
+                    return False
+                dx, dy = self.me[0] - x, self.me[1] - y
+                if max(abs(dx), abs(dy)) > 0.06 and min(abs(dx), abs(dy)) < 0.4 * max(abs(dx), abs(dy)):
+                    seen = self.camera_from(key, (">" if dx > 0 else "<") if abs(dx) > abs(dy) else ("v" if dy > 0 else "^"))
+                    break
+        if seen is None or seen == was:
+            return False
+        self.camera = seen
+        log(f"{self.who}: the camera looks {seen} on the map now (it was {was})")
+        return True
+
+    def tap(self, way, far):
+        """A short step: `far` rooms."""
+        x, y = self.me
+        play_timed([[0.0, self.key(way), max(0.05, min(0.6, far / self.speed))]])
+        pause(0.12)
+        dun_note(f"tap {self.key(way).upper()} {way} {far:.2f} from {x:.2f} {y:.2f}")
+
+    def push(self, way, to, limit, stuck, line=None):
+        """The key for `way` held until my place along it is `to` (in rooms). True: there. "shut": no way made for `stuck` seconds.
+        "off": beside the line `line`, or it went another way than meant (then the camera is looked at). "slow": not there after
+        `limit` seconds. None: the map went away."""
+        dx, dy = DUN_DIRS[way]
+        axis, sign = (0, dx) if dx else (1, dy)
+        start, side0 = self.me[axis], self.me[1 - axis]
+        far = (to - start) * sign
+        if far <= DUN_EARLY:
+            return True
+        key = self.key(way)
+        scan = scan_code(key)
+        got, best, checked, blind, steady = "slow", 0.0, False, None, []
+        front_for_keys()
+        _send(_key_input(scan, 0))
+        t0 = moved = mono()
+        try:
+            while mono() - t0 < limit:
+                check_stop()
+                if self.read():
+                    now, blind = mono(), None
+                    along, side = (self.me[axis] - start) * sign, self.me[1 - axis] - side0
+                    steady.append((now, along))
+                    if along >= far - DUN_EARLY:
+                        got = True
+                        break
+                    if not checked and max(abs(along), abs(side)) > 0.1:
+                        checked = True
+                        if along < 0.05:            # (another way than meant: the camera looks somewhere else)
+                            if abs(side) > abs(along):
+                                went = (">" if side > 0 else "<") if axis == 1 else ("v" if side > 0 else "^")
+                            else:
+                                went = {"<": ">", ">": "<", "^": "v", "v": "^"}[way]
+                            got = "turned", self.camera_from(key, went)
+                            break
+                    if along > best + 0.02:
+                        best, moved = along, now
+                    elif now - moved > stuck:
+                        got = "shut"
+                        break
+                    if line is not None and abs(self.me[1 - axis] - line) > 0.32:
+                        got = "off"
+                        break
+                else:
+                    now = mono()
+                    blind = blind if blind is not None else now
+                    if now - blind > 0.4 and now - t0 >= far / self.speed:      # (the map can't be read: by the clock)
+                        got = True
+                        break
+                    if now - blind > 2.5:
+                        got = None
+                        break
+                    moved = now
+                pause(0.004 if far - best < 0.3 else 0.03)
+        finally:
+            _send(_key_input(scan, KEYEVENTF_KEYUP))
+        dun_note(f"{key.upper()} {way} from ({'xy'[axis]} {start:.2f}, beside {side0:.2f}) to {to:.2f}: {got}, {mono() - t0:.2f}s, now {self.me[0]:.2f} "
+                 f"{self.me[1]:.2f}, {len(steady)} looks, zoom {self.p:.0f}" + (", red" if self.red else ""))
+        if isinstance(got, tuple):
+            pause(0.1)
+            self.camera_check(got[1])
+            return "off"
+        mid = [(t, a) for t, a in steady if t - t0 > 0.35]
+        if len(mid) > 8 and mid[-1][1] - mid[0][1] > 0.5 and got is True:       # (how fast this mount is)
+            v = (mid[-1][1] - mid[0][1]) / (mid[-1][0] - mid[0][0])
+            if 0.12 < v < 1.2:
+                self.speed += 0.5 * (v - self.speed)
+            if v < 0.62 * DUN_SPEED and mono() - self.on_foot > 45.0:       # (this slow: off the mount?)
+                self.on_foot = mono()
+                on_mount_for_ride(self.sct, self.hwnd, self.rect, self.who)
+        return got
+
+    def shift(self, axis, to, near=0.04):
+        """Along one axis (0: left and right, 1: up and down) to the place `to`, in rooms: a longer way with the key held until the
+        map says so, a short one with a tap. True when it is about there."""
+        for _ in range(4):
+            if not self.look(6):
+                return False
+            far = to - self.me[axis]
+            if abs(far) <= near:
+                return True
+            way = (">" if far > 0 else "<") if axis == 0 else ("v" if far > 0 else "^")
+            if abs(far) < 0.1:
+                self.tap(way, abs(far))
+            else:
+                self.push(way, to, abs(far) / 0.15 + 0.5, 0.6)
+                pause(0.1)
+        return self.look(6) and abs(to - self.me[axis]) <= 2 * near
+
+    def middle(self, axis=None, near=DUN_NEAR):
+        """Back to the middle of my room (axis: only left and right (0), or up and down (1))."""
+        good = True
+        for i in ((0, 1) if axis is None else (axis,)):
+            if not self.look(6):
+                return False
+            if abs(self.me[i] - self.room[i]) > near:
+                good = self.shift(i, self.room[i]) and good
+        return good
+
+    def ride(self, way, goal):
+        """The key for `way` held until the middle of the room `goal` (see push)."""
+        axis = 0 if DUN_DIRS[way][0] else 1
+        far = abs(goal[axis] - self.me[axis])
+        return self.push(way, goal[axis], far / min(self.speed, 0.3) + 2.5, DUN_STUCK if self.room not in self.chest_rooms else 0.5,
+                         goal[1 - axis])
+
+    def go(self, path):
+        """Along these rooms, one after the other. True when it stands in the last one."""
+        at, i, tries = path[0], 1, 0
+        while i < len(path):
+            check_stop()
+            step = (path[i][0] - at[0], path[i][1] - at[1])
+            way = next(k for k, v in DUN_DIRS.items() if v == step)
+            j = i
+            while j + 1 < len(path) and (path[j + 1][0] - path[j][0], path[j + 1][1] - path[j][1]) == step:
+                j += 1
+            if not self.look():
+                return False
+            axis = 1 if step[0] else 0
+            if abs(self.me[axis] - at[axis]) > 0.05:
+                self.shift(axis, at[axis])
+            got = self.ride(way, path[j])
+            pause(0.08)
+            if got is True:
+                at, i, tries = path[j], j + 1, 0
+                continue
+            if got is None or not self.look():
+                return False
+            if self.red and self.room != path[-1]:
+                return False                        # (enemies again in here: they come first)
+            # (where it got to: the last room of this stretch it is in or past)
+            for k in range(j, i - 1, -1):
+                if (self.me[0] - path[k][0]) * step[0] + (self.me[1] - path[k][1]) * step[1] > -0.35:
+                    at, i, tries = path[k], k + 1, 0
+                    break
+            else:
+                k = i
+            if i > j:
+                continue
+            tries += 1
+            if tries == 1 and at in self.chest_rooms:
+                self.around(at, way, 1)             # (the opened chest stands in the middle)
+                continue
+            log(f"{self.who}: no way through from {at} to {path[i]} (at {self.me[0]:.2f}, {self.me[1]:.2f}): try {tries}")
+            if tries == 1:
+                pause(0.7)                          # (a door that is still opening)
+            elif tries == 2:
+                self.camera_check()
+                self.back_to(at)
+            elif tries in (3, 4):
+                self.around(at, way, 1 if tries == 3 else -1)
+            else:
+                dun_pic(self.sct, self.rect, "no way")
+                self.shut[(at, path[i])] = self.shut.get((at, path[i]), 0) + 1
+                self.lost[(at, path[i])] = self.lost.get((at, path[i]), 0) + 1
+                self.back_to(at)
+                return False
+        return True
+
+    def back_to(self, at):
+        """Back into the middle of the room `at`: first onto the line it came in on."""
+        if not self.look():
+            return
+        off = [abs(self.me[i] - at[i]) for i in (0, 1)]
+        for axis in ((1, 0) if off[0] > off[1] else (0, 1)):
+            self.shift(axis, at[axis])
+
+    def around(self, at, way, side):
+        """Something stands in the middle of the room (a chest): past it, a little to the side, and back on the line."""
+        dx, dy = DUN_DIRS[way]
+        along, across = (0, 1) if dx else (1, 0)
+        if not self.look():
+            return
+        if (self.me[along] - at[along]) * (dx or dy) > 0.3:         # (past it already: the door)
+            return self.back_to(at)
+        self.shift(across, at[across] + 0.16 * side)
+        self.shift(along, at[along] + 0.19 * (dx or dy))
+        self.shift(across, at[across])
+
+    # --- where to ---
+    def walks(self):
+        """Every cleared room it can get to from here: {room: the rooms on the way there, mine first}."""
+        out, todo = {self.room: [self.room]}, [self.room]
+        while todo:
+            c = todo.pop(0)
+            for a, b in self.ways:
+                if a == c and b in self.done and b not in out and self.shut.get((a, b), 0) < 2:
+                    out[b] = out[c] + [b]
+                    todo.append(b)
+        return out
+
+    def chests_left(self):
+        """Not every chest is open yet. (The total at the top is one short until the Red Gate shows.)"""
+        if self.chests is None:
+            return True
+        want = self.chests[1]
+        if self.rooms:
+            for rank, n in DUN_AREAS.items():
+                if self.rooms[1] in (n, n + 1):
+                    want = max(want, DUN_CHESTS[rank] + self.rooms[1] - n)
+        return self.chests[0] < want
+
+    def gate_check(self):
+        """"Red Gate only", right after coming in: the number of areas, the same in two looks. True / False: there is one / there is
+        none. None: it can't be told, or this run is half done already."""
+        last = None
+        for _ in range(12):
+            check_stop()
+            if self.panel_now() not in ("small", "big"):
+                pause(0.3)
+                continue
+            rooms = dun_counts(self.sct, self.rect)[1]
+            if rooms and rooms == last:
+                self.rooms, self.gates = rooms, dun_red_gate(rooms[1])
+                return self.gates if rooms[0] <= 3 else None
+            last = rooms or last
+            pause(0.2)
+        return None
+
+    def has_key(self):
+        """The boss's key is found: the line over the map says so."""
+        return self.keyed or not self.chests_left()
+
+    def choose(self):
+        """The room to go to next: (the rooms on the way, mine first, the new one last; why), or None when nothing is left."""
+        walks = self.walks()
+        looking = self.chests_left() or not self.has_key()      # (all chests first, then the boss)
+        red = next((c for c, k in self.kinds.items() if k == "fight" and c not in self.done and c != self.room), None)
+        if red and self.red_room is None and self.gates is not False:
+            self.red_room = red
+            log(f"{self.who}: the Red Gate is at {red}")
+            dun_pic(self.sct, self.rect, "red gate")
+        gates = [walks[a] for a, b in self.ways if b == self.boss and a in walks] if self.boss else []
+        if gates and not looking:
+            return min(gates, key=len), "boss"
+        best = None
+        for a, b in self.ways:
+            if a not in walks or b in self.done or b == self.boss or b not in self.kinds:
+                continue
+            kind, tries = self.kinds[b], self.shut.get((a, b), 0)
+            if looking:
+                more = 0.0 if kind in ("?", "fight") else 26.0 if kind == self.sign else 7.0
+            else:
+                more = 0.0 if kind == self.sign else 9.0 if kind == "?" else 14.0
+            cost = len(walks[a]) / self.speed + more + 60.0 * tries
+            if tries < 4 and (best is None or cost < best[0]):
+                best = cost, walks[a] + [b], kind
+        if best:
+            return best[1], best[2]
+        shut = [c for c, n in self.golds.items() if n >= 5 and c in self.done and self.missed.get(c, 0) < 3]
+        if shut and self.chests_left():         # (a chest that was taken for opened: back there)
+            log(f"{self.who}: the map still shows a shut chest at {shut[0]}")
+            self.missed[shut[0]] = self.missed.get(shut[0], 0) + 1
+            self.done.discard(shut[0])
+            return self.choose()
+        return (min(gates, key=len), "boss") if gates else None         # (nothing else is left)
+
+    # --- in a room ---
+    def fighting(self, now):
+        """A fight is on in my room: it stands still in the middle and waits, however long it takes (XinRosa, Dec 26 20:03, after her
+        S-Rank run: "just sitting in middle and waiting for me to finish fighting"). Is it a real fight or stuck? The game's own DPS
+        says it: damage = the team is at it, that is no standstill. (Her run: never 0 for longer than 28 seconds in a fight, and that
+        was when the whole team was down and came back.) No damage for a minute: somebody stands out of reach, a few steps then.
+        None for DUN_STALL, or one fight longer than DUN_FIGHT: stuck (stalled)."""
+        if self.fight_at is None:
+            self.fight_at = self.hit_at = now
+            self.dps_at, self.centre_at, self.stir, self.dps_seen = now + 20.0, now + 3.0, 0, False      # (20: most rooms are done by then)
+        if now - max(self.lit, self.fight_at) > 30.0:
+            self.lit = now
+            set_auto_attack(self.sct, self.rect, True, self.who)
+        if now >= self.dps_at:
+            self.dps_at = now + 4.0
+            dps = dun_dps(self.sct, self.rect)
+            self.dps_seen = self.dps_seen or dps is not None
+            if dps:
+                self.hit_at = self.moved = now
+                if self.stir:                   # (reached them: it stays where it is until this fight is over)
+                    self.stir, self.centre_at = 0, float("inf")
+        idle = now - self.hit_at
+        if idle > (DUN_IDLE if self.dps_seen else 4 * DUN_IDLE) + 30.0 * self.stir:
+            spots = ((0.2, 0), (-0.2, 0), (0, 0.2), (0, -0.2), (0, 0))
+            x, y = spots[self.stir % 5]
+            self.stir += 1
+            log(f"{self.who}: enemies are left, but " + ("no damage" if self.dps_seen else "the fight goes on") + f" for {idle:.0f}s: a few steps in the room")
+            for axis, off in ((0, x), (1, y)):
+                self.shift(axis, self.room[axis] + off)
+        elif not self.stir and now >= self.centre_at and max(abs(a - b) for a, b in zip(self.me, self.room)) > 0.15:
+            self.centre_at = now + 6.0          # (pushed away: back to the middle)
+            self.middle()
+
+    def stalled(self):
+        """Nothing got on for ten minutes, or one fight goes on for half an hour."""
+        long = self.fight_at is not None and mono() - self.fight_at > DUN_FIGHT
+        if mono() - self.moved < DUN_STALL and not long:
+            return False
+        self.why = f"One fight took longer than {DUN_FIGHT / 60:g} minutes" if long else f"Nothing happened for {DUN_STALL / 60:g} minutes"
+        log(f"!! {self.who}: stuck: " + (f"one fight for {DUN_FIGHT / 60:g} minutes" if long else f"nothing got on for {DUN_STALL / 60:g} minutes"))
+        dun_pic(self.sct, self.rect, "stuck")
+        return True
+
+    def chest(self):
+        """The chest in the middle of my room: E, until its window is up or the title says something else."""
+        t0, tries, opened, blank = mono(), 0, False, None
+        log(f"{self.who}: a chest: E")
+        steps, cx, cy = [(1, -0.1), (1, 0.1), (0, -0.1), (0, 0.1)], *self.room
+        while mono() - t0 < 30.0 and not opened:
+            check_stop()
+            if self.panel_now() is None:            # (another window, or it is over: not a moment for E)
+                if dun_end(grab(self.sct, self.rect)):
+                    return False
+                blank = blank if blank is not None else mono()
+                if tries and mono() - blank > 2.0 and self.click_on():      # (its window, not told by its frame)
+                    opened = True
+                    break
+                pause(0.3)
+                continue
+            blank = None
+            if self.panel != "dim":
+                if tries >= 4:                      # (its prompt only comes close by: small steps round the middle)
+                    axis, off = steps[(tries - 4) % len(steps)]
+                    if tries % 4 == 0:
+                        self.camera_check()
+                    self.shift(1 - axis, (cy, cx)[axis])
+                    self.shift(axis, (cx, cy)[axis] + off)
+                tap_key("e")
+                tries += 1
+                t1 = mono()
+                while mono() - t1 < 0.8 and self.panel_now() == "big":
+                    pause(0.1)
+            if self.panel == "dim":
+                opened = True
+            elif self.panel == "big":
+                opened = dun_title(self.sct, self.rect) not in (None, "open")
+        if not opened:
+            log(f"!! {self.who}: the chest didn't open")
+            dun_pic(self.sct, self.rect, "chest shut")
+            self.done.add((cx, cy))
+            self.missed[(cx, cy)] = self.missed.get((cx, cy), 0) + 1
+            return False
+        self.missed.pop((cx, cy), None)
+        self.opened += 1
+        self.moved = mono()
+        DUNGEON["chests"] += 1
+        self.chest_rooms.add(self.room)
+        self.done.add(self.room)
+        before, had = self.chests, self.keyed
+        self.red_done = self.red_done or self.room == self.red_room
+        where = self.room
+        up = self.window_away(3.5, self.keep_loot)
+        for _ in range(4):
+            if self.look() and self.hud() not in (None, "open"):
+                break
+            pause(0.2)
+        if self.chests and before and self.chests[0] <= before[0]:
+            if not up:                              # (no window, and the number at the top says so too: it is still shut)
+                log(f"{self.who}: that chest isn't open yet ({self.chests[0]} of {self.chests[1]})")
+                self.missed[where] = self.missed.get(where, 0) + 1
+                if self.missed[where] < 3:
+                    self.done.discard(where)
+                self.opened -= 1
+                DUNGEON["chests"] -= 1
+                return False
+            self.chests = (min(before[0] + 1, before[1]), before[1])
+        log(f"{self.who}: chest opened" + (f" ({self.chests[0]} of {self.chests[1]})" if self.chests else "")
+            + (": the Red Gate's" if self.room == self.red_room else "") + (": the boss's key is found" if self.keyed and not had else ""))
+        return True
+
+    def keep_loot(self):
+        """For the message at the end: what this chest had in it."""
+        piece = dun_loot(dun_photo(self.sct, self.rect))
+        if piece is not None:
+            self.loot.append(piece)
+
+    def click_on(self):
+        """Any window of the game that waits for "Click to continue": clicked away. True when there was one."""
+        lines = lines_in(self.sct, self.rect, (0.3, 0.5, 0.7, 0.85), exact=True)
+        hit = logic.has_phrase(lines, "click to continue", 0.8) or logic.has_phrase(lines, "click anywhere to continue", 0.8)
+        if not hit:
+            return False
+        a, b, c, d = hit[1]
+        log(f"{self.who}: a window of the game: Click to continue")
+        dun_pic(self.sct, self.rect, "window")
+        click_at((a + c) // 2, (b + d) // 2)
+        return True
+
+    def panel_now(self):
+        self.panel = dun_panel(dun_shot(self.sct, self.rect))
+        return self.panel
+
+    def window_away(self, wait, shown=None):
+        """"Chest Opened ... Click to continue": waits for that window up to `wait` seconds, then clicks until it is gone. shown():
+        called while it is up. True when there was one."""
+        t0 = mono()
+        while self.panel_now() == "big":
+            if mono() - t0 > wait:
+                return False
+            pause(0.1)
+        pause(0.9)
+        if shown:
+            shown()
+        t1 = mono()
+        while mono() - t1 < 14.0:
+            if self.panel_now() == "big":
+                pause(0.15)
+                if self.panel_now() == "big":
+                    return True
+            if self.panel is None and dun_end(grab(self.sct, self.rect)):
+                return True
+            click_at(self.rect["left"] + self.rect["width"] // 2, self.rect["top"] + int(0.658 * self.rect["height"]))
+            pause(0.45)
+        return True
+
+    # --- the boss ---
+    def gate(self, path):
+        """From the last room through the boss's gate into the middle of his room. True when it is in there, None: it has no key, "away":
+        it isn't in the last room any more, False: the gate didn't open."""
+        last, boss = path[-1], self.boss
+        if len(path) > 1 and not self.go(path):
+            return False
+        way = next((k for k, (dx, dy) in DUN_DIRS.items() if (last[0] + 2 * dx, last[1] + 2 * dy) == boss), None)
+        if way is None:
+            return False
+        dx, dy = DUN_DIRS[way]
+        if not self.lit or mono() - self.lit > 20:
+            self.lit = mono()
+            set_auto_attack(self.sct, self.rect, True, self.who)
+        self.look()
+        self.middle(1 if dx else 0, 0.05)
+        log(f"{self.who}: to the boss's gate")
+        frame = dun_photo(self.sct, self.rect) if self.map_pic is None else None
+        if frame is not None and (frame.shape[1], frame.shape[0]) == FIXED_SIZE:
+            self.map_pic = frame[18:338, 936:1262, :3].copy()       # (the finished map, for the message at the end)
+        for n in range(7):
+            check_stop()
+            got = self.ride(way, boss)
+            if got is None and self.panel != "big":
+                pause(0.3)
+                if self.panel_now() != "big":
+                    return True                 # (his film is on)
+            if not self.look():
+                return True
+            if self.room not in (last, boss):       # (moved by hand, or thrown back: another way there first)
+                return "away"
+            along = (self.me[0] - last[0]) * dx + (self.me[1] - last[1]) * dy
+            if got is True or along > 1.75:
+                log(f"{self.who}: in the middle of the boss's room: {DUN_BOSS_W:g} seconds further in")
+                play_timed([[0.0, self.key(way), DUN_BOSS_W]])
+                return True
+            if along > 0.9:                     # (at the gate)
+                if n >= 2 and next((t for t in (self.hud(counts=False) for _ in range(3)) if t), None) == "search":
+                    log(f"{self.who}: no key yet after all")
+                    return None
+                log(f"{self.who}: E at the gate" + (f" (try {n + 1})" if n else ""))
+                tap_key("e")
+                if n >= 2:
+                    pause(0.4)
+                    tap_key("e")
+                pause(2.8)                          # (it swings open)
+                if n >= 1:
+                    self.middle_line(last, dx)
+            else:
+                self.back_to(last)
+        log(f"!! {self.who}: the boss's gate didn't open")
+        dun_pic(self.sct, self.rect, "gate shut")
+        return False
+
+    def middle_line(self, last, dx):
+        """At the gate: back onto the line through its middle."""
+        i = 1 if dx else 0
+        self.shift(i, last[i])
+
+    def stand(self, x, y):
+        """To this place in the boss's room, counted from its middle (in rooms). True when it is there, by the map."""
+        if self.panel_now() == "small":             # (after his film the map is small again)
+            click_at(self.rect["left"] + int(1222 * self.rect["width"] / 1280), self.rect["top"] + int(128 * self.rect["height"] / 720))
+            _mouse_to(self.rect["left"] + self.rect["width"] // 2, self.rect["top"] + int(0.66 * self.rect["height"]))
+            t0 = mono()
+            while mono() - t0 < 1.5 and self.panel_now() != "big":
+                pause(0.1)
+        if not self.look(8) or self.room != self.boss:
+            return False
+        good = True
+        for axis, to in ((0, self.boss[0] + x), (1, self.boss[1] + y)):
+            good = self.shift(axis, to, 0.06) and good
+        return good
+
+    def boss_bar(self):
+        """The boss's bar at the top: (is it up?, what it says about his life: "7.07M/11.5M" or None)."""
+        up, life = False, None
+        for text, (a, _b, c, _d) in lines_in(self.sct, self.rect, (0.25, 0.105, 0.72, 0.17), exact=True):
+            if (a + c) / 2.0 - self.rect["left"] < 0.42 * self.rect["width"]:
+                up = up or len(re.sub(r"[^A-Za-z]", "", text)) >= 4
+            elif re.search(r"[0-9][KMBT]?\s*/\s*[0-9]", text):
+                life = text.replace(" ", "")
+        return up, life
+
+    def boss_fight(self):
+        """In the boss's room: in its middle until his last window is up. "won" / "lost", "net" (disconnected), "stuck", or "outside" (it is
+        still at his gate). XinRosa, Dec 26
+        16:52, about a run that got stuck here: "the player is not in the middle of room, in boss rooms sometimes there's more enemies
+        in the back ... go in the middle, if boss is dead and still no result screen it moves forward" (away from the door)."""
+        t0, told, net = mono(), mono(), mono() + 12.0
+        self.moved, self.away_at, self.fight_at = t0 if not self.fought else self.moved, None, t0
+        self.fought += 1
+        log(f"{self.who}: the boss: in the middle of his room until he is dead")
+        dun_told("Fighting the boss", rank=self.rank, chests=self.chests, rooms=self.rooms)
+        dx, dy = next(((b[0] - a[0]) // 2, (b[1] - a[1]) // 2) for a, b in list(self.ways) + [((0, 0), (0, 0))] if b == self.boss or a == b)
+        spots = [(0.3 * dx, 0.3 * dy), (0.45 * dx, 0.45 * dy), (0, 0), (0.35 * dy, 0.35 * dx), (-0.35 * dy, -0.35 * dx), (0, 0), (-0.3 * dx, -0.3 * dy), (0, 0)]
+        film, back, seen, life, n, look, step, gone = False, None, None, None, 0, t0 + 2.0, 0.0, None
+        sure, out = t0 + 3.0, 0
+        while not self.stalled():
+            check_stop()
+            end = dun_end_now(self.sct, self.rect)
+            if end:
+                log(f"{self.who}: the boss's fight took {mono() - t0:.0f}s")
+                return end[0]
+            now, here = mono(), self.panel_now()
+            film = film or here is None and now - t0 > 1.5
+            if now >= sure and here == "big" and not film:      # (is it really in his room, or still at the gate?)
+                sure = now + 1.0
+                if self.read():
+                    out = out + 1 if self.room != self.boss else 0
+                    if out >= 2:
+                        log(f"{self.who}: not in the boss's room yet: to the gate again")
+                        self.fight_at = None
+                        return "outside"
+            if back is None and here in ("small", "big") and (film or now - t0 > 25.0):
+                # (his film is over. It stays where the half second put it: XinRosa's first run, Dec 26 18:22: "it was perfect,
+                #  shouldve stayed like that")
+                back, seen = now, now
+            if back is not None and here in ("small", "big") and now >= look:
+                look = now + 3.0
+                up, said = self.boss_bar()
+                if said and said != life:           # (his life goes down: it gets on)
+                    life, self.moved = said, now
+                if up:
+                    seen, gone = now, None
+                elif now - seen > 7.0 and now >= step:
+                    if gone is None:
+                        gone, self.moved = now, now
+                        log(f"{self.who}: the boss's bar is gone, but no result yet: looking for enemies further back in his room")
+                    x, y = spots[n % len(spots)]
+                    n += 1
+                    if not self.stand(x, y) and self.look(6) and self.room != self.boss:
+                        log(f"{self.who}: not in the boss's room any more: back to it")
+                        self.fight_at = None
+                        return "outside"
+                    set_auto_attack(self.sct, self.rect, True, self.who)
+                    step = mono() + (9.0 if x or y else 3.0)
+            if now > net:
+                net = now + 12.0
+                if screen_disconnect(self.sct, self.rect):
+                    return "net"
+                self.click_on()
+            if now - told > 45.0:
+                told = now
+                log(f"{self.who}: " + ("still enemies left in the boss's room" if gone else "still fighting the boss")
+                    + f" ({now - t0:.0f}s" + (f", he has {life}" if life and not gone else "") + ")")
+                if self.panel_now() in ("small", "big"):
+                    focus(self.hwnd)
+                    set_auto_attack(self.sct, self.rect, True, self.who)
+            pause(0.5)
+        return "stuck"
+
+    # --- the whole run ---
+    def begin(self):
+        """The map big, on the mount, auto attack on, and where the camera looks. True when the map can be read."""
+        t0 = mono()
+        while self.panel_now() != "big":
+            if mono() - t0 > 12.0:
+                return False
+            if self.panel == "dim":                 # (a chest's window is still up)
+                self.window_away(0.0)
+            elif self.panel == "small" and mono() > self.next_click:
+                self.next_click = mono() + 1.2
+                click_at(self.rect["left"] + int(1222 * self.rect["width"] / 1280), self.rect["top"] + int(128 * self.rect["height"] / 720))
+            pause(0.2)
+        _mouse_to(self.rect["left"] + self.rect["width"] // 2, self.rect["top"] + int(0.66 * self.rect["height"]))
+        if not on_mount_for_ride(self.sct, self.hwnd, self.rect, self.who):
+            return False
+        self.lit = mono()
+        set_auto_attack(self.sct, self.rect, True, self.who)
+        votes, t0 = {}, mono()
+        while mono() - t0 < 6.0 and max(votes.values(), default=0) < 7:
+            if self.read() and self.arrow[0]:
+                votes[self.arrow[0]] = votes.get(self.arrow[0], 0) + (1 if self.arrow[1] > 0.03 else 0.4)
+            pause(0.06)
+        if not votes:
+            return False
+        self.camera = max(votes, key=votes.get)
+        first = [k for k, v in DUN_DIRS.items() if ((0, 0), v) in self.ways]
+        if self.room == (0, 0) and len(self.kinds) == 2 and len(first) == 1 and votes[self.camera] < 0.7 * sum(votes.values()):
+            self.camera = first[0]              # (at the start it always looks at the first door)
+        self.hud()
+        if self.room != (0, 0) or self.rooms and self.rooms[0] > 1 or self.chests and self.chests[0]:
+            self.found_done()                   # (started in the middle of a run)
+            self.done.discard(self.room)
+        doors = [k for a, b in self.ways for k, v in DUN_DIRS.items() if a == self.room and v == (b[0] - a[0], b[1] - a[1])]
+        log(f"{self.who}: the map is read: {self.rooms[1] if self.rooms else '?'} rooms, {self.chests[1] if self.chests else '?'} chests, the camera looks "
+            f"{self.camera}, doors {' '.join(doors) or 'none yet'}, the boss's sign: {self.sign or 'not known'}")
+        dun_pic(self.sct, self.rect, "start")
+        return True
+
+    def away(self):
+        """The map isn't there: a window of the game, a film, loading, or it is over. "won" / "lost" / "left" / "net", or None: go on."""
+        now = mono()
+        if self.away_at is None:
+            self.away_at, self.next_look, self.next_net, self.steps = now, now + 0.4, now + 6.0, 0
+        if self.panel == "dim":
+            if now - self.away_at > 1.0:
+                self.window_away(0.0)
+            return None
+        if self.panel == "small":
+            if now > self.next_click:
+                self.next_click = now + 1.2
+                click_at(self.rect["left"] + int(1222 * self.rect["width"] / 1280), self.rect["top"] + int(128 * self.rect["height"] / 720))
+                pause(0.3)
+                _mouse_to(self.rect["left"] + self.rect["width"] // 2, self.rect["top"] + int(0.66 * self.rect["height"]))
+            return None
+        if self.panel == "big":                     # (the frame is there, its rooms can't be read)
+            if now - self.away_at > 4.0 + 3.0 * self.steps:
+                self.steps += 1                     # (the arrow may lie over something: a short step changes that)
+                if self.steps % 5 == 3:             # (small and big again: the game draws it anew)
+                    log(f"{self.who}: the map can't be read right now: closing and opening it once")
+                    dun_pic(self.sct, self.rect, "map unread")
+                    click_at(self.rect["left"] + int(1229 * self.rect["width"] / 1280), self.rect["top"] + int(55 * self.rect["height"] / 720))
+                    pause(0.4)
+                    return None
+                play_timed([[0.0, "wsad"[(self.steps - 1) % 4], 0.25]])
+            if now - self.away_at > 60.0:
+                dun_pic(self.sct, self.rect, "map unread")
+                log(f"!! {self.who}: the map can't be read for {now - self.away_at:.0f}s")
+                return "left"
+            return None
+        if now >= self.next_look:
+            self.next_look = now + 0.8
+            end = dun_end_now(self.sct, self.rect)
+            if end:
+                return end[0]
+        if now >= self.next_net:
+            self.next_net = now + 6.0
+            focus(self.hwnd)
+            if screen_disconnect(self.sct, self.rect):
+                return "net"
+            if travel_button_seen(self.sct, self.rect):
+                return "town"
+            self.click_on()
+        if now - self.away_at > DUN_AWAY:
+            said = [t.strip()[:24] for t, _r in lines_in(self.sct, self.rect, (0.0, 0.0, 1.0, 1.0), exact=True) if t.strip()][:16]
+            log(f"!! {self.who}: the map isn't there for {DUN_AWAY:g}s. On the screen: " + (" | ".join(said) or "nothing"))
+            dun_pic(self.sct, self.rect, "away")
+            return "left"
+        return None
+
+    def play(self):
+        """The dungeon, from where it stands to its last window: "won", "lost", "left" (to be given up), "none" ("Red Gate only", and
+        there is none), "town" (it is outside), "net" (disconnected), "stuck" (nothing got on for ten minutes)."""
+        if self.only:
+            got = self.gate_check()
+            if got is False:
+                return "none"
+            log(f"{self.who}: {DUN_WHY[self.only]}: " + (f"there is one in here ({self.rooms[1]} areas)" if got or self.gates else
+                f"this run is half done already ({self.rooms[0]} of {self.rooms[1]} areas): it is finished first" if self.rooms else
+                "the number of areas couldn't be read: playing this one"))
+        for n in range(4):
+            if self.begin():
+                break
+            if n == 3:
+                log(f"!! {self.who}: the map can't be read")
+                dun_pic(self.sct, self.rect, "no map")
+                return "left"
+            t0, self.away_at = mono(), None
+            while mono() - t0 < 20.0 and self.panel_now() not in ("small", "big"):
+                got = self.away()                   # (a film, a window, or it is over already)
+                if got:
+                    return got
+                pause(0.2)
+            if self.panel == "big":
+                play_timed([[0.0, "wsad"[n], 0.25]])        # (the arrow may lie over something)
+        nothing = None
+        while True:
+            check_stop()
+            now = mono()
+            if now - self.t0 > DUN_MOST:
+                log(f"!! {self.who}: this run takes longer than {DUN_MOST / 60:g} minutes: giving it up")
+                return "left"
+            if not self.read():
+                got = self.away()
+                if got:
+                    return got
+                pause(0.12)
+                continue
+            self.away_at = None
+            if self.boss is not None and self.room == self.boss:
+                got = self.boss_fight()
+                if got != "outside":
+                    return got
+                continue
+            if self.stalled():
+                return "stuck"
+            if self.red:
+                self.calm = self.new_at = nothing = None
+                self.done.discard(self.room)
+                self.fighting(now)
+                pause(0.15)
+                continue
+            if self.gold and self.room not in self.done:
+                self.calm = None
+                if self.hud(counts=False) == "open":
+                    self.fight_at = self.new_at = None
+                    self.chest()
+                else:
+                    self.fighting(now)              # (strong enemies: the same gold edge)
+                    pause(0.2)
+                continue
+            if self.room not in self.done:
+                if self.fight_at is None:
+                    # (no fight in here so far: just come in, or a chest that the map doesn't show clearly: the line on top knows)
+                    if self.new_at is None:
+                        self.new_at, self.asked, self.asks = now, now + 0.3, 0
+                    if now >= self.asked and self.asks < 9:
+                        said = self.hud(counts=False)
+                        self.asked, self.asks = mono() + 1.0, self.asks + (1 if said or self.asks >= 2 else 0.4)
+                        if said == "open":
+                            self.new_at = self.calm = None
+                            self.chest()
+                            continue
+                    if self.asks < 1 or self.edge != "done" and now - self.new_at < DUN_NEW:
+                        pause(0.1)
+                        continue
+                    if self.edge != "done" and self.asks < 9:
+                        self.asks = 9
+                        log(f"{self.who}: nothing happens in this room (it says: {self.title or 'nothing'}): on")
+                        dun_pic(self.sct, self.rect, "nothing here")
+                self.calm = self.calm if self.calm is not None else now
+                if now - self.calm < DUN_CALM:
+                    pause(0.08)
+                    continue
+                took, self.stir = now - self.fight_at if self.fight_at is not None else None, 0
+                self.done.add(self.room)
+                self.moved = now
+                self.red_done = self.red_done or self.room == self.red_room
+                self.new_at = self.fight_at = self.calm = None
+                self.hud()
+                log(f"{self.who}: room {self.room} cleared" + (f" in {took:.0f}s" if took else "") + (f", {self.rooms[0]} of {self.rooms[1]} rooms" if self.rooms else "")
+                    + (f", chests {self.chests[0]} of {self.chests[1]}" if self.chests else ""))
+                for _ in range(5):                  # (its doors show now)
+                    self.read()
+                    pause(0.08)
+            self.fight_at = self.new_at = self.calm = None
+            if self.anew is not None:
+                if self.anew < 6:
+                    pause(0.08)
+                    continue
+                self.anew = None
+                self.found_done()
+            to = self.choose()
+            if to is None:
+                nothing = nothing if nothing is not None else now
+                if now - nothing > 3.0:
+                    self.shut.clear()
+                    self.found_done()
+                    self.done -= {c for c, n in self.missed.items() if n < 3}       # (a chest that didn't open: once more)
+                if now - nothing > 7.0:
+                    self.done &= self.been          # (rooms it was never in itself: a look into those)
+                    self.done.add((0, 0))
+                if now - nothing > 14.0:
+                    self.hud()
+                    log(f"!! {self.who}: no room left to go to (it says: {self.title or 'nothing'}). Rooms: {self.kinds}")
+                    dun_pic(self.sct, self.rect, "nowhere")
+                    return "left"
+                pause(0.3)
+                continue
+            nothing = None
+            path, why = to
+            if why == "boss":
+                got = self.gate(path)
+                if got == "away":
+                    continue
+                if got:
+                    got = self.boss_fight()
+                    if got != "outside":
+                        return got
+                    continue
+                if got is None:
+                    self.keyless += 1
+                    if self.keyless >= 3:
+                        log(f"!! {self.who}: the boss's key isn't found and no room is left: giving the run up")
+                        return "left"
+                    self.done -= {c for c, n in self.missed.items() if n < 3}
+                    self.back_to(path[-1])
+                    continue
+                self.shut[(path[-1], self.boss)] = self.shut.get((path[-1], self.boss), 0) + 1
+                if self.shut[(path[-1], self.boss)] >= 3:
+                    return "left"
+                continue
+            what = {"?": "a question mark", "cold": "water or lightning", "fight": "the Red Gate"}.get(why, why) + (", the boss's sign" if why == self.sign else "")
+            log(f"{self.who}: to {path[-1]} ({what}), {len(path) - 1} room{'s' if len(path) > 2 else ''} on")
+            if not self.go(path) and max(self.lost.values(), default=0) >= 4:
+                log(f"!! {self.who}: it doesn't get through there: giving the run up")
+                dun_pic(self.sct, self.rect, "stuck")
+                return "left"
+
+
+def dun_give_up(sct, hwnd, rect, who, why="giving this run up"):
+    """Out of the dungeon with Forfeit (it costs nothing). True: in Champion City. False: not there (often it is disconnected)."""
+    log(f"{who}: {why}: Forfeit (nothing is lost by that)")
+    dun_told("Leaving the run")
+    end = dun_end_now(sct, rect)
+    if end:
+        click_at(*end[2])
+    elif not tower_forfeit(sct, rect, who):
+        return bool(travel_button_seen(sct, rect))
+    KNOWN["mount"] = False
+    if wait_champion(sct, rect, most=60):
+        pause(1.5)
+        log(f"{who}: in Champion City")
+        return True
+    return False
+
+
+def dun_skip(sct, hwnd, rect, who, run):
+    """"Red Gate only", and there is none in here: Forfeit, and in again. As dun_give_up."""
+    DUNGEON["skipped"] += 1
+    DUNGEON["passed"] += 1
+    WEBHOOK["progress"] = mono()
+    if DUNGEON["passed"] % DUN_LOOKING == 0:    # (not one message for each: the next dungeon's message says how many there were)
+        dun_tell(sct, rect, "\U0001f50e Still looking for a Red Gate", (
+            f"**{DUNGEON['passed']}** {run.rank}-Rank dungeons in a row had none. Leaving them costs nothing.",), 0x5B6475)
+    return dun_give_up(sct, hwnd, rect, who, f"no Red Gate in this one ({run.rooms[1]} areas)")
+
+
+def dun_over(sct, hwnd, rect, who, how, run):
+    """A run's last window is up: counted, told, and a picture for Discord."""
+    st, t0 = dun_today(), mono()
+    pause(1.3)                                      # (its numbers count up first)
+    said = dun_end_read(sct, rect)
+    rank = said["rank"] or (run.rank if run else dun_cfg()[0])
+    secs = mono() - run.t0 if run else None
+    chests = f"{run.chests[0]} of {run.chests[1]} chests" if run and run.chests else ""
+    time_ = said["time"] or (f"{int(secs) // 60}:{int(secs) % 60:02d}" if secs else "")
+    WEBHOOK["progress"] = mono()
+    DUNGEON["fails"] = 0
+    if how == "won":
+        DUNGEON.update(won=DUNGEON["won"] + 1, row=0, crystals=DUNGEON["crystals"] + (said["crystals"] or 0))
+        if secs:
+            DUNGEON["secs"] = (DUNGEON["secs"] + [secs])[-20:]
+        dun_keep(run=True)
+        if DUNGEON["keys"] and not (run and run.red_done):
+            DUNGEON["keys"] -= 1                    # (it takes a key, but not when its Red Gate was cleared; the window says how many there are)
+    else:
+        DUNGEON.update(lost=DUNGEON["lost"] + 1, row=DUNGEON["row"] + 1)
+    if run and run.red_done:
+        DUNGEON["gates"] += how == "won"
+    DUNGEON["last"] = {"how": how, "rank": rank, "crystals": said["crystals"], "time": time_, "at": time.time()}
+    left = " \u00b7 ".join(([f"{st['left']} of {DUN_FULL} full rewards left today"] if st["left"] is not None else [])
+                         + ([f"{st['keys']} key{'' if st['keys'] == 1 else 's'} left"] if st["keys"] is not None else []))
+    parts = [x for x in ((f"{said['crystals']} Rift Crystals" if said["crystals"] else "") if how == "won" else "no crystals", chests,
+                         "with the Red Gate" if run and run.red_done else "", f"time {time_}" if time_ else "") if x]
+    log(f"{who}: {rank}-Rank Dungeon {'cleared' if how == 'won' else 'lost (Run Over)'}: " + ", ".join(parts) + (f". {left}" if left else ""))
+    dun_pic(sct, rect, how)
+    red, passed, DUNGEON["passed"] = bool(run and run.red_done), DUNGEON["passed"], 0
+    if how == "won":
+        title = ("\U0001f534 " if red else "\u2694\ufe0f ") + f"{rank}-Rank " + ("Red Gate" if red else "Dungeon") + " cleared" + (f" in {time_}" if time_ else "")
+    else:
+        title = f"\U0001f480 {rank}-Rank Dungeon lost" + (f" after {time_}" if time_ else "")
+    full, keys = st["left"], st["keys"]
+    first = ([f"**{run.chests[0]}/{run.chests[1]}** chests"] if run and run.chests else []) + (
+        [f"**{run.rooms[1]}** rooms"] if run and run.rooms else []) + ([] if how != "won" else ["no key used" if red else "1 key used"])
+    second = ([f"**+{said['crystals']}** Rift Crystals"] if how == "won" and said["crystals"] else []) + (
+        [f"**{keys}** key{'' if keys == 1 else 's'} left"] if keys is not None else [])
+    dun_tell(sct, rect, title, (
+        " \u00b7 ".join(first), " \u00b7 ".join(second),
+        f"{chr(0x25b0) * full}{chr(0x25b1) * (DUN_FULL - full)} **{full}/{DUN_FULL}** full rewards left today" if full is not None else "",
+        f"Left **{passed}** without a Red Gate before this one" if passed else ""),
+        DUN_COLOURS.get(rank, 0x4FA3FF) if how == "won" and not red else 0xFF3B4E if how == "won" else 0x3A3F4B,
+        map_=run.map_pic if run else None, loot=run.loot if run else ())
+    if how == "lost" and DUNGEON["row"] >= DUN_LOSSES:
+        picked = dun_cfg()[0]
+        DUNGEON["row"] = 0
+        if DUN_RANKS.index(picked) > 0:
+            DUNGEON["drop"] += 1
+            log(f"{who}: {DUN_LOSSES} lost in a row on rank {picked}: rank {dun_cfg()[0]} from now on (until you start the macro again)")
+    return rank
+
+
+def dun_next(sct, hwnd, rect, who, rank, how):
+    """The last window is up: Retry, or Return when another rank is played next, or the window at the portal has to be read first
+    (how many keys and full rewards are left). "again": the next run's map is up. "town": in Champion City. False: it didn't
+    work out."""
+    st = dun_today()
+    again = dun_cfg()[0] == rank and st["left"] is not None and st["keys"] is not None and not (how == "lost" and st["keys"] <= 3) and st["keys"] > 0
+    gone = False
+    for n in range(8):
+        check_stop()
+        end = dun_end_now(sct, rect)
+        if end is None:
+            pause(0.5)
+            end = dun_end_now(sct, rect)
+        if end is None:
+            gone = True
+            break
+        if n == 4 and again:
+            log(f"!! {who}: Retry does nothing: Return, and in again")
+            again = False
+        log(f"{who}: {'Retry' if again else 'Return'}" + (f" (try {n % 4 + 1})" if n % 4 else ""))
+        KNOWN["mount"] = False
+        click_at(*(end[1] if again else end[2]))
+        _mouse_to(rect["left"] + rect["width"] // 2, rect["top"] + int(0.66 * rect["height"]))
+        t0 = mono()
+        while mono() - t0 < 5.0 and dun_end(grab(sct, rect)):
+            pause(0.3)
+        if mono() - t0 < 5.0:
+            gone = True
+            break
+        if not again:
+            leave_question(sct, rect, who)
+    if not gone:
+        log(f"!! {who}: the last window doesn't go away")
+        dun_pic(sct, rect, "window stays")
+        return False
+    if again:
+        dun_told("Loading the next run", rank=rank)
+        got = dun_wait_map(sct, hwnd, rect, who)
+        if got is True:
+            return "again"
+        log(f"!! {who}: the next run didn't load" + (" (disconnected)" if got is None else ""))
+        dun_pic(sct, rect, "retry")
+        return False
+    if wait_champion(sct, rect, most=60):
+        pause(1.5)
+        log(f"{who}: in Champion City")
+        return "town"
+    return False
+
+
+@front_while
+def dungeon_session(hwnd, rect, who="Dungeons"):
+    """Dungeons of the picked rank, one after the other: in, every room, the chests, the boss, Retry. True: no key left. False: it
+    didn't work out, or the game is gone (the queue looks at that and comes back here)."""
+    rank, runs = dun_cfg()
+    log(f"{who}: {rank}-Rank, every chest, then the boss, "
+        + (f"{runs} runs a day, then Red Gates only" if runs else "without an end")
+        + (". Red Gate only: a dungeon without one is left right away" if dun_only_gates() == "set" else ""))
+    try:
+        with mss.MSS() as sct:
+            state, run = None, None
+            end = dun_end_now(sct, rect)
+            if end and dun_end_read(sct, rect)["dungeon"]:
+                state = end[0]                      # (started on a run's last window)
+            elif dun_panel(dun_shot(sct, rect)) in ("small", "big", "dim"):
+                log(f"{who}: in a dungeon already: going on from here")
+                state = "in"
+            elif not leave_results(sct, rect, who):
+                return False
+            while True:
+                check_stop()
+                rect = client_rect(hwnd) or rect
+                if state is None:
+                    if not route_ready(hwnd, rect) or not main_team_ready(hwnd, rect, who):
+                        return False
+                    got = dun_enter(sct, hwnd, rect, who)
+                    if got == "none":
+                        log(f"!! {who}: no key left: a dungeon needs one")
+                        return True
+                    if not got:
+                        return False
+                    state = "in"
+                if state == "in":
+                    run = DunRun(sct, hwnd, rect, who)
+                    WEBHOOK["progress"] = mono()
+                    state = run.play()
+                if state in ("won", "lost"):
+                    if run is None:                     # (counted before, or played by hand: only on from here)
+                        played = dun_end_read(sct, rect)["rank"] or rank
+                    else:
+                        played = dun_over(sct, hwnd, rect, who, state, run)
+                    run = None
+                    got = dun_next(sct, hwnd, rect, who, played, state)
+                    if not got:
+                        return False
+                    state = "in" if got == "again" else None
+                    continue
+                if state == "net":
+                    log(f"!! {who}: disconnected")
+                    return False
+                if state == "town":                 # (thrown out, or left by hand)
+                    log(f"{who}: outside again: going back in")
+                    state = None
+                    continue
+                if state == "stuck":
+                    dun_tell(sct, rect, "\U0001f504 Dungeon stuck, starting over", (
+                        f"{run.why or 'Nothing got on'} in the {run.rank}-Rank Dungeon" + (f" (room {run.rooms[0]} of {run.rooms[1]})" if run.rooms else "")
+                        + ".", "The macro rejoins the game and starts a new one."), 0xF39C12)
+                    if not rejoin_uri((SHARED.get("cfg") or {}).get("rejoin_link")) and dun_give_up(sct, hwnd, rect, who, "stuck, and no server link is "
+                                                                                                    "saved for a rejoin"):
+                        state = None
+                        continue
+                    return "stuck"
+                if state == "none":
+                    if not dun_skip(sct, hwnd, rect, who, run):
+                        return False
+                    state = None
+                    continue
+                # "left"
+                DUNGEON["fails"] += 1
+                if not dun_give_up(sct, hwnd, rect, who):
+                    return False
+                if DUNGEON["fails"] >= DUN_FAILS:
+                    DUNGEON["fails"] = 0
+                    log(f"!! {who}: {DUN_FAILS} runs in a row had to be given up")
+                    return "stuck"
+                state = None
+    finally:
+        DUNGEON["now"] = None
 
 
 class RaidDeadline:
@@ -19796,7 +22403,10 @@ QUEUE_PRESETS = {
                        [{"type": "raid", "until": "raids", "n": 2}, {"type": "president"}], False),
     # (v64: the Elemental Tower tab's "Run Elemental Tower now": one step, then it ends: queue_run's once)
     "tower_now": ("Elemental Tower", [{"type": "tower"}], False),
+    # (v83: the Dungeons tab's button: one step that goes on and on)
+    "dungeon_now": ("Dungeons", [{"type": "dungeon"}], False),
 }
+ONCE_PRESETS = ("tower_now", "dungeon_now")
 PRES_PRESETS = ("president_gem",)       # (presets whose Gem farm step leaves for The President whenever he is back)
 
 
@@ -19942,6 +22552,8 @@ def plan_now(cfg=None):
         if step == "Holiday Raid":
             wins = holiday_left_now()
             return "holiday", {"n": HOLIDAY_WINS - wins + 1 if wins else None, "of": HOLIDAY_WINS}
+        if step == "Dungeons":
+            return "dungeon", {}
         if step == "Geto":
             return "geto", {}
         if step == "The President":
@@ -20089,7 +22701,7 @@ def plan_view(cfg=None, queue=False):
 
 
 PLAN_NAMES = {"tower": "Elemental Tower", "holiday": "Holiday Raid", "raids": "Raids", "defense": "Defense Mode",
-              "president": "The President", "geto": "Geto", "gems": "Gem farm", "refill": "New day: everything refills",
+              "president": "The President", "geto": "Geto", "gems": "Gem farm", "dungeon": "Dungeons", "refill": "New day: everything refills",
               "again": "from the top again"}
 
 
@@ -20163,7 +22775,9 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
     raid_blocks_forget()        # (v46: a new start tries every raid again: your team may have been changed)
     QUEUE["client"] = foreground_roblox() or find_roblox_window()
     start_window(QUEUE["client"])      # (v32: the one window size; v43: side by side)
-    if once:
+    if once and preset == "dungeon_now":
+        log(f"{label} is ON (F5 or Stop ends it, F2 pauses it).")
+    elif once:
         log(f"{label} is ON (F5 or Stop ends it): its runs for your teams, then the macro is off.")
     elif preset:
         log(f"{label} is ON (F5 or Stop ends it): " + " > ".join(step_name(x) for x in steps) + " > (again). It runs "
@@ -20270,6 +22884,14 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                     priority_missing()
                     continue
                 fails = 0
+                if holiday_row():                   # (v83: the last try at it went wrong: tidy first; the second in a row: a fresh game)
+                    if holiday_row() == 2 and not HOLIDAY_SKIP.get("fresh") and rejoin_uri(cfg.get("rejoin_link")):
+                        HOLIDAY_SKIP["fresh"] = True
+                        recovery.rejoin("The Holiday Raid went wrong twice in a row")
+                        fails, prev, skipped = 0, None, 0
+                        continue
+                    holiday_clear(hwnd, rect)
+                    rect = client_rect(hwnd) or rect
                 with mss.MSS() as sct:
                     leave_results(sct, rect, "Auto raid")       # (a raid's results screen, won or lost: Return first)
                 if not holiday_session(hwnd, rect):
@@ -20343,7 +22965,7 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                 log(f"Queue: step {i % len(steps) + 1}/{len(steps)}: {step_name(step)}")
                 t_step = mono()     # (v63: a Geto step right after a gem step is a trip from the farm: timed)
                 ok = True
-                if kind != "raid" and (kind != "defense" or prev == "raid"):
+                if kind not in ("raid", "dungeon") and (kind != "defense" or prev == "raid"):
                     with mss.MSS() as sct:
                         ok = leave_results(sct, rect)
                     if ok and prev == "raid" and logic.queue_private_enabled(cfg):
@@ -20387,6 +23009,18 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                             return
                         if ok == "stuck":
                             recovery.rejoin("The Elemental Tower's Run Over window stays open")
+                            fails, prev, skipped = 0, None, 0
+                            continue
+                    elif kind == "dungeon":
+                        DUNGEON["in"] = False
+                        ok = dungeon_session(hwnd, rect, who="Dungeons" if once else "Queue: Dungeons")
+                        if DUNGEON["in"]:       # (it plays on and on: three tries count from the last dungeon that loaded)
+                            fails = 0
+                        if once and ok is True:
+                            log(f"{label}: done for now. The macro is off.")
+                            return
+                        if ok == "stuck":
+                            recovery.rejoin("Dungeons got stuck")
                             fails, prev, skipped = 0, None, 0
                             continue
                     elif kind == "geto":
@@ -20622,7 +23256,7 @@ def start_auto_raid_test(played=None, by_hand=True):
         # Curse City: "Why doesnt it check?"; asked, "Yes if you press it yourself"): what went wrong with the
         # Holiday Raid earlier today is forgotten when you start Auto raid yourself (before: only by closing the macro)
         was = ("not again until its wins refill" if HOLIDAY_SKIP["fails"] >= HOLIDAY_TRIES else "put off for half an hour")
-        HOLIDAY_SKIP.update(day=None, fails=0, until=0.0)
+        HOLIDAY_SKIP.update(day=None, fails=0, until=0.0, row=0, fresh=False)
         if (SHARED.get("cfg") or {}).get("holiday_first") or raid_choice()[0] == "holiday":
             log(f"Auto raid: started by hand: the Holiday Raid was {was} (a try at it went wrong earlier): that is "
                 "forgotten now, it is tried again.")
@@ -20644,7 +23278,7 @@ def start_preset(key):
         log("!! Preset: stop the raid macro / gem farm / gem trip / queue first")
         return
     manual_client()
-    threading.Thread(target=queue_run, kwargs={"preset": key, "once": key == "tower_now"}, daemon=True,
+    threading.Thread(target=queue_run, kwargs={"preset": key, "once": key in ONCE_PRESETS}, daemon=True,
                      name="preset").start()
 
 
@@ -20665,6 +23299,18 @@ def start_tower_now():
             today["tired"].clear()
             tower_keep()
     start_preset("tower_now")
+
+
+def start_dungeon_now():
+    """v83, the Dungeons tab's button: runs of the picked rank, one after the other."""
+    if DEFENSE["on"]:
+        return
+    if not (AUTORAID["on"] or GOTO["on"] or ENABLED or FARMING or GETO["on"] or QUEUE["on"] or REJOINING["on"]):
+        dun_today()
+        DUNGEON.update(row=0, drop=0, fails=0, pics=0, left=None, keys=None, why=None)      # (started by hand: the picked rank again, and
+        #                                                       the window at the portal says how many keys and full rewards are left)
+    start_preset("dungeon_now")
+
 
 def goto_run(hwnd, rect, in_champion=False):
     """Champion City (or Return there), Curse City, the walk, zoom out. True if the Sakura-Dori sign is in view at
@@ -24718,7 +27364,7 @@ def discord_status_text():
     progress = defense_queue_status()
     doing = (("Paused · " if PAUSE["on"] else "Queue · ")+progress if progress else
              "Defense Endless" if DEFENSE["on"] else "Paused" if PAUSE["on"] else "Rejoining" if REJOINING["on"] else
-             queue_name() + ": " + str(QUEUE.get("step") or "starting")
+             queue_name() + ": " + (dun_short() if QUEUE.get("label") == "Dungeons" else str(QUEUE.get("step") or "starting"))
              if QUEUE["on"] else BOSS_NOW["name"] if GETO["on"] else
              "Going into a raid" if AUTORAID["on"] else "Going to the gem spot" if GOTO["on"] else
              "Raid macro" if ENABLED else "Gem farm" if FARMING else "Idle")
@@ -28482,7 +31128,7 @@ def wins_look(img, lines):
     to it counted by their colour. None when the words aren't on the screen."""
     _text, rect = logic.wins_row(lines)
     if rect is None:
-        return None
+        return chests_look(img, lines)          # (v83: the game's v2.0: "Small Chests left today 41/60")
     x0, y0, x1, y1 = (int(v) for v in rect)
     H, W = img.shape[:2]
     h = max(8, y1 - y0)

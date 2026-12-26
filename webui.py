@@ -30,7 +30,15 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what Auto gem farm (F6) and the queue's gem
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {82: ['King Yeti is gone. His event is over, so everything about him is out of the macro: his tab, his line in My plan and his settings.'],
+NOTES = {83: ["NEW: Dungeons, with a page of its own (All settings > Dungeons). Pick your rank and press Start. The macro opens every chest first, then it beats the boss and goes on with the next one.",
+              "Dungeons, Red Gate only: a dungeon without a Red Gate is left right away, that costs nothing. With only 1 key left it does this by itself, because a Red Gate takes no key.",
+              "Fire Clan has a new built-in path for all 7 rooms. The boss part is the same.",
+              "Small chest with the Loot team: right after walking to the chest the macro sometimes gave up too early, without the team switch and without E. It looks longer now.",
+              "Holiday Raid: one small problem doesn't stop it for 30 minutes any more. The macro goes right back in.",
+              "Holiday Raid with the game's Auto Raid: when the game reconnects by itself, the macro waits and then goes on.",
+              "Raids: 41 chests left could be read as 1, and the raids stopped for the day. Fixed.",
+              "Record a path: some keys you pressed in the last room were not saved. Fixed. Does your own path stop too early there? Record part 7 again."],
+         82: ['King Yeti is gone. His event is over, so everything about him is out of the macro: his tab, his line in My plan and his settings.'],
          81: ['Simple view: only 3 pages: My plan, Setup and Help. The rest is behind All settings. You can switch at any time.', 'My plan (F4): everything the macro can do in a day is on one page. Switch on what you want, click a line to change it, press F4. Your settings stay as they are.', 'Up next: see what comes next, and at what time. Also on the Discord panel.', 'Raid teams: every raid can have its own team now, the Holiday Raid too. My plan: click Raids, pick a Team. Off is your Main team.', 'Geto and The President can both be on. The raids can be switched off.', "Boosts: the macro now knows if you are on your mount, even when a boost's timer covers the word. (Defense Mode still waits until the boost is over.)", "Pictures only show Roblox, no other window. Overlays like Discord's can still show.", "Fixed: a raid room that doesn't move on, the Tower's Claim window that stayed open, the camera stuck in first person, and Defense that hangs. The macro gets out of these by itself.", 'Discord panel: the buttons answer at once, and Start can run My plan or Defense Mode.'],
          80: ['Desert Race (gem farm and The President): the macro now clicks the middle of the Boss icon and only rides on when the teleport really worked. If it did not, it lands again and retries.', 'Boosts: when a boost timer covers the Mount and Auto buttons, the macro remembers what they showed. Defense starts as soon as the boost is over.', 'New raid: Dead Man’s Run. Pick it in Raids & Paths. The macro walks all 7 rooms, goes to the boss and finds the chests. If you recorded it under Fire Clan, set Fire Clan back to Built-in (7/7).', 'Each part of Dead Man’s Run starts as soon as the skull is 0 and always plays to its end, in your own paths too. Recording a path is more exact now.', 'New boss: The President, in Desert Race. The macro rides to him, kills him and opens his chest with your Loot team. He is back every 5 minutes, and it farms gems in between. See his own tab.', 'Dead Man’s Run starts at your selected raid’s tier or the highest saved regular raid tier. You can change it at any time.', 'Turn on Record the boss too to save the boss walk with your path. You can redo just the boss. Shared paths with a boss need V78 or newer. Fire Clan and Dead Man’s Run find the chests automatically.', 'Team switching works with the new Inventory, even with fewer than five saved teams. If a team won’t load, raids and gem farming continue and the macro tries again later.', 'Defense counts the blue gems you actually earn, including late rewards. It checks the side roads before going back to an empty middle road.', 'Add Defense to the Queue for a set number of runs each loop or a daily goal. Only Run Over counts. F3 runs count too. The day resets at 08:00 UTC.', 'F4 can play Defense before farming gems. Set a daily limit or use 0 for unlimited runs. The new default is 20. If you already had this option on, it stays unlimited.'],
          77: ['My own paths: play a raid once and the macro copies your walk. Save it, use it, share it. (Raids & Paths)', 'Gem farm team: one team for gems. Your Main team goes back on before the next raid. (Gem Farm)', 'Restart after a crash: the macro opens again and goes on. Off until you turn it on. (Customize)', 'Stuck raids now recover by themselves.', 'Slow PCs: the macro notices when the raid has started.', 'No more random Forfeit at the start of a new raid.', 'Roblox goes back to the right size after a rejoin. Works with 125% and 150% scaling too.', 'When a gem boost ends, the macro stays at the boss.', 'Defense goes on after a disconnect or a trip back to the lobby.', 'The macro gets off your mount before walking and keeps your PC awake while it runs.'], 76: ["Defense Mode checks the timer, name and blue smoke to find Middle chests. It keeps checking for nearby chests while riding and on the way back.",
@@ -424,7 +432,15 @@ NOTES = {82: ['King Yeti is gone. His event is over, so everything about him is 
     "The window's Stop button now ends a Reset Character too, and the bar at the top says so while it is on its way to Champion City. Stop pressed while it still waits for the macro to let go cancels it.",
 ]}
 # (the same in Portuguese, for the versions somebody can still be told about)
-NOTES_PT = {82: ['O King Yeti foi embora. O evento dele acabou, então tudo sobre ele saiu da macro: a aba, a linha no My plan e as configurações.'],
+NOTES_PT = {83: ["NOVO: Dungeons, com uma página própria (All settings > Dungeons). Escolha seu rank e clique em Start. A macro abre todos os baús primeiro, depois vence o chefe e segue para a próxima.",
+                 "Dungeons, Red Gate only: uma dungeon sem Red Gate é deixada na hora, isso não custa nada. Com só 1 chave ela faz isso sozinha, porque um Red Gate não gasta chave.",
+                 "Fire Clan tem um novo caminho padrão para as 7 salas. A parte do chefe é a mesma.",
+                 "Baú pequeno com a equipe de Loot: logo depois de andar até o baú, a macro às vezes desistia cedo demais, sem trocar a equipe e sem apertar E. Agora ela olha por mais tempo.",
+                 "Holiday Raid: um pequeno problema não para mais ela por 30 minutos. A macro volta direto.",
+                 "Holiday Raid com o Auto Raid do jogo: quando o jogo reconecta sozinho, a macro espera e depois continua.",
+                 "Raids: 41 baús restantes podiam ser lidos como 1, e as raids paravam pelo dia. Corrigido.",
+                 "Gravar caminho: algumas teclas da última sala não eram salvas. Corrigido. Seu caminho para cedo demais ali? Grave a parte 7 de novo."],
+            82: ['O King Yeti foi embora. O evento dele acabou, então tudo sobre ele saiu da macro: a aba, a linha no My plan e as configurações.'],
             81: ['Simple view: só 3 páginas: My plan, Setup e Help. O resto fica em All settings. Você pode trocar quando quiser.', 'My plan (F4): tudo o que a macro pode fazer no dia está em uma página. Ligue o que você quer, clique na linha para mudar, aperte F4. Suas configurações continuam as mesmas.', 'Up next: veja o que vem depois, e a que horas. Também no painel do Discord.', 'Times por raid: cada raid pode ter o seu próprio time, a Holiday Raid também. My plan: clique em Raids e escolha um Time. Desligado é o seu time principal.', 'O Geto e The President podem ficar ligados juntos. As raids podem ser desligadas.', 'Boosts: agora a macro sabe se você está na montaria, mesmo quando o tempo do boost cobre a palavra. (O Defense Mode ainda espera o boost acabar.)', 'As imagens só mostram o Roblox, nenhuma outra janela. Overlays como o do Discord ainda podem aparecer.', 'Corrigido: uma sala da raid que não avança, a janela do Claim da Tower que ficava aberta, a câmera presa em primeira pessoa e a Defesa travada. A macro sai disso sozinha.', 'Painel do Discord: os botões respondem na hora, e o Start pode iniciar o My plan ou o Defense Mode.']}
 CHECKS = {"at": 0.0, "list": []}
 HIST = {"w": 0, "l": 0, "raids": "", "gems": [], "gt": 0.0}     # for the dashboard's small charts
@@ -501,7 +517,8 @@ def status():
         step = C.QUEUE.get("step") or "starting"
         short = step.split(" (")[0]          # (for the bar at the top: the long names cut to their start)
         short = ("Raid at xx:00" if short.startswith("Raid at xx:00") else
-                 "Gem farm: filling the wait" if short.startswith("Gem farm: until the queue") else short)
+                 "Gem farm: filling the wait" if short.startswith("Gem farm: until the queue") else
+                 C.dun_short() if C.QUEUE.get("label") == "Dungeons" else short)
         return "queue", ((C.queue_name() + " · ") + short
                          + (f" · {stage_text}" if stage_text else ""))
     if C.GETO["on"]:
@@ -545,6 +562,9 @@ def clean_cfg(cfg):
         **{f"tower_team{n}": (lambda ts: ts[n - 1] if len(ts) >= n else 0)(C.tower_cfg(cfg)[0]) for n in (1, 2, 3)},
         "tower_floor": C.tower_cfg(cfg)[1],
         "tower_order": C.tower_first(cfg),
+        "dungeon_rank": cfg.get("dungeon_rank") if cfg.get("dungeon_rank") in C.DUN_RANKS else "E",     # (v83: the Dungeons tab)
+        "dungeon_runs": C.dun_cfg(cfg)[1],
+        "dungeon_redgate": bool(cfg.get("dungeon_redgate")),
         "tower_after": int(cfg.get("tower_after", 0) or 0) if 1 <= int(cfg.get("tower_after", 0) or 0) <= C.TEAM_MOST else 0,
         "revive_first": bool(cfg.get("revive_first")),      # (v39) Cards page: Second Wind first when a champion is knocked
         "queue_private_available": C.logic.QUEUE_PRIVATE_AVAILABLE,
@@ -612,7 +632,7 @@ def path_key(cfg):
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = (*C.logic.RAID_TEAM_KEYS.values(), "farm_team", "plan_raids", "gem_president", "segment_pick", "defense_path", "defense_priority_on", "defense_card_order", "defense_idle", "defense_idle_max", "queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "deadman_tier", "holiday_tier", "holiday_first", "auto_raid_game", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "deadman_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_spot_picked", "gem_spot_v71", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
+PROFILE_KEYS = (*C.logic.RAID_TEAM_KEYS.values(), "farm_team", "plan_raids", "gem_president", "segment_pick", "defense_path", "defense_priority_on", "defense_card_order", "defense_idle", "defense_idle_max", "queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "dungeon_rank", "dungeon_runs", "dungeon_redgate", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "deadman_tier", "holiday_tier", "holiday_first", "auto_raid_game", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "deadman_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_spot_picked", "gem_spot_v71", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -784,8 +804,8 @@ def first_look():
         # always said "What's new in version N").
         thanks = next((THANKS[ver] for ver in sorted(THANKS, reverse=True) if seen < ver <= v), None)
         join = JOIN_EVERY_UPDATE or next((JOIN[ver] for ver in sorted(JOIN, reverse=True) if seen < ver <= v), None)
-        # v82: V81 was out for a few hours only: who never saw its notes gets them under these
-        vers = [v] + ([81] if v == 82 and seen < 81 else [])
+        # v82, v83: V81 and V82 were out for a few hours only: who never saw their notes gets them under these
+        vers = [v] + [n for n in (82, 81) if v == 83 and seen < n]
         return {"kind": "new", "v": v, "thanks": thanks, "join": join, "notes": [x for n in vers for x in NOTES[n]],
                 "notes_pt": [x for n in vers for x in NOTES_PT.get(n, NOTES[n])]}
     return None
@@ -936,6 +956,7 @@ def snapshot(since):
     out["president"] = {"kills": C.PRES_INFO.get("kills", 0), "back_in": max(0, int(due - C.mono())) if due else None}
     st = C.tower_today()        # (v64: the Elemental Tower tab's line: today's claims and tired teams)
     out["tower"] = {"left": st["left"], "tired": list(st["tired"]), "off": C.tower_off_now()}
+    out["dungeon"] = C.dun_state()
     farm = C.SHARED.get("farm") or {}
     out["farm"] = {"camps": farm.get("done", 0), "resets": farm.get("resets", 0),
                    "afk": C.afk_mode(), "boss": C.active_boss_name() if C.afk_mode() else None} if C.FARMING else None
@@ -1238,6 +1259,21 @@ def save_group(name, v):
             + (f", Forfeit at floor {floor}" if floor < 50 else ", each run until it is lost")
             + (", before the Holiday Raid" if order == "tower" else ", after the Holiday Raid")
             + f", then team {after if after else C.tower_cfg()[2]} goes on")
+    elif name == "dungeon":         # (v83: the Dungeons tab)
+        rank = v.get("dungeon_rank", "E")
+        try:
+            runs = int(str(v.get("dungeon_runs", C.DUN_FULL)).strip())
+        except ValueError:
+            runs = -1
+        if rank not in C.DUN_RANKS:
+            raise ValueError("pick a rank")
+        if not 0 <= runs <= 99:
+            raise ValueError("Runs a day: a number from 0 to 99 (0 = forever)")
+        if rank != cfg.get("dungeon_rank", "E"):
+            C.DUNGEON.update(row=0, drop=0)
+        only = v.get("dungeon_redgate") is True
+        cfg_set({"dungeon_rank": rank, "dungeon_runs": runs, "dungeon_redgate": only})
+        say(f"Dungeons: {rank}-Rank" + (f", {runs} runs a day" if runs else ", runs forever") + (", Red Gate only" if only else ""))
     elif name == "loot":          # (v46: the Loot team for the chests, and the Main team that goes back on)
         was = (loot_num(cfg, "loot_team"), loot_num(cfg, "main_team") or 1)
         try:
@@ -1840,7 +1876,7 @@ def do(req):
             raise ValueError("This saved path belongs to an old layout.")
     if C.DEFENSE["on"] and a=="pause" and not C.defense_queue_status():
         raise ValueError("Stop Defense first.")
-    if C.DEFENSE["on"] and a in ("tower_now", "watch_start", "ability_test", "path_test",
+    if C.DEFENSE["on"] and a in ("tower_now", "dungeon_now", "watch_start", "ability_test", "path_test",
                                  "points_setup", "rec_arm", "free_rec_start", "camp_setup", "capture"):
         raise ValueError("Stop Defense first.")
     if (C.REC.get("armed") or (None, None))[1] == "seven":       # a raid path is being recorded
@@ -1960,6 +1996,13 @@ def do(req):
         if not C.tower_cfg()[0]:
             raise ValueError("pick at least one team first")
         later(C.start_tower_now)
+        roblox_front()
+    elif a == "dungeon_now":            # v83: the Dungeons tab's button
+        if not C.SHARED.get("ready"):
+            raise ValueError("still loading the screen reader")
+        if C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"] or C.AUTORAID["on"] or C.GOTO["on"] or C.ENABLED or C.FARMING:
+            raise ValueError("something is running: press Stop first")
+        later(C.start_dungeon_now)
         roblox_front()
     elif a == "president_now":          # v78: The President's tab, "Go to him now"
         if not C.SHARED.get("ready"):

@@ -993,7 +993,9 @@ def wins_left_in(lines):
 def daily_left_in(lines):
     """v70 (game v2.0: "Small Chests left today 57/60" on the raid menu and the results window; no hourly wins any
     more): (left, of) or None when it isn't there / can't be read. The numbers can be in the same piece of text or
-    in one right of it on the same line."""
+    in one right of it on the same line.
+    v83: "4 1/60" is 41 (a gap the reader put into the number). A first digit that isn't read at all can't be seen
+    here: see chests_decide."""
     hit = has_phrase(lines, "small chests left today", 0.7) or has_phrase(lines, "left today", 0.8)
     if not hit:
         return None
@@ -1002,12 +1004,48 @@ def daily_left_in(lines):
     for text, r in [hit] + sorted(lines, key=lambda tr: tr[1][0]):
         if text is not hit[0] and not (abs((r[1] + r[3]) / 2 - mid) <= max(10, y1 - y0) and r[0] >= x0):
             continue
-        m = re.search(r"(\d{1,3})\s*[/|]\s*(\d{2,3})", str(text))
+        m = re.search(r"(?<!\d)(\d(?:\s?\d){0,2})\s*[/|]\s*(\d\s?\d\d?)", str(text))
         if m:
-            left, of = int(m.group(1)), int(m.group(2))
-            if 20 <= of <= 200 and 0 <= left <= of:
-                return left, of
+            left, of = re.sub(r"\s", "", m.group(1)), int(re.sub(r"\s", "", m.group(2)))
+            while len(left) > 1 and int(left) > of:         # ("2 41/60": the 2 isn't part of it)
+                left = left[1:]
+            if 20 <= of <= 200 and 0 <= int(left) <= of:
+                return int(left), of
     return None
+
+
+def daily_row(lines):
+    """v83: where the words "Small Chests left today" stand (left, top, right, bottom), or None."""
+    hit = has_phrase(lines, "small chests left today", 0.7) or has_phrase(lines, "left today", 0.8)
+    return hit[1] if hit else None
+
+
+def chest_day(now):
+    """The number of the raids' day: the Small Chests refill at 08:00 UTC."""
+    return int((now - 8 * 3600) // 86400)
+
+
+def chests_decide(reads, of=60, bar=None, known=None, played=1, bar_ok=False):
+    """v83 (a member's pictures of Dec 26 18:09: 41 of 60 Small Chests left, and the macro was "done for today" after 19 raids; in
+    another member's log 57, then 6, then 55): how many are left, from everything there is. reads: the numbers that were read (None:
+    not read), bar: how many the orange bar next to the number shows, about (None: not looked at), bar_ok: the bar was right before on
+    this PC (then an empty one counts too), known: the last sure number of today, played: the raids since then. The ONE mistake the
+    reader makes is losing a digit (41 read as 1, or as 4). So a number of one digit is put right with the bar, or with the number
+    before it: a raid takes one chest at most. (number, sure)."""
+    nums = [int(n) for n in reads if n is not None and 0 <= int(n) <= of]
+    if not nums:
+        return None, False
+    n = max(nums)                               # (a lost digit only makes a number smaller)
+    might = [n] if n >= 10 else sorted({c for c in [n + 10 * i for i in range(10)] + [10 * n + 1] if c <= of})
+    if bar is not None and (bar >= 5 or bar_ok):
+        near = min(might, key=lambda c: (abs(c - bar), 0 if known is None else abs(c - known)))
+        return (near, True) if abs(near - bar) <= 4 else (n, False)
+    if known is not None:
+        fits = [c for c in might if known - max(0, played) - 2 <= c <= known]
+        if fits:
+            return n if n in fits else min(fits, key=lambda c: abs(c - (known - played))), True
+        return n, False
+    return n, bar is not None or len(nums) > 1
 
 
 def wins_decide(close, whole, boxes=None, expected=None, boxes_ok=False):
@@ -1287,6 +1325,10 @@ class Brain:
         self.now_last = None
         self.hour_wins = [None, 0]
         self.raids_back = None
+        self.daily_known = None    # v83: (the last sure number of Small Chests left, its day, the raids counted until then)
+        self.daily_doubt = 0       # v83: (results in a row that said "used up" with nothing else saying so)
+        self.daily_raw = None      # v83: (the number as it was read on the results window before)
+        self.bar_ok = False        # v83: (the orange bar next to it was right once: an empty one can be believed)
         self.clock = time.time     # (a stand-in clock can be put here to try the hour rules)
         self.last_raid = None      # the last counted raid: "Curse City" / "Marines" (None: unknown)
         self.last_path = None      # its Curse City path: "Default" / "Path 2" (None: Marines or unknown)
@@ -1862,6 +1904,39 @@ class Brain:
         """v70: "Small Chests left today" as last read on a results window: (left, of), or None."""
         return getattr(self, "daily_left", None)
 
+    def chests_set(self, left, of=60):
+        """v83: a sure number of Small Chests left today, wherever it was read."""
+        self.daily_mode, self.daily_left = True, (int(left), int(of))
+        self.daily_known, self.daily_doubt = (int(left), chest_day(self.clock()), self.runs), 0
+
+    def chests_known(self):
+        """v83: (the last sure number of today, or None; the raids counted since then)."""
+        k = self.daily_known
+        return (k[0], max(0, self.runs - k[2])) if k and k[1] == chest_day(self.clock()) else (None, 0)
+
+    def chests_sure(self, seen, bar):
+        """v83: a results window's number, put right when a digit was lost (chests_decide). None: it says the day's chests are used up
+        and nothing else says so: one raid more first, then it is believed."""
+        read, of = seen[0]
+        raw, before = max(d[0] for d in seen), self.daily_raw
+        self.daily_raw = raw
+        known, played = self.chests_known()
+        left, sure = chests_decide([d[0] for d in seen], of, bar, known, max(1, played), self.bar_ok)
+        if raw <= CHESTS_KEEP and left != raw and raw == before and not (bar is not None and bar >= 5):
+            left, sure = raw, True              # (a raid later it says the very same: then it is that. A lost digit would have moved on)
+        if bar is not None and left >= 8 and sure and abs(bar - left) <= 3:
+            self.bar_ok = True
+        if left != read:
+            self.note(f"Small Chests left today was read as {read}/{of}. It is {left}/{of}")
+        if left <= CHESTS_KEEP and not sure:
+            self.daily_doubt += 1
+            if self.daily_doubt < 2:
+                self.note(f"Small Chests left today reads {left}/{of}, but nothing else says so"
+                          + (f" (it was {known} before)" if known is not None else "") + ": one raid more, then it counts")
+                return None
+        self.chests_set(left, of)
+        return left, of
+
     def wins_now(self):
         """The raid wins left this hour, as far as it knows: (number, read from the screen?) or None when nothing
         was read or counted in this hour yet."""
@@ -1890,13 +1965,16 @@ class Brain:
         # v70 (game v2.0, Dec 18: "The hourly cap is gone! Regular raids and Auto Raid share a daily limit on repeat
         # Small Chests"): the results window says "Small Chests left today 57/60". Where that is read, the hour's 15
         # wins don't count any more: the raids go on until it says 0 (and never stop by the macro's own count).
-        daily = daily_left_in(lines) or daily_left_in((fine or {}).get("lines") or [])
+        seen = [d for d in (daily_left_in(lines), daily_left_in((fine or {}).get("lines") or [])) if d is not None]
+        daily = seen[0] if seen else None
         if daily is not None or has_phrase(lines, "left today", 0.8):
             self.daily_mode = True
         if getattr(self, "daily_mode", False):
             if daily is None:
                 return False
-            self.daily_left = tuple(daily)
+            daily = self.chests_sure(seen, (fine or {}).get("chests"))
+            if daily is None:
+                return False
             if daily[0] != getattr(self, "daily_told", None):
                 self.daily_told = daily[0]
                 self.note(f"Small Chests left today: {daily[0]}/{daily[1]}")

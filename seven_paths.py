@@ -586,7 +586,7 @@ class Take:
         i=self.now_part()
         begin=language(self.pt,f"Part {i}/{self.n}",f"Parte {i}/{self.n}")
         if self.end is not None:return language(self.pt,"Recording ended. Waiting for the win.","Gravação encerrada. Aguardando vitória.")
-        if self.block and self.boss:return begin+" · Fight Boss"
+        if self.block and self.boss:return begin+language(self.pt," · Room clear. Wait"," · Sala limpa. Espere")
         if self.block:return begin+language(self.pt," · Choosing a card"," · Escolhendo carta")
         if self.part>self.n:return begin+language(self.pt," · Play on. Only the boss is recorded"," · Continue jogando. Só o chefe é gravado")
         if self.part and i>self.part:return language(self.pt,f"Part {self.part} recorded · Finish this raid",f"Parte {self.part} gravada · Termine a raid")
@@ -595,7 +595,7 @@ class Take:
             return begin+language(self.pt," · Room open. Walk on, no hurry"," · Sala aberta. Siga, sem pressa")
         if i<self.n:return begin+language(self.pt," · Recording. Clear this room"," · Gravando. Limpe a sala")
         if self.boss_too:return begin+language(self.pt," · Recording. The boss comes next"," · Gravando. O chefe vem depois")
-        return begin+language(self.pt," · Recording. Finish at Fight Boss"," · Gravando. Termine em Fight Boss")
+        return begin+language(self.pt," · Recording. Clear this last room"," · Gravando. Limpe esta última sala")
     # --- cutting the parts
     def starts(self):
         """Where each part starts. None: its room was never read, or it plays right behind the part before it."""
@@ -749,6 +749,7 @@ class Hint:
     def __init__(self,rect):
         self.handle=None
         self.last=None
+        self.box=None                   # (its place on the screen)
         try:
             import ctypes
             from ctypes import wintypes as wt
@@ -764,6 +765,7 @@ class Hint:
             w=min(610,rect["width"]-10)
             x=rect["left"]+(rect["width"]-w)//2
             y=rect["top"]+rect["height"]-28
+            self.box=(x,y,x+w,y+24)
             self.handle=u.CreateWindowExW(0x080800a8,"STATIC","",0x80000201,x,y,w,24,None,None,None,None)
             if self.handle:
                 u.SetLayeredWindowAttributes(self.handle,0,225,2)
@@ -787,6 +789,15 @@ class Hint:
         self.last=text
         self.u.SetWindowTextW(self.handle,text+"    ·    Esc ×")
         self.u.UpdateWindow(self.handle)
+    def wipe(self,img,rect):
+        """The strip lies over the game, so every picture shows it too. It is painted over before anything is read: its own
+        words must never be taken for the game's. ("Finish at Fight Boss" was, in the last room: about half of the keys
+        pressed there were left out of the path.)"""
+        if self.box:
+            a,b,c,d=self.box
+            x,y=rect["left"],rect["top"]
+            img[max(0,b-y-2):max(0,d-y+2),max(0,a-x-2):max(0,c-x+2)]=0
+        return img
     def close(self):
         if self.handle:
             self.u.DestroyWindow(self.handle)
@@ -916,7 +927,7 @@ def boss_by_hand(C,take,hwnd,ok,seen):
                 time.sleep(.2)
                 continue
             away=None
-            with C.mss.MSS() as sct:img=C.grab(sct,place)
+            with C.mss.MSS() as sct:img=hint.wipe(C.grab(sct,place),place)
             seen_prompt=C.prompt_look(img)
             with LOCK:fight.look(now,seen_prompt)
             if now>=next_text:
@@ -1052,6 +1063,7 @@ def record(C,take,token):
             if hint and take.end is not None:hint.close()
             with C.mss.MSS() as sct:
                 img=C.grab(sct,rect)
+            if hint:hint.wipe(img,rect)
             now=time.perf_counter()
             skull,area=read_top(C,img,take)
             if area and area[1]==C.SEG_AREAS:last_bar=now
@@ -1096,6 +1108,7 @@ def record(C,take,token):
                         and math.dist(prev[1],signal[1])<=12 and now-last_click>2.4):
                     # Ensure the panel is still present after a potentially slow text read.
                     with C.mss.MSS() as sct:latest=C.grab(sct,rect)
+                    if hint:hint.wipe(latest,rect)
                     verify=menu(C,latest,C.read_lines(latest),take.recipe,seen,take.area)
                     if verify and verify[0]==signal[0] and verify[1] and math.dist(verify[1],signal[1])<=12:
                         if signal[0]=="boss" and take.end is None:

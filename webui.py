@@ -30,7 +30,17 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what Auto gem farm (F6) and the queue's gem
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {83: ["NEW: Dungeons, with a page of its own (All settings > Dungeons). Pick your rank and press Start. The macro opens every chest first, then it beats the boss and goes on with the next one.",
+NOTES = {84: ["Dungeons are much faster: the way in, the countdown, the horse's Dash (Q), cleared rooms, chests and Retry. A B-Rank Red Gate takes about 2:20 now, before 3:38.",
+              "Dungeons are in My plan now (F4). First the 10 with full rewards, then your other stuff. \"More dungeons\" keeps looking for Red Gates when nothing else is left to do. Both are off until you switch them on.",
+              "Red Gate only is ON for everybody now. A dungeon without a Red Gate is left right away, that costs nothing. You want every dungeon? Switch it off on the Dungeons page.",
+              "Your last 2 keys are never used, and no key is used when the full rewards of the day are gone.",
+              "Switching teams takes about 2 seconds now, before 8: the Loot team, raid teams, the gem farm team. Only The President keeps the slow way, because his last minions can block a switch.",
+              "After the small chest with the Loot team, the macro gets to Retry faster.",
+              "Fire Clan: part 3 of the built-in path is fixed.",
+              "My plan, Up next: the gem farm always shows, with its time as soon as the macro knows your speed.",
+              "Discord panel: start Dungeons, pick the rank, switch Red Gate only. Restart Roblox works right away, also while the macro waits to join again.",
+              "The game's Store sometimes opens by itself. The macro closes it now."],
+         83: ["NEW: Dungeons, with a page of its own (All settings > Dungeons). Pick your rank and press Start. The macro opens every chest first, then it beats the boss and goes on with the next one.",
               "Dungeons, Red Gate only: a dungeon without a Red Gate is left right away, that costs nothing. With only 1 key left it does this by itself, because a Red Gate takes no key.",
               "Fire Clan has a new built-in path for all 7 rooms. The boss part is the same.",
               "Small chest with the Loot team: right after walking to the chest the macro sometimes gave up too early, without the team switch and without E. It looks longer now.",
@@ -432,7 +442,17 @@ NOTES = {83: ["NEW: Dungeons, with a page of its own (All settings > Dungeons). 
     "The window's Stop button now ends a Reset Character too, and the bar at the top says so while it is on its way to Champion City. Stop pressed while it still waits for the macro to let go cancels it.",
 ]}
 # (the same in Portuguese, for the versions somebody can still be told about)
-NOTES_PT = {83: ["NOVO: Dungeons, com uma página própria (All settings > Dungeons). Escolha seu rank e clique em Start. A macro abre todos os baús primeiro, depois vence o chefe e segue para a próxima.",
+NOTES_PT = {84: ["Dungeons muito mais rápidas: a entrada, a contagem, o Dash do cavalo (Q), as salas limpas, os baús e o Retry. Uma Red Gate B-Rank leva cerca de 2:20 agora, antes 3:38.",
+                 "Dungeons agora estão no Meu plano (F4). Primeiro as 10 com recompensa completa, depois o resto. \"Mais dungeons\" continua procurando Red Gates quando não há mais nada para fazer. As duas ficam desligadas até você ligar.",
+                 "Red Gate only agora fica LIGADO para todo mundo. A macro sai na hora de uma dungeon sem Red Gate, e isso não custa nada. Quer todas as dungeons? Desligue na página Dungeons.",
+                 "Suas últimas 2 chaves nunca são usadas, e nenhuma chave é gasta quando as recompensas completas do dia acabaram.",
+                 "Trocar de time leva cerca de 2 segundos agora, antes 8: a equipe de Loot, os times por raid, o time do farm de gemas. Só The President continua do jeito lento, porque os últimos minions dele podem travar a troca.",
+                 "Depois do baú pequeno com a equipe de Loot, a macro chega mais rápido no Retry.",
+                 "Fire Clan: a parte 3 do caminho padrão foi corrigida.",
+                 "Meu plano, A seguir: o farm de gemas sempre aparece, com o horário assim que a macro conhece a sua velocidade.",
+                 "Painel do Discord: inicie Dungeons, escolha o rank, ligue ou desligue Red Gate only. Restart Roblox funciona na hora, também enquanto a macro espera para entrar de novo.",
+                 "Às vezes a Store do jogo abre sozinha. Agora a macro fecha."],
+            83: ["NOVO: Dungeons, com uma página própria (All settings > Dungeons). Escolha seu rank e clique em Start. A macro abre todos os baús primeiro, depois vence o chefe e segue para a próxima.",
                  "Dungeons, Red Gate only: uma dungeon sem Red Gate é deixada na hora, isso não custa nada. Com só 1 chave ela faz isso sozinha, porque um Red Gate não gasta chave.",
                  "Fire Clan tem um novo caminho padrão para as 7 salas. A parte do chefe é a mesma.",
                  "Baú pequeno com a equipe de Loot: logo depois de andar até o baú, a macro às vezes desistia cedo demais, sem trocar a equipe e sem apertar E. Agora ela olha por mais tempo.",
@@ -518,7 +538,7 @@ def status():
         short = step.split(" (")[0]          # (for the bar at the top: the long names cut to their start)
         short = ("Raid at xx:00" if short.startswith("Raid at xx:00") else
                  "Gem farm: filling the wait" if short.startswith("Gem farm: until the queue") else
-                 C.dun_short() if C.QUEUE.get("label") == "Dungeons" else short)
+                 C.dun_short() if C.QUEUE.get("label") == "Dungeons" else C.dun_doing() if step == "Dungeons" else short)
         return "queue", ((C.queue_name() + " · ") + short
                          + (f" · {stage_text}" if stage_text else ""))
     if C.GETO["on"]:
@@ -594,6 +614,8 @@ def clean_cfg(cfg):
         "autoclick_msec": ms % 1000,
         "autoclick_times": int(cfg.get("autoclick_times", 0) or 0),
         "webhook_url_set": bool(str(cfg.get("webhook_url", "")).strip()),
+        "showcase": cfg.get("showcase") is True,       # (v84: the Showcase webhook's box)
+        "showcase_url_set": bool(str(cfg.get("showcase_url") or "").strip()),
         "webhook_mode": cfg.get("webhook_mode", "raids"),
         "webhook_raids": int(cfg.get("webhook_raids", 5) or 5),
         "webhook_minutes": int(cfg.get("webhook_minutes", 30) or 30),
@@ -632,7 +654,7 @@ def path_key(cfg):
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = (*C.logic.RAID_TEAM_KEYS.values(), "farm_team", "plan_raids", "gem_president", "segment_pick", "defense_path", "defense_priority_on", "defense_card_order", "defense_idle", "defense_idle_max", "queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "dungeon_rank", "dungeon_runs", "dungeon_redgate", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "deadman_tier", "holiday_tier", "holiday_first", "auto_raid_game", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "deadman_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_spot_picked", "gem_spot_v71", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
+PROFILE_KEYS = (*C.logic.RAID_TEAM_KEYS.values(), "farm_team", "plan_raids", "plan_dungeons", "plan_gates", "plan_gates_rank", "gem_president", "segment_pick", "defense_path", "defense_priority_on", "defense_card_order", "defense_idle", "defense_idle_max", "queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "dungeon_rank", "dungeon_runs", "dungeon_redgate", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "deadman_tier", "holiday_tier", "holiday_first", "auto_raid_game", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "deadman_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_spot_picked", "gem_spot_v71", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -660,6 +682,8 @@ def profile_values(saved):
     vals.setdefault("defense_idle_max", 0 if vals["defense_idle"] else 20)
     vals.setdefault("gem_president", False)  # (v79: a profile saved before v78 kept the last profile's switch)
     vals.setdefault("plan_raids", True)     # (v81: My plan's raids: on in a profile from before)
+    for key, was in (("plan_dungeons", False), ("plan_gates", False), ("plan_gates_rank", ""), ("dungeon_redgate", True)):
+        vals.setdefault(key, was)           # (v84: no dungeons on My plan there; Red Gate only is on for everybody)
     vals.setdefault("farm_team", 0)         # (a profile saved before these two: no farm team, the built-in paths)
     for key in C.logic.RAID_TEAM_KEYS.values():
         vals.setdefault(key, 0)             # (v81: and no team of its own for a raid)
@@ -804,8 +828,8 @@ def first_look():
         # always said "What's new in version N").
         thanks = next((THANKS[ver] for ver in sorted(THANKS, reverse=True) if seen < ver <= v), None)
         join = JOIN_EVERY_UPDATE or next((JOIN[ver] for ver in sorted(JOIN, reverse=True) if seen < ver <= v), None)
-        # v82, v83: V81 and V82 were out for a few hours only: who never saw their notes gets them under these
-        vers = [v] + [n for n in (82, 81) if v == 83 and seen < n]
+        # v82 to v84: V81 to V83 were out for a day at most: who never saw their notes gets them under these
+        vers = [v] + [n for n in (83, 82, 81) if v == 84 and seen < n]
         return {"kind": "new", "v": v, "thanks": thanks, "join": join, "notes": [x for n in vers for x in NOTES[n]],
                 "notes_pt": [x for n in vers for x in NOTES_PT.get(n, NOTES[n])]}
     return None
@@ -1268,12 +1292,12 @@ def save_group(name, v):
         if rank not in C.DUN_RANKS:
             raise ValueError("pick a rank")
         if not 0 <= runs <= 99:
-            raise ValueError("Runs a day: a number from 0 to 99 (0 = forever)")
+            raise ValueError("Runs a day: a number from 0 to 99 (0 = no limit)")
         if rank != cfg.get("dungeon_rank", "E"):
-            C.DUNGEON.update(row=0, drop=0)
+            C.DUNGEON.update(row=0, drop=0, other=(0, 0))
         only = v.get("dungeon_redgate") is True
         cfg_set({"dungeon_rank": rank, "dungeon_runs": runs, "dungeon_redgate": only})
-        say(f"Dungeons: {rank}-Rank" + (f", {runs} runs a day" if runs else ", runs forever") + (", Red Gate only" if only else ""))
+        say(f"Dungeons: {rank}-Rank" + (f", {runs} runs a day" if runs else ", no limit of runs") + (", Red Gate only" if only else ""))
     elif name == "loot":          # (v46: the Loot team for the chests, and the Main team that goes back on)
         was = (loot_num(cfg, "loot_team"), loot_num(cfg, "main_team") or 1)
         try:
@@ -1378,6 +1402,15 @@ def save_group(name, v):
                  "webhook_shot": bool(v.get("webhook_shot")), "webhook_alerts": bool(v.get("webhook_alerts"))})
         say("Webhook: " + ("off (no URL)" if not url else f"every {n_r} raids" if mode == "raids"
                            else f"every {n_m} minutes"))
+    elif name == "showcase":             # v84: the Showcase webhook: every message goes there too (C.showcase_hook)
+        url = v.get("showcase_url")
+        url = str(cfg.get("showcase_url") or "") if url is None else str(url).strip()       # (None = not retyped)
+        if url and not C.webhook_ok(url):
+            raise ValueError("not a Discord webhook URL")
+        if url and C.webhook_same(url, cfg.get("webhook_url", "")):
+            raise ValueError("this is your own webhook from above: make a new one in the showcase channel")
+        cfg_set({"showcase_url": url})
+        say("Showcase webhook: " + ("on: every message goes there too" if url else "off (no URL)"))
     elif name == "discord":
         token = v.get("discord_token")
         token = str(cfg.get("discord_token", "")) if token is None else str(token).strip()   # (None = not retyped)
@@ -1589,6 +1622,27 @@ def plan_set(req):
                                "defense_idle_max": req.get("n", most)})
         say("My plan: Defense Mode is " + ("on" + (f", up to {C.defense_idle_most()} runs a day" if C.defense_idle_most() else ", without a limit")
                                            if (C.SHARED.get("cfg") or {}).get("defense_idle") else "off"))
+    elif key == "dungeon":              # (v84: its rank and Red Gate only stay the Dungeons page's own settings)
+        if "rank" in req or isinstance(req.get("red"), bool):
+            save_group("dungeon", {"dungeon_rank": req.get("rank", cfg.get("dungeon_rank") or "E"), "dungeon_runs": C.dun_cfg(cfg)[1],
+                                   "dungeon_redgate": req["red"] if isinstance(req.get("red"), bool) else bool(cfg.get("dungeon_redgate"))})
+        if on is not None:
+            cfg_set({"plan_dungeons": on})
+            say("My plan: Dungeons " + ("is on: the day's full rewards first, then the rest of the plan" if on else "is off"))
+            C.DUN_LATER.update(day=None)        # (switched by hand: tried at once, whatever went wrong before)
+    elif key == "gates":                # (v84: More dungeons: when nothing else is left to do)
+        if "rank" in req:
+            if req["rank"] not in C.DUN_RANKS:
+                raise ValueError("pick a rank")
+            cfg_set({"plan_gates_rank": req["rank"]})
+            C.DUNGEON.update(row=0, drop=0, other=(0, 0))
+            say(f"My plan: More dungeons: {req['rank']}-Rank")
+        if on is not None:
+            cfg_set({"plan_gates": on})
+            say("My plan: More dungeons " + ("is on: only Red Gates, whenever nothing else is left to do" if on else "is off"))
+            C.DUN_LATER.update(day=None)
+            if on and cfg.get("wins_out") == "stay":        # (waiting on the results screen would leave no time for them)
+                save_group("wins_out", {"wins_out": "gems"})
     elif key in ("president", "geto") and on is not None:
         have = {k for k in ("president", "geto") if cfg.get("wins_out") in (k, "both")}
         have = have | {key} if on else have - {key}
@@ -1624,6 +1678,7 @@ def reader_note():
 OPEN_LINKS = {"discord_dev": "https://discord.com/developers/applications",     # (v39: see "open_link")
               "server": JOIN[43][1]}                                            # (v43: the new server, on "What's new")
 COPY_SECRETS = {"webhook_url": "webhook URL", "discord_token": "bot token",       # (v43: see "copy_secret")
+                "showcase_url": "Showcase webhook URL",
                 "rejoin_link": "server link"}
 
 

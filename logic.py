@@ -476,6 +476,11 @@ DEFAULT_CONFIG["ability_off"] = []   # v44: unit slots (1 to 5) whose auto abili
 DEFAULT_CONFIG["keys_small"] = True     # v36: Both chests and out of raid keys: switch to Small chest by itself (see Brain.on_boss)
 DEFAULT_CONFIG["fast_cards"] = False     # "Fast Cards Pick" (Raids page): see Brain.fast_cards
 DEFAULT_CONFIG["defense_idle"] = False
+DEFAULT_CONFIG["dungeon_redgate"] = True     # v84: Dungeons, Red Gate only: on for everybody (XinRosa: "it should be default honestly! red gate, if off it uses keys")
+DEFAULT_CONFIG["plan_dungeons"] = False      # v84, My plan: today's dungeons with full rewards, before anything else
+DEFAULT_CONFIG["plan_gates"] = False         # v84, My plan: more dungeons when nothing else is left to do: only Red Gates, never a key
+DEFAULT_CONFIG["plan_gates_rank"] = ""       # ...and their own rank ("": the Dungeons page's)
+DEFAULT_CONFIG["plan_pace"] = {}             # ...how long each thing took here, for the times in Up next: {"raids fire 14": 205}
 DEFENSE_CARDS = ("Frenzy", "Might", "Fortitude", "Finisher", "Quickcast", "Reinforcements")
 DEFAULT_CONFIG["defense_priority_on"] = False
 DEFAULT_CONFIG["defense_card_order"] = list(DEFENSE_CARDS)
@@ -1521,6 +1526,7 @@ class Brain:
         self.key_used_seen = False  # this raid's big chest took a key ("Key used" on its Items Obtained popup)
         self.win_seen = None       # when the Results window first showed (its rewards and numbers fill in after)
         self.res_clicks = 0
+        self.res_seen, self.res_looks, self.res_wrong = None, 0, 0      # v84: see results_still, results_again
         self.retry_miss = 0        # v51: how often "Retry did not take" was said at this raid's end
         self.route_mode = None     # "consistent" / "speedrun": taken from the config when the raid starts
         self.own_boss = None       # v78: {"keys", "chest", "wait", "mode"}: the boss part of your own path, see seg_done
@@ -1550,6 +1556,28 @@ class Brain:
             return False
         self.last_click[key] = now
         return True
+
+    def results_still(self, spot, size, now):
+        """v84 (XinRosa, Dec 27 15:23: "it clicked on Mounts instead of results"): does the Results button stand still where it was read? The
+        buttons on the left slide in for 0.3 s after a window was closed, and Mounts stands where Results was read on its way. Yes at its
+        usual place, anywhere else once two looks in a row say the same, and after four looks in any case (never waiting for ever)."""
+        last, self.res_seen = self.res_seen, (spot[0], now)
+        if (abs(spot[0] - RESULTS_SPOT[0] * size[0]) <= 0.012 * size[0] or self.res_looks >= 3
+                or last is not None and now - last[1] <= 10.0 and abs(last[0] - spot[0]) <= 0.005 * size[0]):
+            self.res_looks = 0
+            return True
+        self.res_looks += 1
+        return False
+
+    def results_again(self):
+        """v84: the last click on Results brought up another window, which is closed again: that click doesn't count (twice a raid at most:
+        then Retry on the banner, as when the Results window doesn't open)."""
+        self.res_wrong += 1
+        if self.res_wrong <= 2:
+            self.res_clicks = max(0, self.res_clicks - 1)
+            self.res_open_at = None
+            self.last_click.pop("results", None)
+            self.last_click.pop("results-open", None)
 
     def _warn_once(self, key, text):
         if key not in self.warned:
@@ -2112,13 +2140,16 @@ class Brain:
                 self.res_open_at = now - 4.0
             if now - self.res_open_at < 10.0:
                 # with both chests opened the window pops up by itself (give it 4s); no raid key (the Robux popup was
-                # closed): it never will, so open it right away
-                grace = 0.0 if self.no_keys is not None else 4.0
-                if now - self.res_open_at >= grace and self.res_clicks < 2 and self._cool("results-open", now, 3.0):
+                # closed): it never will, so open it right away (v84: nor after the small chest alone: the big one is left)
+                grace = 0.0 if self.no_keys is not None or self.small_e else 4.0
+                rspot = results_spot(lines, obs.size)
+                still = rspot is None or self.results_still(rspot, obs.size, now)       # (v84)
+                if (now - self.res_open_at >= grace and self.res_clicks < 2 and still
+                        and now - self.last_click.get("results", -1e9) >= 3.0 and self._cool("results-open", now, 3.0)):
                     self.res_clicks += 1
-                    rspot = results_spot(lines, obs.size)
                     if rspot is not None:
-                        self.note("Results window didn't pop up: opening it (rewards) before Retry")
+                        self.note("The big chest is left: the Results window with its button, then Retry" if self.small_e and self.no_keys is None else
+                                  "Results window didn't pop up: opening it (rewards) before Retry")
                         return [("click", rspot, "Results")]
                 return []
             self._warn_once("results-window", "The Results window didn't open: clicking Retry on the banner instead")
@@ -3279,7 +3310,7 @@ class Brain:
             res = next(((t, r) for t, r in obs.lines if phrase_score("results", normalize(t)) >= 0.85
                         and len(normalize(t)) <= 9 and center(r)[0] < 0.12 * w and 0.3 * h < center(r)[1] < 0.7 * h),
                        None)
-            if res and self._cool("results", now, 8.0):
+            if res and self.results_still(center(res[1]), obs.size, now) and self._cool("results", now, 8.0):
                 self.no_keys = now - 4
                 self.note("Chests: " + self.small_why() + ", no E: Results is there, opening it to Retry")
                 return [("click", center(res[1]), "Results")]
@@ -3305,8 +3336,10 @@ class Brain:
         if self.no_keys is not None:
             # no key: no more E (it only brings the Robux popup back). If the Raid Completed window doesn't show
             # by itself, the "Results" button (bottom-left) opens it, then Retry.
-            if now - self.no_keys > 4 and self._cool("results", now, 8.0):
-                spot = results_spot(obs.lines, obs.size)
+            spot = results_spot(obs.lines, obs.size)
+            still = spot is None or self.results_still(spot, obs.size, now)     # (v84)
+            if (now - self.no_keys > 4 and still and now - self.last_click.get("results-open", -1e9) >= 3.0
+                    and self._cool("results", now, 8.0)):
                 if spot is None:
                     self._warn_once("results-none", "The Results button isn't on the screen (no raid's end there?): "
                                     "not clicking where it used to be")

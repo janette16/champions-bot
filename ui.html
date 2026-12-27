@@ -447,6 +447,53 @@ select.in option{background:var(--deep)}
 .go.first{grid-column:auto;background:linear-gradient(135deg,rgba(var(--acc-rgb),.26),rgba(var(--acc2-rgb),.14));border-color:rgba(var(--acc-rgb),.5);color:#fff}
 .go.first .mono{color:var(--acc-text)} .go.first .gi{color:var(--acc-text)}
 
+
+/* ===== v85: the Dashboard: what runs now and how far it is, what is done today, what comes next ===== */
+#hero{flex-wrap:wrap;gap:18px 28px;padding:22px 24px}
+.hnow{font:500 15px/1.4 var(--body);color:var(--soft)}.hnow:empty{display:none}.hnow b{color:var(--text);font-weight:600}
+.nb{position:relative;flex:0 0 100%;display:flex;gap:7px}.nb[hidden]{display:none}
+.nb .sg{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:8px;font:500 12.5px/1.2 var(--body);color:var(--muted);white-space:nowrap}
+.nb .sg i{display:block;width:100%;height:8px;border-radius:5px;background:rgba(255,255,255,.1);overflow:hidden;position:relative}
+.nb .sg i::after{content:"";position:absolute;inset:0;width:var(--p,0%);border-radius:5px;background:linear-gradient(90deg,var(--acc-text),var(--acc));transition:width .5s}
+.nb .sg.d i::after{width:100%}.nb .sg.n{color:var(--text);font-weight:600}.nb .sg.n i{box-shadow:0 0 0 1px rgba(var(--acc-rgb),.5),0 0 14px rgba(var(--acc-rgb),.35)}
+[data-reduce] :is(.nb,.today) i,[data-reduce] .nb i::after{transition:none!important}
+.nb.one{align-items:center;gap:14px}.nb.one .sg{gap:0}.nb.one .sg i{height:10px}.nb.one small{flex:none;font:600 13px var(--body);color:var(--soft);font-variant-numeric:tabular-nums}
+.today{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);padding:14px 0}
+.today>div{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:0 10px;align-items:center;padding:0 15px;min-width:0}.today>div+div{border-left:1px solid var(--line)}
+.today .ic{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:rgba(var(--acc-rgb),.1);box-shadow:inset 0 0 0 1px rgba(var(--acc-rgb),.16)}.today svg{width:18px;height:18px;color:var(--acc-mid)}.today b{font:600 14px var(--body);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.today .q{font:600 14px var(--body);font-variant-numeric:tabular-nums;color:var(--soft)}.today .q.ok{color:var(--good-text)}
+.today .bar{grid-column:1/-1;height:5px;border-radius:3px;background:rgba(255,255,255,.09);overflow:hidden;margin-top:11px}.today .bar i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--acc2),var(--acc));transition:width .6s}.today .ok~.bar i{background:var(--good)}
+.dcols{display:grid;grid-template-columns:minmax(0,1.32fr) minmax(0,1fr);gap:14px;align-items:start}.dcols>div{display:flex;flex-direction:column;gap:14px;min-width:0}
+#p-dash .tiles{grid-template-columns:minmax(0,1fr) minmax(0,1.22fr) minmax(0,1fr) minmax(0,1fr);gap:0;padding:16px 0;border-radius:18px;background:var(--glass),var(--card);border:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 18px 44px rgba(0,0,0,.26)}
+#p-dash .tiles .tile{display:block;padding:0 20px;background:none!important;border:0;border-radius:0;box-shadow:none;transform:none}#p-dash .tiles .tile+.tile{border-left:1px solid var(--line)}#p-dash .tiles .tile::before,#p-dash .tiles .tile::after{content:none!important}
+#p-dash .tile .cap{font-size:12px;letter-spacing:0;text-transform:none;font-weight:500;color:var(--muted)}#p-dash .tile .big{font-size:24px;margin-top:5px;overflow:visible;text-overflow:clip}#p-dash .tile .sub{font-size:12px;margin-top:4px;color:var(--muted)}#p-dash .tile .how,#p-dash .tile .viz{display:none}
+#p-dash #t-geto-tile{display:none}
+#dash-more{padding:0 20px}#dash-more>summary{cursor:pointer;padding:14px 0;font:600 14px var(--body);color:var(--soft)}#dash-more[open]{padding-bottom:16px}#dash-more .strip{margin-top:2px}#dash-more .qk{margin-top:14px}
+#p-dash #dash-plan,#dash-next .plan-now{display:none!important}#dash-next .plan-side{padding:0;border:0}
+#logcard{min-height:330px}#p-dash .dcols>div:first-child{flex:1}
+.hero .starts{grid-template-columns:repeat(4,minmax(0,1fr))!important}.hero .starts .go{min-height:112px;align-content:start}
+@media(max-width:1000px){.hero .starts{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+#hcard .stack{max-height:200px}
+@media(max-width:1240px){.today>div{grid-template-columns:minmax(0,1fr) auto;padding:0 14px}.today .ic{display:none}}
+@media(max-width:1000px){.dcols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:900px){.today>div{grid-template-columns:minmax(0,1fr);padding:0 10px;row-gap:2px}.today .bar{margin-top:7px}#pages .today :is(b,.q){font-size:13px}#edition .today :is(b,.q){font-size:clamp(13px,2.4vw,16px)}}
+@media(max-width:560px){#p-dash .tiles{grid-template-columns:1fr 1fr;row-gap:16px}#p-dash .tiles .tile:nth-child(4){border-left:0}}
+@media(max-width:520px){.today{grid-auto-flow:row;gap:12px}.today>div{grid-template-columns:minmax(0,1fr) auto}.today>div+div{border-left:0}}
+#edition .nb,#edition .today{--acc-text:#ff8db4;--acc:var(--hot,#ff135c);--acc2:#ff5c8f;--acc-mid:#ff6f9d;--acc-rgb:255,19,92}
+#edition .nb .sg{font:600 calc(21 * var(--u)) var(--display)}#edition .nb .sg i{height:calc(12 * var(--u));border-radius:2px}#edition .nb .sg i::after{border-radius:0}#edition .nb small{font:600 calc(22 * var(--u)) var(--display)}
+#edition .ed-bar{margin:calc(4 * var(--u)) 0 calc(24 * var(--u))}#edition .ed-day{background:#141417;border:1px solid #4a4a50}#edition .today{padding:calc(20 * var(--u)) 0}#edition .today>div+div{border-left-color:#3a3a40}#edition .today :is(b,.q){font:600 calc(23 * var(--u)) var(--display)}#edition .today .bar,#edition .today .bar i{border-radius:0}#edition .today .ic{border-radius:4px}
+#edition .ed-clock{font:italic 900 calc(66 * var(--u))/1 var(--display);color:#fff2dd;letter-spacing:0;font-variant-numeric:tabular-nums}
+[data-style="anime"] #edition[data-run] .ed-art{min-height:calc(205 * var(--u))}[data-style="anime"] #edition[data-run] .ed-head{flex-wrap:nowrap;margin-bottom:calc(12 * var(--u))}[data-style="anime"] #edition[data-run] .ed-head>small.ed-flex{flex:0 0 auto;width:auto;margin:0;padding:0;text-transform:none;letter-spacing:0}[data-style="anime"] #edition[data-run] .ed-head .ed-stretch small{margin-top:calc(3 * var(--u));flex:none;width:auto}[data-style="anime"] #edition[data-run] .ed-stats{padding:calc(17 * var(--u)) calc(23 * var(--u))}[data-style="anime"] #edition[data-run] .ed-message{margin-top:calc(14 * var(--u))}[data-style="anime"] #edition[data-run] .ed-bar{margin-bottom:calc(18 * var(--u))}
+[data-style="anime"] #pages .tm :is(b,small,.help,select){font-family:var(--display)}[data-style="anime"] #pages .tm .tr b{font-size:17px}[data-style="anime"] #pages .tm .tr small{font-size:14.5px}[data-style="anime"] #p-dash .tiles{border-radius:6px;background:linear-gradient(135deg,#1b1b1f,#141417);border-color:#3a3a40}
+@media(min-width:561px){[data-style="anime"] #pages #p-dash .tiles{grid-template-columns:minmax(0,1fr) minmax(0,1.22fr) minmax(0,1fr) minmax(0,1fr)}}
+[data-style="anime"] #pages #p-dash .tiles .tile .cap{font:600 15px/1.2 var(--display);letter-spacing:0;padding-left:0;color:var(--ed-sub);white-space:nowrap}[data-style="anime"] #pages #p-dash .tiles .tile .cap:before{content:none}[data-style="anime"] #p-dash .tiles .tile .big{font-family:var(--display)}[data-style="anime"] #p-dash .tiles .tile .sub{font:500 14px/1.3 var(--display)}[data-style="anime"] #p-dash .today :is(b,.q){font-family:var(--display);font-size:16px}[data-style="anime"] #pages #dash-more>summary{font:600 16px var(--display)}
+/* Teams */
+.tgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}.tgrid>div{display:flex;flex-direction:column;gap:14px;min-width:0}
+.tm h2{display:flex;align-items:center;gap:10px}.tm h2 svg{width:19px;height:19px;color:var(--acc-mid)}.tm>.help{margin:0 0 4px}
+.tm .tr{display:flex;align-items:center;gap:14px;padding:11px 0;border-top:1px solid var(--line)}.tm.many .tr{padding:7px 0}.tm .tr:first-of-type{border-top:0}.tm .tr>span{flex:1;min-width:0}.tm .tr b{display:block;font:600 14.5px/1.3 var(--body)}.tm .tr small{display:block;margin-top:2px;font-size:12.5px;line-height:1.4;color:var(--muted)}
+.tm .tr select.in{flex:0 0 132px}.tm .tr select.in.set{border-color:rgba(var(--acc-rgb),.55);color:var(--acc-text)}
+.tm .t3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding-top:4px}.tm .t3 label{display:block;font-size:12.5px;color:var(--muted)}.tm .t3 select{width:100%;margin-top:6px}
+@media(max-width:900px){.tgrid{grid-template-columns:minmax(0,1fr)}}
 /* numbers, queue, health, activity */
 .tile{padding:16px 20px;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"cap cap" "big big" "sub viz";align-items:end;column-gap:10px;transition:transform .15s,border-color .15s}
 .tile .cap{grid-area:cap} .tile .big{grid-area:big} .tile .sub{grid-area:sub;margin-top:6px}
@@ -561,7 +608,7 @@ select.in option{background:var(--deep)}
 .pl-next .plan-now{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 14px;align-content:start}.pl-next .plan-now>*{grid-column:2}.pl-next .plan-now>.plan-cap{grid-column:1/-1}.pl-next .plan-now>.ses{grid-column:1/-1}
 .pl-next .plan-now>.pl-big{grid-column:1;grid-row:2/4;align-self:center;width:44px;height:44px;margin:0!important;border-radius:13px;display:grid!important;place-items:center;background:rgba(var(--acc-rgb),.16);box-shadow:inset 0 0 0 1px rgba(var(--acc-rgb),.34)}.pl-big svg{width:22px;height:22px;color:var(--acc-text)}
 .pl-next .plan-now{padding-bottom:14px;border-bottom:1px solid var(--line,var(--edge))}.pl-next .plan-cap{margin-bottom:6px}.pl-next .plan-side .plan-cap{margin-bottom:10px}.pl-next .plan-now b{font-size:23px}.pl-next .plan-now .ses:empty{display:none}.pl-next .plan-now .ses{margin-top:10px}.pl-next .plan-now>span:not(.plan-cap):not(.ses):not(.pl-big){margin-top:3px}
-[data-style="anime"][data-pg="plan"] #ed-back{display:none!important}
+[data-style="anime"]:is([data-pg="plan"],[data-pg="teams"]) #ed-back{display:none!important}
 [data-style="anime"] #p-plan .pl-tools{top:-7px}[data-style="anime"] #pages #p-plan>.lead{max-width:none;padding-right:70px}
 [data-style="anime"] #pages .pl-next{overflow:hidden;padding:18px 17px}[data-style="anime"] #pages .pl-big{border-radius:4px}
 [data-style="anime"]:not([data-clean]) #pages .pl-next .plan-now{margin:-18px -17px 0;padding:18px 17px 16px;background:linear-gradient(90deg,#1d1d21 26%,#1d1d21b8 58%,#1d1d2114),var(--pic) right 24%/auto 128% no-repeat}
@@ -1555,10 +1602,13 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
           <button class="btn small" data-qadd="raid:wins">+ Raid</button><span class="lab">until 1 Small Chest is left today (1/60)</span>
           <button class="btn small" data-qadd="defense:runs">+ Defense</button><span class="lab"><input class="in num" id="q-defense" value="5" inputmode="numeric" aria-label="Defense runs per loop"> runs</span>
           <button class="btn small" data-qadd="defense:today">+ Defense</button><span class="lab">until <input class="in num" id="q-defense-day" value="20" inputmode="numeric" aria-label="Daily Defense goal"> runs today</span>
+          <button class="btn small" data-qadd="dungeon:runs">+ Dungeons</button><span class="lab"><input class="in num" id="q-dun" value="5" inputmode="numeric" aria-label="Number of dungeons"> dungeons, <select class="in" id="q-dunrank" style="flex:0 0 auto;width:auto" aria-label="Rank of the dungeons" title="My rank: the one picked on the Dungeons page"><option value="">my rank</option><option value="E">E-Rank</option><option value="D">D-Rank</option><option value="C">C-Rank</option><option value="B">B-Rank</option><option value="A">A-Rank</option><option value="S">S-Rank</option></select></span>
+          <button class="btn small" data-qadd="dungeon:full">+ Dungeons</button><span class="lab">until today's 10 full rewards are used (the same rank)</span>
           <button class="btn small" data-qadd="gem_min">+ Gem</button><span class="lab"><input class="in num" id="q-gmin" value="10" inputmode="numeric" aria-label="Gem minutes (0 = non-stop)"> minutes of farming (set to 0 for non-stop)</span>
         </div>
-        <p class="help" data-search="defense queue daily goal runs today">Defense keeps your current team and uses your Defense Mode settings. It switches back to Main only after the macro used another team (Gem Farm, Loot, the Tower, or a raid's own). The first option repeats each loop. The daily goal counts every Run Over, including F3. <b id="q-defense-count">0</b> finished today. Resets at 08:00 UTC.</p>
-        <p class="help">A raid step never leaves in the middle of a raid: it decides on the results screen, Retry or Return. "+ Raid until 1 Small Chest is left" raids (or runs the game's Auto Raid, with its switch on) until 1 of the day's 60 Small Chests is left; after that it is skipped until they refill. A step that can't do anything right now is skipped (raids with no wins left, Geto while he is dead), and when nothing in the queue can run, the gem farm fills the time by itself: so a queue of only Raid, or only Geto, works. Gem minutes count from when the farming starts, not the trip there.</p>
+        <p class="help" data-search="dungeons queue step rank how many red gate">Dungeons: only the ones played to their end count. One that is left right away (no Red Gate) costs nothing and doesn't count. Red Gate only, the team and the last 2 keys: as on the Dungeons page.</p>
+        <p class="help" data-search="defense queue daily goal runs today">Defense plays with the team you picked for it, or your Main team, and uses your Defense Mode settings. The first option repeats each loop. The daily goal counts every Run Over, including F3. <b id="q-defense-count">0</b> finished today. Resets at 08:00 UTC.</p>
+        <p class="help">A raid step never leaves in the middle of a raid: it decides on the results screen, Retry or Return. "+ Raid until 1 Small Chest is left" raids (or runs the game's Auto Raid, with its switch on) until 1 of the day's 60 Small Chests is left (with Keep raiding for Big Chests on: until your raid keys are used up); after that it is skipped until they refill. A step that can't do anything right now is skipped (raids with no wins left, Geto while he is dead), and when nothing in the queue can run, the gem farm fills the time by itself: so a queue of only Raid, or only Geto, works. Gem minutes count from when the farming starts, not the trip there.</p>
       </div>
     </div>
     <div class="card">
@@ -1585,7 +1635,7 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
         <label class="opt" data-search="auto raid marines"><input type="radio" name="auto_raid" value="marines" data-g="tier" data-k="auto_raid"><span>Marines<small>Has its own path: Default (7/7), the game's new 7 rooms. Both chests works here too.</small></span></label>
         <label class="opt" data-search="auto raid ant hive"><input type="radio" name="auto_raid" value="ant" data-g="tier" data-k="auto_raid"><span>Ant Hive<small>Has its own path: Default (7/7), the game's new 7 rooms. Both chests works here too.</small></span></label>
         <label class="opt" data-search="auto raid dead mans run new raid desert race"><input type="radio" name="auto_raid" value="deadman" data-g="tier" data-k="auto_raid"><span>Dead Man's Run<small>New raid with the game's update 3. Has its own path: Default (7/7), the game's 7 rooms. Both chests works here too: tick Dead Man's Run under Chests, it starts unticked.</small></span></label>
-        <label class="opt" data-search="auto raid holiday raid event christmas"><input type="radio" name="auto_raid" value="holiday" data-g="tier" data-k="auto_raid"><span>Holiday Raid<small>Holiday has 25 wins a day. With the game’s Auto Raid off, <span data-key="autoraid">F4</span> walks in and plays it until its wins are used, then what you pick right under it. Both chests: it walks between the chests and opens them. Small chest: straight to the results, or with a Loot team set, to the small chest first. A queue's raid step plays it too, and skips it while no wins are left. To play it together with your other raids, pick one of those here and tick Holiday Raid first below.</small></span></label>
+        <label class="opt" data-search="auto raid holiday raid event christmas"><input type="radio" name="auto_raid" value="holiday" data-g="tier" data-k="auto_raid"><span>Holiday Raid<small>Holiday has 25 wins a day. With the game’s Auto Raid off for it, <span data-key="autoraid">F4</span> walks in and plays it until its wins are used, then what you pick right under it. Both chests: it walks between the chests and opens them. Small chest: straight to the results, or with a Loot team set, to the small chest first. A queue's raid step plays it too, and skips it while no wins are left. To play it together with your other raids, pick one of those here and tick Holiday Raid first below.</small></span></label>
         <div class="row raid-holiday" data-search="holiday raid after 25 wins used continue raids priority farm gems f4"><label for="holiday_after">&#8627; After Holiday Raid<br><small class="unit">With <span data-key="autoraid">F4</span>, choose what runs until Holiday refills at 08:00 UTC. Continue with raids starts at the top of your priority list.</small></label><select class="in" id="holiday_after" data-g="tier" data-k="holiday_after" style="flex:1 1 180px;min-width:0" aria-label="After Holiday Raid"><option value="raids">Continue with raids</option><option value="gems">Farm gems</option></select></div>
         <div class="row" data-search="auto raid tier curse city f4"><label for="auto_tier">Curse City tier</label><input class="in num" id="auto_tier" data-g="tier" data-k="auto_tier" inputmode="numeric"></div>
         <div class="row" data-search="auto raid tier fire clan f4"><label for="fire_tier">Fire Clan tier</label><input class="in num" id="fire_tier" data-g="tier" data-k="fire_tier" inputmode="numeric"></div>
@@ -1594,7 +1644,7 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
         <div class="row" data-search="auto raid tier dead mans run new raid desert f4"><label for="deadman_tier">Dead Man's Run tier</label><input class="in num" id="deadman_tier" data-g="tier" data-k="deadman_tier" inputmode="numeric"></div>
         <div class="row" data-search="auto raid tier holiday raid event f4"><label for="holiday_tier">Holiday Raid tier</label><input class="in num" id="holiday_tier" data-g="tier" data-k="holiday_tier" inputmode="numeric"></div>
         <div class="row" data-search="holiday raid first priority event candy wins reset daily auto raid f4"><label for="holiday_first">Holiday Raid first<br><small class="unit">With My plan (<span data-key="autoraid">F4</span>), the Queue and the presets: whenever the Holiday Raid has wins left (25 a day; they refill at <span id="hol-reset">08:00 UTC</span>), the macro finishes the raid it is in, clicks Return and plays the chosen Holiday tier. The game’s Auto Raid leaves one win. With it off, the macro uses all available wins. Then it goes on with what it was doing. Started with <span data-key="raid">F7</span> inside a raid: it looks when the hour's wins are used up, before the gem farm.</small></label><span class="sw"><input type="checkbox" id="holiday_first" data-g="tier" data-k="holiday_first"><span></span></span></div>
-        <div class="row" data-search="coin farm holiday raid forfeit boss no wins farm candy canes event"><label for="holiday_coin">Coin Farm (Holiday Raid only)<br><small class="unit">Turn off the game’s Auto Raid to use Coin Farm. The macro plays the Holiday Raid up to its boss stage, leaves with Forfeit (the red button, then the green one), and goes in again on its tier above. The boss is never killed, so no win is used and it goes on until you stop it. Only when you start it yourself: <span data-key="autoraid">F4</span> with the Holiday Raid picked above, or <span data-key="raid">F7</span> right after you spawn in a Holiday Raid. No other raids, no gem farm, no Geto meanwhile. A queue and Holiday Raid first play the Holiday Raid the normal way when the game’s Auto Raid is off.</small></label><span class="sw"><input type="checkbox" id="holiday_coin" data-g="tier" data-k="holiday_coin"><span></span></span></div>
+        <div class="row" data-search="coin farm holiday raid forfeit boss no wins farm candy canes event"><label for="holiday_coin">Coin Farm (Holiday Raid only)<br><small class="unit">Turn off the game’s Auto Raid for the Holiday Raid to use Coin Farm. The macro plays the Holiday Raid up to its boss stage, leaves with Forfeit (the red button, then the green one), and goes in again on its tier above. The boss is never killed, so no win is used and it goes on until you stop it. Only when you start it yourself: <span data-key="autoraid">F4</span> with the Holiday Raid picked above, or <span data-key="raid">F7</span> right after you spawn in a Holiday Raid. No other raids, no gem farm, no Geto meanwhile. A queue and Holiday Raid first play the Holiday Raid the normal way when the game’s Auto Raid is off for it.</small></label><span class="sw"><input type="checkbox" id="holiday_coin" data-g="tier" data-k="holiday_coin"><span></span></span></div>
         <div class="row" data-search="fast cards pick random card fast runs next stage spam click"><label for="fast_cards">Fast Cards Pick - Random card, for fast runs<br><small class="unit">Once a stage's path is played, it clicks very fast on the right card's place and on Next Stage's place, until the next stage loads. Your card list isn't used with it. Not for Marines: there the cards are always picked from your list.</small></label><span class="sw"><input type="checkbox" id="fast_cards" data-g="tier" data-k="fast_cards"><span></span></span></div>
         <div class="note" data-note="tier"></div>
         <h3 class="sub" data-search="raid priority rotate rotation raid menu not in list order curse city fire clan marines ant hive">Raid priority <small>when your raid isn't in the raid menu</small></h3>
@@ -1640,14 +1690,15 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
       </div>
       <div class="card" data-search="auto raid game afk small chest solo tier cleared f4">
         <h2>Auto Raid <small>the game's</small></h2>
-        <div class="row" data-search="auto raid game afk small chest solo tier cleared marines ant fire clan holiday coin loot vanguard f4"><label for="auto_raid_game">Use the game's Auto Raid<br><small class="unit">With <span data-key="autoraid">F4</span> or the Queue, the game runs your selected tier and opens Small Chests. The macro leaves one Small Chest for regular raids and one win for Holiday Raid. If a solo clear is needed, the macro plays the tier, clicks Return and checks again. Solo paths are available for Curse City, Holiday Raid, Marines, Ant Hive, Fire Clan and Dead Man's Run. Turn this off to use the macro’s normal paths and Retry.</small></label><span class="sw"><input type="checkbox" id="auto_raid_game" data-g="tier" data-k="auto_raid_game"><span></span></span></div>
-        <div class="holiday-auto-note" data-search="holiday auto raid coin farm loot team one win"><b>Holiday Raid</b> · With the game’s Auto Raid on, one win is kept. Loot team and Coin Farm are off. A locked button gets a solo attempt on the same tier before the next check.</div>
+        <div class="row" data-search="auto raid game afk small chest solo tier cleared marines ant fire clan holiday coin loot vanguard f4"><label for="auto_raid_game">Use the game's Auto Raid for your raids<br><small class="unit">With <span data-key="autoraid">F4</span> or the Queue, the game runs your selected tier and opens Small Chests. The macro leaves one Small Chest. If a solo clear is needed, the macro plays the tier, clicks Return and checks again. Solo paths are available for Curse City, Marines, Ant Hive, Fire Clan and Dead Man's Run. Turn this off to use the macro’s normal paths and Retry.</small></label><span class="sw"><input type="checkbox" id="auto_raid_game" data-g="tier" data-k="auto_raid_game"><span></span></span></div>
+        <div class="row" data-search="holiday auto raid game played by coin farm loot team one win f4"><label for="holiday_game">Use the game's Auto Raid for the Holiday Raid<br><small class="unit">The game runs your Holiday tier and opens Small Chests. One win is kept (24 of 25). Loot team and Coin Farm are off for the Holiday Raid then. A locked button gets a solo attempt on the same tier before the next check. The same switch is on My plan: Holiday Raid, Played by.</small></label><span class="sw"><input type="checkbox" id="holiday_game" data-g="tier" data-k="holiday_game"><span></span></span></div>
       </div>
       <div class="card">
         <h2>Chests <small>after the boss</small></h2>
         <label class="opt" data-search="chests both big small keys"><input type="radio" name="chests" value="both" data-g="chests" data-k="chests"><span>Both chests</span></label>
         <label class="opt" data-search="chests small only"><input type="radio" name="chests" value="small" data-g="chests" data-k="chests"><span>Small chest only</span></label>
         <div class="row both-only" data-search="big chest raids which raids raid keys save keys holiday raid only both chests curse city fire clan marines ant hive"><span class="lab">Open the big chest in<br><small class="unit">The big chest takes a raid key. Untick a raid to keep your keys there: the macro then does what Small chest does in it. Fire Clan and Dead Man's Run start unticked.</small></span><span class="slots words" role="group" aria-label="Raids whose big chest is opened"><label class="slotbox"><input type="checkbox" id="big_curse" data-g="chests" data-k="big_curse"><span>Curse City</span></label><label class="slotbox"><input type="checkbox" id="big_fire" data-g="chests" data-k="big_fire"><span>Fire Clan</span></label><label class="slotbox"><input type="checkbox" id="big_marines" data-g="chests" data-k="big_marines"><span>Marines</span></label><label class="slotbox"><input type="checkbox" id="big_ant" data-g="chests" data-k="big_ant"><span>Ant Hive</span></label><label class="slotbox"><input type="checkbox" id="big_deadman" data-g="chests" data-k="big_deadman"><span>Dead Man's Run</span></label><label class="slotbox"><input type="checkbox" id="big_holiday" data-g="chests" data-k="big_holiday"><span>Holiday Raid</span></label></span></div>
+        <div class="row keys-only" data-search="keep raiding for big chests raid keys small chests used up daily limit more raids"><label for="keep_big">Keep raiding for Big Chests<br><small class="unit">When the day's Small Chests are used up, the raids go on as long as you have raid keys: a Big Chest every raid. No key left: on with the rest (My plan, your Queue or the gem farm). Only in the raids ticked above, and only when the macro plays them, not the game's Auto Raid.</small></label><span class="sw"><input type="checkbox" id="keep_big" data-g="chests" data-k="keep_big"><span></span></span></div>
         <div class="row keys-only" data-search="raid keys out of keys switch small chest by itself both"><label for="keys_small">When I'm out of raid keys, switch to Small chest by itself<br><small class="unit">Ticked: the first time the big chest asks for Robux, the macro closes it and goes Small chest until you change it back (you get a Discord note). Unticked: Both chests stays on, that raid's big chest is skipped, and a key you get later is used at the next boss.</small></label><span class="sw"><input type="checkbox" id="keys_small" data-g="chests" data-k="keys_small"><span></span></span></div>
         <div class="row" data-search="loot team extra loot trait chests switch team teams main team before opening geto holiday small chest curse city fire clan"><label for="loot_team">Loot team, for opening chests<br><small class="unit">Once the boss is dead, the macro puts this team on (Champions &gt; Teams), opens the chests, then puts your Main team back on before Retry. For teams with extra-loot traits. Holiday skips the Loot team when the game’s Auto Raid is on. With Both chests: all raids and the Holiday Raid. With Small chest: Curse City, Fire Clan, Ant Hive, Marines, Dead Man's Run and the Holiday Raid (the macro steps to the small chest and opens only that one). Geto and The President: always.</small></label><select class="in" id="loot_team" data-g="loot" data-k="loot_team" style="flex:0 0 112px" aria-label="Loot team"><option value="0">Off</option><option value="1">Team 1</option><option value="2">Team 2</option><option value="3">Team 3</option><option value="4">Team 4</option><option value="5">Team 5</option><option value="6">Team 6</option><option value="7">Team 7</option><option value="8">Team 8</option><option value="9">Team 9</option><option value="10">Team 10</option></select></div>
         <div class="row" data-search="main team loot team fight team back retry"><label for="main_team">Main team<br><small class="unit">The team you fight with. It goes back on after the chests. A raid can have a team of its own: My plan, Raids.</small></label><select class="in" id="main_team" data-g="loot" data-k="main_team" style="flex:0 0 112px" aria-label="Main team"><option value="1">Team 1</option><option value="2">Team 2</option><option value="3">Team 3</option><option value="4">Team 4</option><option value="5">Team 5</option><option value="6">Team 6</option><option value="7">Team 7</option><option value="8">Team 8</option><option value="9">Team 9</option><option value="10">Team 10</option></select></div>
@@ -1702,6 +1753,12 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
     </div>
   </section>
   <!-- GEM FARM -->
+  <section class="page" id="p-teams" hidden>
+    <h1>Teams</h1>
+    <p class="lead" id="teams-lead" data-lab="All your teams" data-search="teams team all teams own team raid raids defense dungeons holiday tower gem farm loot main no vanguards"></p>
+    <div class="tgrid" id="teams-box"></div>
+    <div class="note" data-note="teams"></div>
+  </section>
   <section class="page" id="p-gem" hidden>
     <h1>Gem Farm</h1>
     <div class="grid2">
@@ -1779,11 +1836,12 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
         <div class="row" data-search="dungeons rank e d c b a s level difficulty"><label for="dungeon_rank">Rank<br><small class="unit">3 losses in a row: it goes one rank lower.</small></label><select class="in" id="dungeon_rank" data-g="dungeon" data-k="dungeon_rank" style="flex:0 0 190px"><option value="E">E-Rank (level 40)</option><option value="D">D-Rank (level 55)</option><option value="C">C-Rank (level 70)</option><option value="B">B-Rank (level 85)</option><option value="A">A-Rank (level 95)</option><option value="S">S-Rank (level 100)</option></select></div>
         <div class="row" data-search="dungeons runs a day full rewards 10 forever endless"><label for="dungeon_runs">Runs a day<br><small class="unit">0 = no limit. When your runs or the day's 10 full rewards are used up, it only plays Red Gates until the new day, so it uses no keys.</small></label><input class="in num" id="dungeon_runs" data-g="dungeon" data-k="dungeon_runs" inputmode="numeric"></div>
         <div class="row" data-search="dungeons red gate only core forfeit leave again keys"><label for="dungeon_redgate">Red Gate only<br><small class="unit">On: a dungeon without a Red Gate is left right away, that costs nothing, and a Red Gate dungeon uses no key. Off: every dungeon is played, and a normal one uses 1 key. With 2 keys or less it only plays Red Gates by itself.</small></label><span class="sw"><input type="checkbox" id="dungeon_redgate" data-g="dungeon" data-k="dungeon_redgate"><span></span></span></div>
+        <div class="row" data-search="dungeons team only for dungeons own team main team swap"><label for="dungeon_team">Team<br><small class="unit">A team only for Dungeons. It goes on before the first one, and your Main team (or that raid's own team) comes back before the next raid. Off: your Main team plays.</small></label><select class="in" id="dungeon_team" data-g="dungeon" data-k="dungeon_team" style="flex:0 0 112px"><option value="0">Off</option><option value="1">Team 1</option><option value="2">Team 2</option><option value="3">Team 3</option><option value="4">Team 4</option><option value="5">Team 5</option><option value="6">Team 6</option><option value="7">Team 7</option><option value="8">Team 8</option><option value="9">Team 9</option><option value="10">Team 10</option></select></div>
         <div class="note" data-note="dungeon"></div>
         <div class="pbar" data-search="start dungeons now button"><button class="btn acc" id="dg-now" type="button">Start Dungeons</button></div>
         <div class="note" data-note="dg-now" role="status"></div>
-        <p class="help">Every day by itself: switch Dungeons on in My plan. Then <span data-key="autoraid">F4</span> plays the 10 with full rewards first and goes on with your raids.</p>
-        <p class="help">Start it from anywhere, or inside a dungeon: then it goes on from where you stand. Your Main team plays. You need a mount. Stop or <span data-key="queue">F5</span> ends it, <span data-key="pause">F2</span> pauses it.</p>
+        <p class="help">Every day by itself: switch Dungeons on in My plan. Then <span data-key="autoraid">F4</span> plays the 10 with full rewards first and goes on with your raids. In your Queue: add a Dungeons step.</p>
+        <p class="help">Start it from anywhere, or inside a dungeon: then it goes on from where you stand. You need a mount. Stop or <span data-key="queue">F5</span> ends it, <span data-key="pause">F2</span> pauses it.</p>
       </div>
       <div class="card">
         <h2>Now</h2>
@@ -1823,6 +1881,10 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
       </div>
     </div>
     <div class="card" data-search="Defense path spawn wave 20 25 Auto Attack">
+      <div class="row" data-search="defense team only for defense own team main team swap"><label for="defense_team">Team<br>
+        <small class="unit">A team only for Defense. The macro puts it on in Champion City before it goes in, and your Main team comes back before anything else. Off = your Main team.</small></label>
+        <select class="in" id="defense_team" data-g="defense" data-k="defense_team" style="flex:0 0 112px" aria-label="Team for Defense"><option value="0">Off</option><option value="1">Team 1</option><option value="2">Team 2</option><option value="3">Team 3</option><option value="4">Team 4</option><option value="5">Team 5</option><option value="6">Team 6</option><option value="7">Team 7</option><option value="8">Team 8</option><option value="9">Team 9</option><option value="10">Team 10</option></select>
+      </div>
       <div class="row"><label for="defense_path">Defense path<br>
         <small class="unit">Possibly 25 keeps Auto Attack on at spawn after the hunts on Waves 20 and 25. The usual route resumes on Waves 21 and 26.</small></label>
         <select class="in" style="flex:0 1 250px;min-width:0" id="defense_path" data-g="defense_path" data-k="defense_path">
@@ -1983,11 +2045,13 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
           <div class="row" data-search="discord bot token"><label for="discord_token">Bot token</label><input class="in wide secret" id="discord_token" data-g="discord" data-k="discord_token" data-secret="discord_token_set" autocomplete="off" spellcheck="false"><span class="pair"><button class="link" data-copy="discord_token" title="Puts your saved token on the clipboard. It stays hidden here">Copy</button><button class="link" data-remove="discord_token">Remove</button></span></div>
           <div class="row" data-search="discord channel id"><label for="discord_channel">Channel ID</label><input class="in" id="discord_channel" data-g="discord" data-k="discord_channel" inputmode="numeric" autocomplete="off"></div>
           <div class="row" data-search="discord owner user id"><label for="discord_owner">Your user ID</label><input class="in" id="discord_owner" data-g="discord" data-k="discord_owner" inputmode="numeric" autocomplete="off"></div>
+          <div class="row" data-search="discord open the macro when it is closed from phone helper start with windows"><label for="discord_open">Open from Discord<br><small class="unit" id="opener-state">Starts the macro from your phone while it is closed.</small></label><span class="sw"><input type="checkbox" id="discord_open" data-g="discord" data-k="discord_open"><span></span></span></div>
           <div class="row" data-search="discord panel buttons start pause stop restart roblox"><span class="lab">Panel with buttons</span><button class="btn small" id="discord-panel" title="Posts the panel of buttons in your channel again">Post the panel</button></div>
           <div class="note" data-note="discord"></div>
         </div>
         <div>
           <p class="help" style="margin-top:6px">Your bot posts a panel with buttons in your channel: Start, Pause / Resume, Stop, Status, Screenshot, Send log / Enviar log (30 min by default, 12 h if enabled), Restart Roblox, Reset Character (stops and goes to Champion City), and lists: what Start runs (Dungeons too), the chests, and the raid tier or the dungeon rank. Only you can press them. Typing works too: <b>!status</b>, <b>!pause</b>, <b>!resume</b>, <b>!stop</b>, <b>!start</b>, <b>!screenshot</b>, <b>!reset</b>, and <b>!panel</b> posts the panel again.</p>
+          <p class="help"><b>Open from Discord</b> (off until you switch it on): while the macro is closed, your panel has one button, Open, and it starts the macro on your PC. <b>!open</b> works too. For that a small helper stays on, also after Windows starts (you see it as Python in Task Manager). Your PC has to be on and you have to be logged in.</p>
           <details class="more" id="dc-walk" data-search="discord set up bot token how to steps invite channel id user id">
             <summary class="btn acc big">Set-up, step by step (6 steps, about 3 minutes)</summary>
             <div class="banner steps" id="dc-box"></div>
@@ -2157,6 +2221,7 @@ async function post(body) {
 
 /* ---- pages + side menu ---- */
 const ICON = {
+  teams: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.700-5.800 6-5.800s6 2.500 6 5.800"/><path d="M16 5a3.200 3.200 0 010 6M17.800 14.600c1.900.800 3.200 2.800 3.200 5.400"/>',
   dash: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
   plan: '<path d="M9 5h11M9 12h11M9 19h11"/><path d="M3 5l1.2 1.2L6.4 4M3 12l1.2 1.2 2.2-2.2M3 19l1.2 1.2 2.2-2.2"/>',
   queue: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/>',
@@ -2176,7 +2241,7 @@ const ICON = {
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 115 0c0 1.5-2.5 2-2.5 4M12 17h.01"/>',
   guide: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 115 0c0 1.5-2.5 2-2.5 4M12 17h.01"/>',
 };
-const PAGES = [["dash", "Dashboard"], ["plan", "My plan"], ["queue", "Queue"], ["defense", "Defense Mode"], ["dungeon", "Dungeons"], ["raid", "Raids & Paths"], ["gem", "Gem Farm"], ["geto", "Geto"], ["president", "The President"], ["cards", "Cards"], ["tower", "Elemental Tower"],
+const PAGES = [["dash", "Dashboard"], ["plan", "My plan"], ["queue", "Queue"], ["defense", "Defense Mode"], ["dungeon", "Dungeons"], ["teams", "Teams"], ["raid", "Raids & Paths"], ["gem", "Gem Farm"], ["geto", "Geto"], ["president", "The President"], ["cards", "Cards"], ["tower", "Elemental Tower"],
   ["rejoin", "Rejoin"], ["webhook", "Discord & Webhook"], ["keys", "Hotkeys"], ["looks", "Customize"], ["guide", "Guide"],
   ["setup", "Setup"], ["help", "Help"]];         // (v81: these two and My plan are Simple view's pages)
 let page = "dash";
@@ -2191,7 +2256,7 @@ function show(key, focusId) {
   try { sessionStorage.setItem("page", key); } catch (e) {}
   if (key === "cards") loadCards();
   document.documentElement.dataset.pg = key;
-  if (edition.active()) { if (key === "plan" || window.simpleView && simpleView.on()) edition.details(); else { edition.overview(); if (focusId) edition.details(); } }
+  if (edition.active()) { if (key === "plan" || key === "teams" || window.simpleView && simpleView.on()) edition.details(); else { edition.overview(); if (focusId) edition.details(); } }
   if (window.simpleView) simpleView.shown(key);
   if (focusId) { const t = document.getElementById(focusId); if (t) { const row = t.closest(".row,.opt") || t; row.classList.remove("hl"); void row.offsetWidth; row.classList.add("hl"); row.scrollIntoView({ block: "center" }); try { t.focus({ preventScroll: true }); } catch (e) {} } }
 }
@@ -2363,7 +2428,7 @@ function applyStyle(value) {
   detailHelp.sync();
   if (!anime) document.documentElement.style.removeProperty("--hot");
   edition.overview();
-  if (page === "plan" || window.simpleView && simpleView.on()) edition.details();
+  if (page === "plan" || page === "teams" || window.simpleView && simpleView.on()) edition.details();
 }
 $("#ui_style").addEventListener("change", async e => {
   const choice = e.target, value = choice.value;
@@ -2436,6 +2501,7 @@ function stepName(s) {
   if (s.type === "geto") return "Geto";
   if (s.type === "president") return "The President";
   if (s.type === "tower") return "Elemental Tower";
+  if (s.type === "dungeon") return "Dungeons \u00b7 " + (s.until === "full" ? "the day's 10" : s.n) + (s.rank ? " \u00b7 " + s.rank + "-Rank" : "");      // (v85)
   if (s.type === "defense") return s.until === "today" ? "Defense · until " + s.n + " runs today" : "Defense · " + s.n + (s.n===1?" run":" runs");
   if (s.type === "gem") return s.until === "hour" ? "Gem farm until xx:00" : s.minutes === 0 ? "Gem farm · non-stop" : "Gem farm · " + (s.minutes || 15) + " min";
   if (s.until === "wins") return "Raid · until 1 Small Chest is left today";
@@ -2497,6 +2563,11 @@ document.addEventListener("click", e => {
   if (kind === "geto") s = { type: "geto" };
   else if (kind === "president") s = { type: "president" };
   else if (kind === "tower") s = { type: "tower" };
+  else if (kind === "dungeon:runs" || kind === "dungeon:full") {
+    const raw = document.getElementById("q-dun").value.trim(), rank = document.getElementById("q-dunrank").value;
+    if (kind === "dungeon:runs" && !/^[1-9][0-9]?$/.test(raw)) return note("queue", "Choose 1 to 99 dungeons.", "bad");
+    s = kind === "dungeon:full" ? { type: "dungeon", until: "full", rank } : { type: "dungeon", until: "runs", n: Number(raw), rank };
+  }
   else if (kind === "gem_hour") s = { type: "gem", until: "hour" };
   else if (kind === "raid:wins") s = { type: "raid", until: "wins" };
   else if (kind === "defense:runs" || kind === "defense:today") {
@@ -3716,7 +3787,7 @@ function addLog(lines) {
   if (atTop) box.scrollTop = 0;
 }
 const PAGE_START = { defense: "defense", plan: "autoraid", queue: "queue" };     // (v81: what Start at the top starts, by page; else the raid macro)
-const startsWhat = () => window.simpleView && simpleView.on() ? "autoraid" : PAGE_START[page] || "raid";       // (Simple view has one Start: My plan)
+const startsWhat = () => window.simpleView && simpleView.on() ? "autoraid" : PAGE_START[page] || (page === "dash" || page === "teams" ? "autoraid" : "raid");       // (Simple view has one Start: My plan)
 function paintStart(s) {
   const mb = $("#mainbtn"), running = s.enabled || s.farming || s.busy;
   const key = running ? "pause" : startsWhat();
@@ -3745,8 +3816,9 @@ function render(s) {
   if (window.myPaths) window.myPaths(s);
   $('#pick_game').hidden=!s.cfg?.hub_child;
   setText("ver", "V" + s.v); document.title = "XinRosa Macro";
+  setText("opener-state", !s.opener ? "Starts the macro from your phone while it is closed." : s.opener.error || (!(s.cfg && s.cfg.discord_on) ? "It waits: Answer my commands is off." : s.opener.up ? "On. The helper is running and waits until the macro is closed." : "On. The helper is starting..."));   // (v85)
   if (!dcInit) { dcInit = true; $("#dc-walk").open = !(s.cfg && s.cfg.discord_token_set); }   // (the set-up steps: open until a token is saved)
-  const st = $("#status"); st.className = "pill " + s.status; setText("statustext", s.status_text);
+  const st = $("#status"); st.className = "pill " + s.status; setText("statustext", s.queue.on && s.queue.auto && s.plan && s.plan.on && s.plan.mode === "plan" && !s.paused && s.status !== "rejoin" && window.planLook ? "My plan · " + (s.enabled && s.raid ? s.raid : planLook.nowText(s.plan)[0]) : s.status_text);
   if (s.reader) {   // v38
     setText("reader-state", "In use now: " + (s.reader.use === "fast" ? (s.reader.pictures ? "Fastest (Fast + pictures)" : "Fast") : "Standard") + ". Fast on this PC: " + s.reader.note + ".");
     const rb = $("#reader-compare"); if (rb) rb.disabled = !!s.reader.comparing;
@@ -3773,11 +3845,11 @@ function render(s) {
   paintStart(s);
   // tiles
   setText("t-raids", num(s.runs));
-  $("#t-raids-sub").innerHTML = s.session.wins + s.session.losses ? "<b>" + s.session.wins + " won</b> · " + s.session.losses + " lost" : "No raids yet this session";
+  $("#t-raids-sub").innerHTML = s.session.wins + s.session.losses ? "<b>" + s.session.wins + " won</b> · " + s.session.losses + " lost" : "none yet";
   { const hw = $("#t-raids-how"), x = s.session, sig = x.losses ? x.defeated + "/" + x.late : "";       // (v43: how the lost raids were lost)
     if (hw.dataset.sig !== sig) { hw.dataset.sig = sig; hw.hidden = !sig; hw.innerHTML = sig ? "<span><b>" + num(x.defeated) + "</b> defeated ·</span> <span><b>" + num(x.late) + "</b> out of time</span>" : ""; } }
   $$("#dots span").forEach((d, i) => { d.className = s.stage == null ? "" : i < s.stage ? "done" : i === s.stage ? "now" : ""; });
-  setText("t-gems", s.gems.gained || "-"); setText("t-gems-sub", s.gems.rate && s.gems.rate !== "-" ? s.gems.rate + " per hour" : s.gems.total != null ? "Total " + num(s.gems.total) : "Counts while the macro runs");
+  setText("t-gems", s.gems.gained || "-"); setText("t-gems-sub", s.gems.rate && s.gems.rate !== "-" ? s.gems.rate + " per hour" : s.gems.total != null ? "Total " + num(s.gems.total) : "none yet");
   setText("t-geto", num(s.geto.kills)); setText("t-geto-sub", s.geto.back_in == null ? "Timer not read yet" : s.geto.back_in <= 0 ? "He is back" : "Back in " + Math.floor(s.geto.back_in / 60) + ":" + String(s.geto.back_in % 60).padStart(2, "0"));
   setText("geto-kills", num(s.geto.kills));
   if (s.president) { const pb = s.president.back_in; setText("pres-kills", num(s.president.kills)); setText("pres-back", pb == null ? "Not read yet" : pb <= 0 ? "He is back" : "Back in " + Math.floor(pb / 60) + ":" + String(pb % 60).padStart(2, "0")); $("#pres-now").disabled = !s.ready || running; }
@@ -3874,7 +3946,7 @@ function editionControls(k) {
   const nameOf=k=>PAGES.find(p=>p[0]===k)[1];
   const entries=[];
   for(const node of $$("button,input,select,textarea,summary,a[href]",scope)){
-    if(node.closest(".ed-teams,#plan-list,#plan-teams")||node.id==="plan-lang"||node.closest("#dash-plan"))continue;
+    if(node.closest(".ed-teams,#plan-list,#plan-teams,#teams-box")||node.id==="plan-lang"||node.closest("#dash-plan"))continue;
     const row=node.closest(".row,.opt,.item,.head,.pbar,.style-choice");
     const label=node.labels?.[0]||row?.querySelector("label,.lab");
     const key=node.dataset.k||node.id;
@@ -3899,7 +3971,7 @@ function editionControls(k) {
     caption=clean(caption||aria||node.title||node.placeholder||key||node.name||"Control");
     let condition="",anchor;
     const needs=(hint,selector)=>{condition=hint;anchor=$(selector)};
-    if(node.matches('input[id^="big_"],#keys_small'))needs("Select Both chests",'input[name="chests"][value="both"]');
+    if(node.matches('input[id^="big_"],#keys_small,#keep_big'))needs("Select Both chests",'input[name="chests"][value="both"]');
     if(node.closest(".ram-only"))needs("Select Roblox Account Manager",'input[data-k="rejoin_via"][value="ram"]');
     if(node.closest(".raid-holiday")||node.id==="holiday_path")needs("Select Holiday Raid",'input[name="auto_raid"][value="holiday"]');
     if(node.closest(".not-holiday"))needs("Select a non-Holiday raid",'input[name="auto_raid"][value="curse"]');
@@ -4152,11 +4224,12 @@ const edition = (() => {
     const raid=radio("auto_raid")||"curse", path=raid==="holiday"?"holiday_path":"pathsel";
     const running=S.enabled||S.farming||S.busy;
     const sig=JSON.stringify([page,mode,val("ui_style"),S.profile,S.keys,running,S.paused,S.ready,S.defense,looks,
-      page==="cards"?cards?.chosen:0,page==="queue"?[qsteps,S.defense_progress,S.queue.i]:0,page==="raid"?[raid,label(path),val("main_team"),val("loot_team"),radio("chests"),on("auto_raid_game"),on("holiday_first"),id(path).options.length]:0,
-      page==="defense"?[on("defense_idle"),val("defense_idle_max"),key("raid"),val("defense_path"),on("defense_priority_on"),val("defense_card_order")]:0,
+      page==="cards"?cards?.chosen:0,page==="queue"?[qsteps,S.defense_progress,S.queue.i]:0,page==="raid"?[raid,label(path),val("main_team"),val("loot_team"),radio("chests"),on("auto_raid_game"),on("holiday_game"),on("holiday_first"),id(path).options.length]:0,
+      page==="defense"?[on("defense_idle"),val("defense_idle_max"),val("defense_team"),key("raid"),val("defense_path"),on("defense_priority_on"),val("defense_card_order")]:0,
       page==="plan"&&S.plan?[planLook.L().title,S.plan.order,S.plan.now?.key,S.plan.rows.map(x=>[x.on,x.tier,x.team,x.teams,x.floor,x.raid,x.game,x.most,x.spot,x.stay,x.rank,x.red,x.left===0])]:0,
+      page==="dash"&&running?[text("h-title"),text("h-title2"),text("h-eye"),!!S.now]:0,
       page==="tower"?[text("tw-left"),text("tw-main"),on("tower_on")]:0,
-      page==="dungeon"?[val("dungeon_rank"),val("dungeon_runs"),on("dungeon_redgate")]:0,
+      page==="dungeon"?[val("dungeon_rank"),val("dungeon_runs"),on("dungeon_redgate"),val("dungeon_team")]:0,
       page==="webhook"?[S.cfg.webhook_url_set,on("webhook_shot"),on("webhook_alerts"),on("discord_on")]:0,
       page==="rejoin"?[S.cfg.rejoin_link_set,on("rejoin_on")]:0]);
     if(!force&&stamp===sig){
@@ -4164,7 +4237,7 @@ const edition = (() => {
       return;
     }
     stamp=sig;
-    view.dataset.tab=page;
+    view.dataset.tab=page;delete view.dataset.run;
     const art=el("div","ed-art"), cap=el("div","ed-cap"), h=el("h1"), body=el("div","ed-body");
     art.style.setProperty("--pic","var(--art-"+page+")");art.append(cap,h);
     const head=el("div","ed-head"), heading=el("h2"), rhs=el("small","ed-flex");
@@ -4212,7 +4285,7 @@ const edition = (() => {
       const b=button(name,fn,"ed-box");b.setAttribute("aria-pressed",selected);group.append(b);return b;
     };
     const stats=(k)=>{const s=el("b","",text(k));s.dataset.stat=k;return s};
-    const chest=radio("chests")==="both"?"Both chests":"Small chest";
+    const chest=radio("chests")==="both"?"Both chests"+($("#keep_big").checked&&radio("auto_raid")!=="holiday"?", then Big Chests":""):"Small chest";
     if(page==="looks"){
       const theme=THEMES.find(t=>t[0]===looks.ui_theme)||THEMES[0];
       setup("Appearance","Customize","Window style","Window layout   /   Screen reader   /   Watch only",
@@ -4228,6 +4301,14 @@ const edition = (() => {
       line(theme[2],"Optional window effect.",toggle("ui_effect","Theme effect"));
       line("Reduce effects","Turn off all animations for slower PCs.",toggle("ui_reduce","Reduce effects"));
       moreBtn.title="Classic, all seven themes and advanced settings";
+    }else if(page==="dash"&&running){                 // (v85)
+      setup(text("h-eye")||"Running",text("h-title")+text("h-title2"),text("h-sub")||"Running","Health checks   /   Live log   /   Stats",
+        raids[raid]+"  ·  "+label("main_team")+"  ·  "+chest,"Pause",()=>{},"","Session details");
+      heading.dataset.stat="h-sub";const cl=el("b","ed-clock",text("h-clock")),cs=el("small","",text("h-clocksub")),left=el("div","ed-stretch");cl.dataset.stat="h-clock";cs.dataset.stat="h-clocksub";heading.replaceWith(left);left.append(heading,cs);rhs.append(cl);view.dataset.run="1";
+      const nb=add("bar");nb.append(el("div","nb"));const td=add("day");td.append(el("div","today"));
+      const row=add("stats");for(const [k,n] of [["t-raids","Raids"],["t-gems","Gems"],["t-avg","Average raid"],["t-run","Running"]])row.append(n,stats(k));
+      if(S.plan){const m=add("message"),t=el("span","",text("plan-line"));t.dataset.stat="plan-line";m.append(el("b","",planLook.L().next+":  "),t)}
+      queueMicrotask(()=>{if(S){nowBar(S);paintToday(S)}});
     }else if(page==="dash"){
       setup((S.profile||"Default")+" profile",running?text("statustext"):"Ready to play?","Choose a mode","Health checks   /   Live log   /   Stats",
         raids[raid]+"  ·  "+label("main_team")+"  ·  "+chest,"Start "+modes[mode],()=>launch(mode),key(keys[mode]),"Session details");
@@ -4237,7 +4318,7 @@ const edition = (() => {
         const b=box(tiles,"",()=>{mode=k;draw()},mode===k);b.classList.add("ed-mode");
         const i=icon(ic);i.append(el("i","",key(keys[k])));b.append(i,el("b","",modes[k]),el("small","",desc));
       }
-      const row=add("stats");for(const [k,n] of [["t-raids","Raids"],["t-gems","Gems"],["t-geto","Geto"],["t-run","Runtime"]])row.append(n,stats(k));
+      const row=add("stats");for(const [k,n] of [["t-raids","Raids"],["t-gems","Gems"],["t-avg","Average raid"],["t-run","Running"]])row.append(n,stats(k));
       if(S.plan){const m=add("message"),t=el("span","",text("plan-line"));t.dataset.stat="plan-line";m.append(el("b","",planLook.L().next+":  "),t)}
     }else if(page==="raid"){
       setup("Selected raid",raids[raid],"Raid setup","Tier   /   Teams   /   Path editor",chest+"  ·  "+label("main_team"),"Start My plan",()=>launch("autoraid"),key("autoraid"));
@@ -4252,16 +4333,21 @@ const edition = (() => {
       field(g,"Path",path,"ped");teamField(g,"main_team");
       const f=el("div","ed-field","Chests"),sel=el("select");sel.setAttribute("aria-label","Chests");
       for(const r of $$('input[name="chests"]'))sel.add(new Option(r.value==="both"?"Both chests":"Small chest",r.value));
-      sel.value=radio("chests");sel.onchange=()=>{$('input[name="chests"][value="'+sel.value+'"]').click();draw(true)};
+      const keepBig=$("#keep_big");                 // (v85: the third choice, two settings in one)
+      if(raid!=="holiday")sel.add(new Option("Both chests, then only Big Chests","more"));
+      sel.value=radio("chests")==="both"&&keepBig.checked&&raid!=="holiday"?"more":radio("chests");
+      sel.onchange=()=>{
+        const want=sel.value;if(want!=="small"&&raid!=="holiday"&&keepBig.checked!==(want==="more"))keepBig.click();
+        $('input[name="chests"][value="'+(want==="more"?"both":want)+'"]').click();draw(true)};
       f.append(sel);g.append(f);teamField(g,"loot_team");
-      if(on("auto_raid_game")&&(raid==="holiday"||on("holiday_first")))
+      if(on("holiday_game")&&(raid==="holiday"||on("holiday_first")))
         body.append(el("div","holiday-auto-note","Holiday Auto Raid keeps one win. Loot team and Coin Farm are off."));
     }else if(page==="queue"){
       const preset=Object.values(QPRESETS).find(p=>JSON.stringify(p.steps)===JSON.stringify(qsteps));
       setup(preset?"Selected preset":"Current queue",preset?.name||"Queue","Your queue",S.cfg.queue_private_available?"Rejoin between steps   /   Bosses during farming":"Bosses during farming",
         qsteps.length+" steps  ·  Repeats until you stop","Start Queue",()=>launch("queue"),key("queue"),"Queue options");
       rhs.append(button("Change preset",more("q-presets"),"ed-edit"),button("+ Add a step",more("q-raids"),"ed-edit"));
-      qsteps.slice(0,4).forEach((s,i)=>line(S.defense_progress && S.queue.i===i ? S.defense_progress : stepName(s),s.type==="geto"?"Travel to Curse City, defeat Geto and claim rewards.":s.type==="president"?"Ride to him in Desert Race, defeat him and open his chest.":"",button("Edit",more("qlist")),i+1));
+      qsteps.slice(0,4).forEach((s,i)=>line(S.defense_progress && S.queue.i===i ? S.defense_progress : stepName(s),s.type==="geto"?"Travel to Curse City, defeat Geto and claim rewards.":s.type==="president"?"Ride to him in Desert Race, defeat him and open his chest.":s.type==="dungeon"?"Every chest, then the boss. Settings on the Dungeons page.":"",button("Edit",more("qlist")),i+1));
       if(S.plan&&qsteps.length){const m=add("message"),t=el("span","",text("plan-line-q"));t.dataset.stat="plan-line-q";m.append(el("b","",planLook.L().next+":  "),t)}
       if(!qsteps.length)line("No steps yet","Choose a preset or add a step.",button("Presets",more("q-presets")));
       if(qsteps.length>4)line("+"+(qsteps.length-4)+" more steps","",button("Show all",more("qlist")));
@@ -4322,6 +4408,7 @@ const edition = (() => {
       line("Equip Horse Race and turn on Auto Sprint","Set up Auto Rejoin to continue after a disconnect.",null,1);
       line((shortcut||"Start Defense")+" from the lobby","Travel to Endless and play solo. Press the same key again to stop.",null,2);
       line(key("raid")+" inside Endless","Take over your current run and keep playing. Press again to stop.",null,3);
+      line("Team","A team only for Defense. Off is your Main team, and it comes back before anything else.",choose("defense_team","Team for Defense"));
       line("Defense path","Possibly 25 keeps Auto Attack on at spawn after the hunts on Waves 20 and 25. The usual route resumes on Waves 21 and 26.",choose("defense_path","Defense path"));
       line("Use Defense card priority","Reinforcements first for Center. Turn this on to choose later cards in order. Off keeps the usual guard priority.",toggle("defense_priority_on","Use Defense card priority"));
       if(on("defense_priority_on"))defenseRows((name,help,n)=>line(name,help,null,n),()=>draw(true));
@@ -4333,11 +4420,11 @@ const edition = (() => {
       msg.querySelector("span").dataset.stat="";delete msg.querySelector("span").dataset.stat;
       const g=add("grid");field(g,"Rank","dungeon_rank");
       const f=el("div","ed-field"),n=el("input","in num");n.inputMode="numeric";n.value=val("dungeon_runs");n.disabled=id("dungeon_runs").disabled;
-      n.setAttribute("aria-label","Runs a day, 0 = no limit");n.onchange=()=>forward(id("dungeon_runs"),n.value);f.append(el("span","","Runs a day (0 = no limit)"),n);g.append(f);
+      n.setAttribute("aria-label","Runs a day, 0 = no limit");n.onchange=()=>forward(id("dungeon_runs"),n.value);f.append(el("span","","Runs a day (0 = no limit)"),n);g.append(f);field(g,"Team","dungeon_team");
       line("Red Gate only","A dungeon without a Red Gate is left right away. By itself with 2 keys or less, and when today's runs or full rewards are used up.",toggle("dungeon_redgate","Red Gate only"));
       line("Doing",text("dg-step"),null).querySelector("small").dataset.stat="dg-step";
       const row=add("stats");for(const [k,n] of [["dg-mode","Plays"],["dg-rooms","Areas"],["dg-chests","Chests"],["dg-keys","Keys"],["dg-left","Full rewards left"],["dg-won","Cleared / lost"],["dg-crystals","Rift Crystals"],["dg-avg","One run"],["dg-gates","Red Gates / left again"]])row.append(n,stats(k));
-      add("message").textContent="Your Main team plays. You need a mount. 3 losses in a row: one rank lower.";
+      add("message").textContent=(val("dungeon_team")==="0"?"Your Main team plays. ":"Team "+val("dungeon_team")+" plays, then your Main team comes back. ")+"You need a mount. 3 losses in a row: one rank lower.";
     }else if(page==="tower"){
       setup("Daily challenge","Elemental Tower","Tower setup","Holiday Raid order   /   Claims","Claims left  ·  "+text("tw-left"),"Run tower now",()=>$("#tw-now").click());
       rhs.append("Play when claims are left",toggle("tower_on","Play when claims are left"));
@@ -4408,7 +4495,7 @@ poll();
 (function () {
   const svg = (inner, cls, size) => '<svg' + (cls ? ' class="' + cls + '"' : "") + ' width="' + (size || 22) + '" height="' + (size || 22) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + "</svg>";
   // side menu: three groups
-  for (const [text, before] of [["RUN", "dash"], ["SET UP", "raid"], ["SYSTEM", "rejoin"]]) $("#navs").insertBefore(el("div", "navcap", text), $('.nav[data-page="' + before + '"]'));
+  for (const [text, before] of [["RUN", "dash"], ["SET UP", "teams"], ["SYSTEM", "rejoin"]]) $("#navs").insertBefore(el("div", "navcap", text), $('.nav[data-page="' + before + '"]'));
   // page titles: an icon tile
   for (const [k] of PAGES) { const h = $("#p-" + k + ">h1"); if (h) { const s = el("span", "pico"); s.innerHTML = svg(ICON[k]); h.prepend(s); } }
   // the "now" card, first thing on the dashboard
@@ -4418,22 +4505,23 @@ poll();
     '<div class="hsub">The keys work from any window. While it runs, the macro uses your keyboard and mouse: leave the PC alone.</div></div>' +
     '<div class="hl" id="hero-run" hidden><div style="display:flex;align-items:center;gap:10px"><span class="hchip run" id="h-chip"><i></i><span id="h-chiptext">Running</span></span><span class="heye" id="h-eye"></span></div>' +
     '<h1><span id="h-title"></span><small id="h-title2"></small></h1>' +
-    '<svg class="orbit" id="orbit" viewBox="0 0 600 92" role="img" aria-label="Stage progress"><defs><linearGradient id="og" x1="0" y1="0" x2="1" y2="0"><stop offset="0" style="stop-color:var(--acc2)"/><stop offset="1" style="stop-color:var(--acc)"/></linearGradient></defs>' +
-    '<path class="o-line" id="o-line" d="M20 52 Q300 4 580 52"/><path class="o-prog" id="o-prog" d="M20 52 Q300 4 580 52" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/>' +
-    [0, 1, 2, 3].map(() => '<g class="o-node"><circle class="p" r="9"/><circle class="n" r="9"/><text class="l" text-anchor="middle"></text><text class="s" text-anchor="middle"></text></g>').join("") + "</svg>" +
-    '<div class="hsub" id="h-sub"></div></div>' +
-    '<div class="hr" id="hero-clock" hidden><div class="heye" id="h-clockcap"></div><div class="hclock" id="h-clock"></div><div class="hsub" id="h-clocksub"></div></div>';
+    '<div class="hnow" id="h-sub"></div></div>' +
+    '<div class="hr" id="hero-clock" hidden><div class="heye" id="h-clockcap"></div><div class="hclock" id="h-clock"></div><div class="hsub" id="h-clocksub"></div></div>' +
+    '<div class="nb" id="h-bar" role="img" hidden></div>';
   const dash = $("#p-dash"); dash.insertBefore(hero, dash.firstChild);
   const starts = $(".starts"), oldCard = starts.closest(".card"); $("#h-starts").replaceWith(starts); oldCard.remove();
   const GO = { queue: [ICON.queue, "Your loop of steps"], raid: [ICON.raid, "You start the raid, the macro plays it"], autoraid: [ICON.plan, "Everything you switched on, in order"],
     gemtrip: [ICON.gem, "Travels to the gem farm and farms"], farm: ['<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>', "Farms where you stand"] };
   $$(".go").forEach(b => { const g = GO[b.dataset.start]; if (!g) return; b.insertAdjacentHTML("afterbegin", svg(g[0], "gi")); b.querySelector("span:not(.mono)").append(el("small", "", g[1])); });
   const od = $("#dots"); if (od) od.remove();        // (the stage dots became the orbit)
-  // the orbit: four stops placed along the curve
-  const line = $("#o-line"), L = line.getTotalLength(), F = [0.08, 0.36, 0.64, 0.92], NAMES = ["Stage 1", "Stage 2", "Stage 3", "Boss"];
-  $$("#orbit .o-node").forEach((g, i) => { const p = line.getPointAtLength(F[i] * L);
-    g.querySelectorAll("circle").forEach(c => { c.setAttribute("cx", p.x); c.setAttribute("cy", p.y); });
-    const l = g.querySelector(".l"), s = g.querySelector(".s"); l.setAttribute("x", p.x); l.setAttribute("y", p.y + 26); l.textContent = NAMES[i]; s.setAttribute("x", p.x); s.setAttribute("y", p.y + 40); });
+  // v85: under it: what is done today, then two columns: numbers and the log, what comes next
+  { const today = el("div", "card today"); today.id = "today"; hero.after(today);
+    const cols = el("div", "dcols"), a = el("div"), b = el("div"), up = el("div", "card pl-next"); up.id = "dash-next"; cols.id = "dcols"; today.after(cols);
+    const old = $("#p-dash .cols"), health = $("#health").closest(".card"), qcard = $("#dashq").closest(".card"), more = el("details", "card"), sum = el("summary", "", "All numbers"); more.id = "dash-more"; health.id = "hcard"; qcard.className = "qk";
+    a.append($("#p-dash .tiles"), $("#logcard")); more.append(sum, $("#strip")); b.append(up, health, more); cols.append(a, b); qcard.hidden = true; more.append(qcard); old.remove();
+    const geto = $("#t-geto").closest(".tile"); geto.id = "t-geto-tile"; const av = el("div", "tile"); av.innerHTML = '<div class="cap"><span>Average raid</span></div><div class="big" id="t-avg">-</div><div class="sub" id="t-avg-sub"></div>'; geto.after(av);
+    for (const [id, t] of [["t-raids", "Raids"], ["t-gems", "Gems"], ["t-run", "Running"]]) $("#" + id).closest(".tile").querySelector(".cap span").textContent = t;
+  }
   // small charts in the number tiles
   const tiles = $$(".tiles .tile"), viz = id => { const v = el("div", "viz"); v.id = id; v.setAttribute("aria-hidden", "true"); return v; };
   tiles[0].append(viz("viz-raids")); tiles[1].append(viz("viz-gems")); tiles[2].append(viz("viz-geto")); $("#viz-geto").innerHTML = '<div class="vbar"><b style="width:0"></b></div>';
@@ -4546,7 +4634,7 @@ const simpleFeed=(()=>{
  brief.id="short-log";brief.setAttribute("role","log");brief.setAttribute("aria-live","off");bar.id="log-controls";f.id="logf";
  const buttons=[], history=[];
  let view="all",lang="",lastStats=null;
- try{if(localStorage.getItem("xr-simple")==="on")view="simple"}catch(_){}
+ view="simple";try{view=localStorage.getItem("xr-log")||(localStorage.getItem("xr-simple")==="off"?"all":view);localStorage.setItem("xr-log",view)}catch(_){}
  try{lang=localStorage.getItem("xr-simple-lang")||""}catch(e){}
  const pt=()=> (lang||wlLang)==="pt";
  const renderRow=e=>el("div",e.kind,pt()?e.pt:e.en);
@@ -4567,7 +4655,7 @@ const simpleFeed=(()=>{
  }
  for(const [key,en,ptLabel] of [["simple","Simple","Simples"],["all","Everything","Tudo"],["raids","Raids","Incursões"],["bad","Problems","Problemas"]]){
   const b=el("button");b.type="button";buttons.push([key,b,en,ptLabel]);f.append(b);
-  b.onclick=()=>{view=key;try{localStorage.setItem("xr-simple",key==="simple"?"on":"off")}catch(_){}card.dataset.view=key;box.dataset.f=key;labels()};
+  b.onclick=()=>{view=key;try{localStorage.setItem("xr-log",key)}catch(_){}card.dataset.view=key;box.dataset.f=key;labels()};
  }
  locale.type="button";locale.onclick=()=>{lang=pt()?"en":"pt";try{localStorage.setItem("xr-simple-lang",lang)}catch(e){} labels()};
  bar.append(f,locale);box.before(bar,brief);card.dataset.view=view;box.dataset.f=view;labels();
@@ -4618,7 +4706,44 @@ function playingText(s) {                                  // Curse City: the pa
     : p.state === "done" ? "all " + p.of + " parts played" : p.state === "boss" ? "Boss part" : "";
   return (s.stage == null ? " " : "") + "Path: " + p.path + (part ? " · " + part : "");
 }
+// v85: how far it is: a bar with the raid's 7 rooms and its boss, or one bar for a dungeon, the tower, the Holiday Raid. Returns the words over it.
+const roomMost = { room: 0, most: 0 };
+const thou = v => String(v).replace(/\d{4,}/g, m => Number(m).toLocaleString("en-US"));
+const NOW_W = {
+  en: { wait: "Waiting for the raid to start", chests: "Opening the chests", boss: "Fighting the boss", room: (a, b) => "Room " + a + " of " + b, left: x => x + (x === 1 ? " enemy left" : " enemies left"), clear: "cleared", floor: (a, b) => "Floor " + a + (b < 50 ? " of " + b : ""), raid: (a, b) => "Raid " + a + " of " + b, r: "Room", b: "Boss", again: "The game is opened again. Then the macro goes on by itself." },
+  pt: { wait: "Esperando a raid começar", chests: "Abrindo os baús", boss: "Lutando contra o chefe", room: (a, b) => "Sala " + a + " de " + b, left: x => x + (x === 1 ? " inimigo restante" : " inimigos restantes"), clear: "limpa", floor: (a, b) => "Andar " + a + (b < 50 ? " de " + b : ""), raid: (a, b) => "Raid " + a + " de " + b, r: "Sala", b: "Chefe", again: "O jogo é aberto de novo. Depois o macro continua sozinho." }
+};
+function nowBar(s) {
+  const n = s.now, ok = n && s.status !== "rejoin" && (n.at != null || n.what === "raid"); let t = n && n.step ? n.step : ""; if (n && n.what === "raid") { if (n.at !== roomMost.room) { roomMost.room = n.at; roomMost.most = 0; } if (n.left != null) roomMost.most = Math.max(roomMost.most, n.left); }
+  for (const box of $$(".nb")) { box.hidden = !ok; if (ok) t = barIn(box, n); } return t;
+}
+function barIn(box, n) {
+  const w = NOW_W[window.planLook ? planLook.lang() : "en"];
+  if (n.what === "raid") {
+    if (box.dataset.k !== "raid") { box.dataset.k = "raid"; box.className = "nb"; box.replaceChildren(...[...Array(n.of + 1)].map(() => { const g = el("div", "sg"); g.append(el("i"), el("span")); return g; })); }
+    [...box.children].forEach((g, i) => { const k = i + 1, boss = k === n.of + 1; g.className = "sg" + (n.at == null ? "" : k < n.at ? " d" : k === n.at ? " n" : ""); setText(g.lastChild, boss ? w.b : k === n.at ? w.r + " " + k : String(k));
+      g.firstChild.style.setProperty("--p", k === n.at ? (boss ? (n.chests ? 100 : 45) : roomMost.most ? Math.round((1 - n.left / roomMost.most) * 100) : 12) + "%" : ""); });
+    const t = n.at == null ? w.wait : n.at > n.of ? (n.chests ? w.chests : w.boss) : w.room(n.at, n.of) + (n.left ? " · " + w.left(n.left) : n.left === 0 ? " · " + w.clear : ""); box.setAttribute("aria-label", t); return t;
+  }
+  if (box.dataset.k !== "one") { box.dataset.k = "one"; box.className = "nb one"; const g = el("div", "sg n"); g.append(el("i")); box.replaceChildren(g, el("small")); }
+  box.firstChild.firstChild.style.setProperty("--p", Math.max(2, Math.min(100, Math.round(n.at / Math.max(1, n.of) * 100))) + "%"); setText(box.lastChild, n.at + " / " + n.of);
+  const t = n.what === "tower" ? w.floor(n.at, n.of) : n.what === "holiday" ? (n.raid ? w.raid(n.raid, n.raids) + " · " : "") + w.room(n.at, n.of) + (n.left ? " · " + w.left(n.left) : "") : w.room(n.at, n.of) + (n.step ? " · " + n.step : "");
+  box.setAttribute("aria-label", t); return t;
+}
+function paintToday(s) { for (const box of $$(".today")) todayIn(box, s); }
+function todayIn(box, s) {                    // what is done today, one small bar for each thing that is switched on on My plan
+  const rows = s.plan ? s.plan.rows.filter(x => x.on && ["dungeon", "holiday", "tower", "raids", "defense"].includes(x.key) && !(x.key === "defense" && !x.most)) : [];
+  box.hidden = !rows.length; const sig = rows.map(x => x.key).join() + planLook.lang();
+  if (box.dataset.sig !== sig) { box.dataset.sig = sig; box.replaceChildren(...rows.map(x => { const c = el("div"), ic = el("span"), bar = el("span", "bar"); ic.className = "ic"; ic.innerHTML = planLook.pic(x.key); bar.append(el("i")); c.append(ic, el("b", "", { holiday: "Holiday", tower: "Tower", defense: planLook.lang() === "pt" ? "Defense" : "Defense" }[x.key] || planLook.name(x.key)), el("span", "q"), bar); return c; })); }
+  rows.forEach((x, i) => { const of = x.key === "tower" ? Math.min(3, x.teams.length || 3) : x.key === "defense" ? x.most : x.of - (x.key === "holiday" ? x.keep || 0 : 0), left = x.key === "defense" ? x.left : x.key === "raids" ? (x.known == null ? 60 : x.known) : x.left, done = Math.max(0, of - left), full = x.left <= 0 && !x.again, c = box.children[i], q = c.querySelector(".q");
+    setText(q, full ? "✓" : done + "/" + of); c.title = planLook.name(x.key) + ": " + (full ? of : done) + " / " + of; q.className = "q" + (full ? " ok" : ""); c.querySelector(".bar i").style.width = (full ? 100 : Math.round(done / of * 100)) + "%"; });
+}
 function paintV2(s) {
+  if (window.planLook) paintToday(s);
+  if (s.gems.gained) setText("t-gems", thou(s.gems.gained).replace(/^(?=\d)/, "+")); if (s.gems.rate && s.gems.rate !== "-") setText("t-gems-sub", thou(s.gems.rate) + " / hour");
+  { const r = s.since == null ? null : s.since; setText("t-run", r == null ? "-" : r < 60 ? r + "s" : r < 3600 ? Math.floor(r / 60) + "m" : Math.floor(r / 3600) + "h " + String(Math.floor(r % 3600 / 60)).padStart(2, "0") + "m"); setText("t-run-sub", r == null ? "not started" : "since Start"); }
+  setText("t-avg", s.session && s.session.avg && s.session.avg !== "-" ? s.session.avg : s.clock.avg ? mmss(s.clock.avg) : "-"); setText("t-avg-sub", s.last ? "last one " + mmss(s.last) : "");
+  $("#hcard").hidden = ![...(s.checks || []), ...(s.health || [])].some(h => /warn|bad/.test(h.state || ""));
   const running = s.enabled || s.farming || s.busy, q = s.queue;
   if (running && !s.defense && wasRunning === false && page !== "dash" && page !== "plan") show(window.simpleView && simpleView.on() ? "plan" : "dash");     // (something was just started: show it)
   wasRunning = running;
@@ -4632,19 +4757,18 @@ function paintV2(s) {
     setText("h-eye", pn && s.plan.mode === "plan" ? "MY PLAN" : q.on && q.i != null && qs.length ? (q.auto ? (q.label || "My plan").toUpperCase() + " · STEP " : "QUEUE · STEP ") + (q.i + 1) + " OF " + qs.length : "");
     const title = s.status === "rejoin" ? "Rejoining your server" : pn && !s.enabled ? pn[0] : s.enabled ? "Raid" + (s.raid ? " in " + s.raid : "") : s.farming ? "Gem farm" : s.autoraid ? "Going into a raid"
       : s.gemtrip ? "Going to the gem spot" : q.on && q.i != null && qs[q.i] ? stepName(qs[q.i]) : s.status_text;
-    setText("h-title", (pn && s.plan.now.key === "defense" ? "" : s.defense_progress) || title); setText("h-title2", s.enabled && s.tier ? " · tier " + s.tier : "");
-    const raid = s.enabled && s.status !== "rejoin"; $("#orbit").style.display = raid ? "" : "none";
-    if (raid) {
-      $$("#orbit .o-node").forEach((g, i) => { g.setAttribute("class", "o-node" + (s.stage == null ? "" : i < s.stage ? " o-done" : i === s.stage ? " o-now" : ""));
-        setText(g.querySelector(".s"), i === s.stage ? (i === 3 ? "then the chests" : s.area ? "area " + s.area[0] + " of " + s.area[1] : "") : ""); });
-      $("#o-prog").setAttribute("stroke-dashoffset", s.stage == null ? 100 : 100 - [8, 36, 64, 92][s.stage]);
-    }
-    setText("h-sub", s.defense ? s.defense_step : s.farming && s.farm ? (s.farm.afk ? (s.farm.boss || "Gem farm") + ": standing at the boss, auto attack on." : s.farm.camps + " camps done · " + s.farm.resets + " reset trips") : raid ? (s.stage == null ? "Waiting for the raid to start." : "") + playingText(s) : pn ? pn[1] : "");
+    setText("h-title", (pn && s.plan.now.key === "defense" ? "" : s.defense_progress) || (s.enabled && s.raid && s.status !== "rejoin" ? s.raid : title)); setText("h-title2", s.status === "rejoin" ? "" : s.enabled && s.tier ? " · Tier " + s.tier : s.now && s.now.what === "dungeon" ? " · " + s.now.rank + "-Rank" : s.now && s.now.what === "tower" && s.now.team ? " · Team " + s.now.team : s.now && s.now.what === "holiday" ? " · Tier " + s.now.tier : "");
+    const raid = s.enabled && s.status !== "rejoin", far = nowBar(s);
+    if (pn && pn[1]) pn[1] = pn[1][0].toUpperCase() + pn[1].slice(1);
+    setText("h-sub", s.status === "rejoin" ? NOW_W[window.planLook ? planLook.lang() : "en"].again : far ? far : s.defense ? s.defense_step : s.farming && s.farm ? (s.farm.afk ? (s.farm.boss || "Gem farm") + ": standing at the boss, auto attack on." : s.farm.camps + " camps done · " + s.farm.resets + " reset trips") : raid ? (s.stage == null ? "Waiting for the raid to start." : "") + playingText(s) : pn ? pn[1] : "");
   }
-  const ck = $("#hero-clock"), raidClock = s.enabled && s.clock.raid != null, farmClock = running && s.gems.gained;
-  ck.hidden = !(raidClock || farmClock);
-  if (raidClock) { setText("h-clockcap", "THIS RAID"); setText("h-clock", mmss(s.clock.raid)); setText("h-clocksub", s.clock.avg ? "your average is " + mmss(s.clock.avg) : ""); }
-  else if (farmClock) { setText("h-clockcap", "GEMS THIS SESSION"); setText("h-clock", s.gems.gained); setText("h-clocksub", s.gems.rate && s.gems.rate !== "-" ? s.gems.rate + " per hour" : ""); }
+  if (!running) $("#h-bar").hidden = true;
+  const dunClock = running && s.now && s.now.what === "dungeon" && s.now.secs != null;
+  const ck = $("#hero-clock"), raidClock = s.enabled && s.clock.raid != null, farmClock = running && s.gems.gained && !(s.now && s.now.what !== "raid");
+  ck.hidden = s.status === "rejoin" || !(raidClock || farmClock || dunClock); if (ck.hidden) { setText("h-clock", ""); setText("h-clocksub", ""); }
+  if (dunClock) { setText("h-clockcap", "THIS DUNGEON"); setText("h-clock", mmss(s.now.secs)); setText("h-clocksub", s.now.avg ? "average " + mmss(s.now.avg) : ""); }
+  else if (raidClock) { setText("h-clockcap", "THIS RAID"); setText("h-clock", mmss(s.clock.raid)); setText("h-clocksub", s.clock.avg ? "average " + mmss(s.clock.avg) + (s.clock.avg > s.clock.raid + 5 ? " · about " + mmss(s.clock.avg - s.clock.raid) + " left" : "") : ""); }
+  else if (farmClock) { setText("h-clockcap", "GEMS THIS SESSION"); setText("h-clock", thou(s.gems.gained)); setText("h-clocksub", s.gems.rate && s.gems.rate !== "-" ? thou(s.gems.rate) + " per hour" : ""); }
   // small charts
   const vr = $("#viz-raids"); if (vr.dataset.sig !== s.hist.raids) { vr.dataset.sig = s.hist.raids; vr.textContent = ""; for (const c of s.hist.raids.slice(-13)) vr.append(el("i", c === "l" ? "l" : "")); }
   const vg = $("#viz-gems"), gs = s.hist.gems, gsig = gs.join();
@@ -4674,21 +4798,22 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
       title: "My plan", lead: "Switch on what you want, click a line to change it. Then press Start, or {S} in the game. {S} again stops it, {P} pauses it.",
       now: "Now", next: "Up next", start: "Start", stop: "Stop", h: "Your plan", mon: "PT",
       help: "This is what Start (F4) plays, from top to bottom, all day and night. When everything is done it farms gems (or plays More dungeons), and goes to your bosses every time they are back. At {R} the list starts again from the top. Every change saves by itself, also while it runs.",
+      willH: "what Start would do", tmLead: "Team 1 to 10 are the rows of the game's Teams panel (Champions, then Teams).", tmMine: "My teams", tmRaids: "A team of its own", tmRaidsD: "Off = your Main team. The macro switches there and back by itself.", tmMain: "You fight with it. It comes back after chests, farming and everything below.", tmLoot: "Goes on just before a chest is opened.", tmVan: "For raids that don't let your team in.", tmGem: "Goes on for the gem farm.", tmTower: "3 runs a day, each with other champions: each plays only once.", tmGemN: "Gem farm",
       queue: "Your Queue is running. The switches here are for F4.", idle: "Nothing is running", idle2: "Up next shows what Start would do.", idleQ: "Up next shows what F5 would do.", otherQ: "Up next shows what is running now.", none: "Add a step below.", paused: "Paused",
-      n: { tower: "Elemental Tower", holiday: "Holiday Raid", raids: "Raids", defense: "Defense Mode", president: "The President", geto: "Geto", gems: "Gem farm", dungeon: "Dungeons", gates: "More dungeons", refill: "New day", again: "From the top again", rejoin: "Reconnecting", start: "Getting ready" },
+      n: { tower: "Elemental Tower", holiday: "Holiday Raid", raids: "Raids", defense: "Defense Mode", president: "The President", geto: "Geto", gems: "Gem farm", big: "Big Chests", dungeon: "Dungeons", gates: "More dungeons", refill: "New day", again: "From the top again", rejoin: "Reconnecting", start: "Getting ready" },
       raidOf: (a, b) => "raid " + a + " of " + b, floor: (tm, f, o) => "team " + tm + ", floor " + f + (o < 50 ? " of " + o : ""), chests: (a, b) => a + " of " + b + " Small Chests left",
       run: (a, b) => "run " + a + (b ? " of " + b : "") + " today", way: "on the way to him", until: x => "until about " + x, tier: x => "Tier " + x,
       wins: x => x + (x === 1 ? " win left" : " wins left"), claims: x => x + (x === 1 ? " claim left" : " claims left"), raidsN: x => x + (x === 1 ? " raid" : " raids"), runs: x => x + (x === 1 ? " run" : " runs"), min: x => x + " min",
       wth: a => "+ " + a.join(" and ") + (a.length > 1 ? " every time they are back" : " every time he is back"), refillS: "everything starts again",
       in: x => "in " + x, soon: "now", about: x => "in about " + x,
       ends: x => "Event ends in " + x, killed: x => x + " killed", nextAt: x => "next at " + x,
-      winsDay: "25 wins a day", tierL: "Tier", known: (a, b) => a + " of " + b + " wins left", done: "done for today", fresh: "not started today", again2: x => "tries again at " + x,
+      winsDay: "25 wins a day", tierL: "Tier", known: (a, b) => a + " of " + b + " wins left", done: "done for today", fresh: "not started today", again2: x => "tries again at " + x, boostW: x => "waits for your boosts, " + x,
       claimsDay: "3 runs a day", teams: a => (a.length > 1 ? "Teams " : "Team ") + a.join(", "), noTeams: "No team picked yet", out: x => "out at floor " + x, change: "Change", pick: "Pick teams",
-      chestsDay: "until 1 Small Chest is left", macro: "The macro", game: "The game's Auto Raid", by: "Played by", raidL: "Raid",
+      chestsDay: "until 1 Small Chest is left", macro: "The macro", game: "The game's Auto Raid", by: "Played by", holGame: "Auto Raid keeps 1 win (24 of 25), opens only Small Chests, and your Loot team stays off.", raidL: "Raid",
       after: "When the raids are done", upTo: "Runs a day", noLimit: "0 = no limit", ran: x => x + (x === 1 ? " run today" : " runs today"), ranOf: (a, b) => a + " of " + b + " runs today",
       five: "Every time he is back, about every 5 minutes", thirty: "Every time he is back", back: x => "back in " + x, isBack: "he is back",
-      chestsL: "Chests", small: "Small only", both: "Big and small", runN: x => "Run " + x, team: x => "Team " + x, noRun: "none", outL: "Out at floor", outT: "At this floor the macro leaves with Forfeit and claims. The rewards go up every 10 floors: 41 is right after floor 40. 50 = play until the team loses.", bothT: "The big chest takes a raid key. Out of keys: the small one by itself.", farmTeamT: "This team goes on for the gem farm. Your Main team comes back before the next raid.", farmTeam: "Team", mainT: "Main team", pickTeam: "Pick a team for run 1", pickLater: "Its teams are picked on My plan.", ses: "This session", gemsN: x => x + " gems", raidsS: x => x + (x === 1 ? " raid" : " raids"), runs2: x => "running for " + x, teamsN: "Teams", teamsD: "The Main team fights. The Loot team opens the chests.", gFirst: "First", gThen: "Then", gAfter: "When that is done", gGems: "While farming gems", smallC: "small chest", bothC: "big and small chest", upN: x => "up to " + x + " runs a day", noMost: "no limit", other1: "Another raid",
-      defI: "0 = no limit. After that it farms gems.", dunDay: "10 with full rewards a day", dunRank: x => x + "-Rank", dunRed: "Red Gate only", dunAny: "every dungeon", dunL: "Rank", dunPlay: "Play", dunRedL: "Red Gate only (no keys)", dunAnyL: "Every dungeon (1 key each)", dunLeft: (a, b) => a + " of " + b + " left today", dunRoom: (a, b) => "area " + a + " of " + b, dunI: "The day's dungeons with full rewards come first, then everything below. A Red Gate dungeon uses no key. Red Gate only leaves the other dungeons right away, that costs nothing. You need at least 1 key to go in.", gateD: "only Red Gates, no keys", gateN: x => x + (x === 1 ? " Red Gate" : " Red Gates"), gateI: "When nothing else is left to do, it plays dungeons instead of the gem farm. Only Red Gates, so it never uses a key. They give 10% of the crystals once your full rewards are used up. The President and Geto still go first when they are back.", gemsLast: "only when no dungeon can be played", newS: "after the new day's work", est: "in: estimating...", estS: "(estimating...)", gBack: "In between, when they are back", gemsI2: "All the time that is left.", lootT: "Loot team", noLoot: "none", noVan: "No Vanguards", other: "Play another raid", restT: "If that raid can't be played", restI: "It isn't in the raid menu, or it says No Vanguards. Then the macro plays the next one here.",
+      chestsL: "Chests", small: "Small only", both: "Big and small", moreB: "Big and small, then only Big Chests", bigS: "both chests, then only Big Chests", bigD: "as long as you have raid keys", runN: x => "Run " + x, team: x => "Team " + x, noRun: "none", outL: "Out at floor", outT: "At this floor the macro leaves with Forfeit and claims. The rewards go up every 10 floors: 41 is right after floor 40. 50 = play until the team loses.", bothT: "The big chest takes a raid key. Out of keys: the small one by itself.", farmTeamT: "This team goes on for the gem farm. Your Main team comes back before the next raid.", farmTeam: "Team", mainT: "Main team", pickTeam: "Pick a team for run 1", pickLater: "Its teams are picked on My plan.", ses: "This session", gemsN: x => x + " gems", raidsS: x => x + (x === 1 ? " raid" : " raids"), runs2: x => "running for " + x, teamsN: "Teams", teamsD: "The Main team fights. The Loot team opens the chests.", gFirst: "First", gThen: "Then", gAfter: "When that is done", gGems: "While farming gems", smallC: "small chest", bothC: "big and small chest", upN: x => "up to " + x + " runs a day", noMost: "no limit", other1: "Another raid",
+      defI: "0 = no limit. After that it farms gems.", defTeamT: "A team only for Defense. Off = your Main team.", dunDay: "10 with full rewards a day", dunRank: x => x + "-Rank", dunRed: "Red Gate only", dunAny: "every dungeon", dunL: "Rank", dunPlay: "Play", dunRedL: "Red Gate only (no keys)", dunAnyL: "Every dungeon (1 key each)", dunLeft: (a, b) => a + " of " + b + " left today", dunRoom: (a, b) => "area " + a + " of " + b, gateTeam: "One team for Dungeons and More dungeons. Off = your Main team.", dunTeamT: "A team only for Dungeons, also for More dungeons. Off = your Main team.", dunI: "The day's dungeons with full rewards come first, then everything below. A Red Gate dungeon uses no key. Red Gate only leaves the other dungeons right away, that costs nothing. You need at least 1 key to go in.", gateD: "only Red Gates, no keys", gateN: x => x + (x === 1 ? " Red Gate" : " Red Gates"), gateI: "When nothing else is left to do, it plays dungeons instead of the gem farm. Only Red Gates, so it never uses a key. They give 10% of the crystals once your full rewards are used up. The President and Geto still go first when they are back.", gemsLast: "only when no dungeon can be played", newS: "after the new day's work", est: "in: estimating...", estS: "(estimating...)", gBack: "In between, when they are back", gemsI2: "All the time that is left.", lootT: "Loot team", noLoot: "none", noVan: "No Vanguards", other: "Play another raid", restT: "If that raid can't be played", restI: "It isn't in the raid menu, or it says No Vanguards. Then the macro plays the next one here.",
       bothS: "both chests", teamL: "Team", offT: "Off", teamT: "The team this raid is played with. Off = your Main team.", teamI: "Team Off = your Main team. A raid's own team goes on before that raid, and your Main team comes back after it.",
       sameT: x => "Tier " + x + " for all", upD2: x => "Move " + x + " up", dnD2: x => "Move " + x + " down", mainTip: "The team you fight with. Team 1 to 10 are the rows of the game's Teams panel.", lootTip: "It goes on just before a chest is opened. Then your Main team comes back.", noVanT: "Some raids say No Vanguards. Then the macro plays another raid, or switches to the team you pick here (one without a Vanguard).", main1: x => "Main team " + x, loot1: x => x ? "Loot team " + x : "no Loot team", van1: x => "No Vanguards: " + (x ? "team " + x : "another raid"),
       fill: "All the time that is left", farm: "Farm", perH: x => x + " gems an hour", stay: "Waits on the results screen for new raids", gemsI: "Farm gems instead", upD: "Play it before", on: "on", off: "off", nowB: "now", dash: "Open My plan"
@@ -4697,21 +4822,22 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
       title: "Meu plano", lead: "Ligue o que quiser, clique numa linha para mudar. Depois aperte Start, ou {S} no jogo. {S} de novo para, {P} pausa.",
       now: "Agora", next: "A seguir", start: "Iniciar", stop: "Parar", h: "Seu plano", mon: "EN",
       help: "É isto que Iniciar (F4) joga, de cima para baixo, dia e noite. Quando tudo termina, ele farma gemas (ou joga Mais dungeons) e vai até os seus chefes sempre que eles voltam. Às {R} a lista começa de novo do início. Cada mudança é salva sozinha, mesmo com o macro rodando.",
+      willH: "o que Start faria", tmLead: "Time 1 a 10 são as linhas do painel Teams do jogo (Champions, depois Teams).", tmMine: "Meus times", tmRaids: "Um time próprio", tmRaidsD: "Desligado = seu time principal. O macro troca e volta sozinho.", tmMain: "Você luta com ele. Ele volta depois dos baús, do farm e de tudo abaixo.", tmLoot: "Entra logo antes de abrir um baú.", tmVan: "Para raids que não deixam seu time entrar.", tmGem: "Entra para o farm de gemas.", tmTower: "3 partidas por dia, cada uma com outros campeões.", tmGemN: "Farm de gemas",
       queue: "Sua Fila (Queue) está rodando. As opções aqui são para o F4.", idle: "Nada está rodando", idle2: "A seguir mostra o que Start faria.", idleQ: "A seguir mostra o que o F5 faria.", otherQ: "A seguir mostra o que está rodando agora.", none: "Adicione um passo abaixo.", paused: "Pausado",
-      n: { tower: "Elemental Tower", holiday: "Holiday Raid", raids: "Raids", defense: "Defense Mode", president: "The President", geto: "Geto", gems: "Farm de gemas", dungeon: "Dungeons", gates: "Mais dungeons", refill: "Novo dia", again: "Do início outra vez", rejoin: "Reconectando", start: "Preparando" },
+      n: { tower: "Elemental Tower", holiday: "Holiday Raid", raids: "Raids", defense: "Defense Mode", president: "The President", geto: "Geto", gems: "Farm de gemas", big: "Baús grandes", dungeon: "Dungeons", gates: "Mais dungeons", refill: "Novo dia", again: "Do início outra vez", rejoin: "Reconectando", start: "Preparando" },
       raidOf: (a, b) => "raid " + a + " de " + b, floor: (tm, f, o) => "time " + tm + ", andar " + f + (o < 50 ? " de " + o : ""), chests: (a, b) => a + " de " + b + " Small Chests restantes",
       run: (a, b) => "partida " + a + (b ? " de " + b : "") + " hoje", way: "indo até ele", until: x => "até cerca de " + x, tier: x => "Tier " + x,
       wins: x => x + (x === 1 ? " vitória restante" : " vitórias restantes"), claims: x => x + (x === 1 ? " resgate restante" : " resgates restantes"), raidsN: x => x + (x === 1 ? " raid" : " raids"), runs: x => x + (x === 1 ? " partida" : " partidas"), min: x => x + " min",
       wth: a => "+ " + a.join(" e ") + (a.length > 1 ? " sempre que eles voltam" : " sempre que ele volta"), refillS: "tudo começa de novo",
       in: x => "em " + x, soon: "agora", about: x => "em cerca de " + x,
       ends: x => "O evento acaba em " + x, killed: x => x + (x === 1 ? " derrotado" : " derrotados"), nextAt: x => "próximo às " + x,
-      winsDay: "25 vitórias por dia", tierL: "Tier", known: (a, b) => a + " de " + b + " vitórias restantes", done: "feito por hoje", fresh: "não começou hoje", again2: x => "tenta de novo às " + x,
+      winsDay: "25 vitórias por dia", tierL: "Tier", known: (a, b) => a + " de " + b + " vitórias restantes", done: "feito por hoje", fresh: "não começou hoje", again2: x => "tenta de novo às " + x, boostW: x => "espera seus boosts, " + x,
       claimsDay: "3 partidas por dia", teams: a => (a.length > 1 ? "Times " : "Time ") + a.join(", "), noTeams: "Nenhum time escolhido", out: x => "sai no andar " + x, change: "Mudar", pick: "Escolher times",
-      chestsDay: "até restar 1 Small Chest", macro: "O macro", game: "O Auto Raid do jogo", by: "Quem joga", raidL: "Raid",
+      chestsDay: "até restar 1 Small Chest", macro: "O macro", game: "O Auto Raid do jogo", by: "Quem joga", holGame: "O Auto Raid guarda 1 vitória (24 de 25), abre só os Small Chests, e seu time de loot não entra.", raidL: "Raid",
       after: "Quando as raids terminam", upTo: "Partidas por dia", noLimit: "0 = sem limite", ran: x => x + (x === 1 ? " partida hoje" : " partidas hoje"), ranOf: (a, b) => a + " de " + b + " partidas hoje",
       five: "Sempre que ele volta, a cada 5 minutos mais ou menos", thirty: "Sempre que ele volta", back: x => "volta em " + x, isBack: "ele voltou",
-      chestsL: "Baús", small: "Só o pequeno", both: "Grande e pequeno", runN: x => x + "ª partida", team: x => "Time " + x, noRun: "nenhum", outL: "Sair no andar", outT: "Neste andar o macro sai com Forfeit e resgata. As recompensas sobem a cada 10 andares: 41 é logo depois do andar 40. 50 = jogar até o time perder.", bothT: "O baú grande gasta uma raid key. Sem keys: abre só o pequeno, sozinho.", farmTeamT: "Este time entra no farm de gemas. O time principal volta antes da próxima raid.", farmTeam: "Time", mainT: "Time principal", pickTeam: "Escolha um time para a 1ª partida", pickLater: "Os times são escolhidos no My plan.", ses: "Nesta sessão", gemsN: x => x + " gemas", raidsS: x => x + (x === 1 ? " raid" : " raids"), runs2: x => "rodando há " + x, teamsN: "Times", teamsD: "O time principal luta. O time de loot abre os baús.", gFirst: "Primeiro", gThen: "Depois", gAfter: "Quando isso termina", gGems: "Durante o farm de gemas", smallC: "baú pequeno", bothC: "baú grande e pequeno", upN: x => "até " + x + " partidas por dia", noMost: "sem limite", other1: "Outra raid",
-      defI: "0 = sem limite. Depois disso ele farma gemas.", dunDay: "10 com recompensa completa por dia", dunRank: x => "Rank " + x, dunRed: "só Red Gate", dunAny: "todas as dungeons", dunL: "Rank", dunPlay: "Jogar", dunRedL: "Só Red Gate (sem chaves)", dunAnyL: "Todas (1 chave cada)", dunLeft: (a, b) => "faltam " + a + " de " + b + " hoje", dunRoom: (a, b) => "área " + a + " de " + b, dunI: "As dungeons do dia com recompensa completa vêm primeiro, depois tudo o que está abaixo. Uma dungeon com Red Gate não gasta chave. Só Red Gate sai das outras na hora, isso não custa nada. Você precisa de pelo menos 1 chave para entrar.", gateD: "só Red Gate, sem chaves", gateN: x => x + (x === 1 ? " Red Gate" : " Red Gates"), gateI: "Quando não sobra mais nada para fazer, ele joga dungeons em vez do farm de gemas. Só Red Gate, então nunca gasta chave. Elas dão 10% dos cristais depois que suas recompensas completas acabam. The President e Geto continuam indo primeiro quando voltam.", gemsLast: "só quando não dá para jogar dungeon", newS: "depois do trabalho do novo dia", est: "em: estimando...", estS: "(estimando...)", gBack: "No meio, quando eles voltam", gemsI2: "Todo o tempo que sobra.", lootT: "Time de loot", noLoot: "nenhum", noVan: "No Vanguards", other: "Jogar outra raid", restT: "Se essa raid não puder ser jogada", restI: "Ela não está no menu de raids, ou diz No Vanguards. Então o macro joga a próxima daqui.",
+      chestsL: "Baús", small: "Só o pequeno", both: "Grande e pequeno", moreB: "Grande e pequeno, depois só os grandes", bigS: "os dois baús, depois só os grandes", bigD: "enquanto você tiver raid keys", runN: x => x + "ª partida", team: x => "Time " + x, noRun: "nenhum", outL: "Sair no andar", outT: "Neste andar o macro sai com Forfeit e resgata. As recompensas sobem a cada 10 andares: 41 é logo depois do andar 40. 50 = jogar até o time perder.", bothT: "O baú grande gasta uma raid key. Sem keys: abre só o pequeno, sozinho.", farmTeamT: "Este time entra no farm de gemas. O time principal volta antes da próxima raid.", farmTeam: "Time", mainT: "Time principal", pickTeam: "Escolha um time para a 1ª partida", pickLater: "Os times são escolhidos no My plan.", ses: "Nesta sessão", gemsN: x => x + " gemas", raidsS: x => x + (x === 1 ? " raid" : " raids"), runs2: x => "rodando há " + x, teamsN: "Times", teamsD: "O time principal luta. O time de loot abre os baús.", gFirst: "Primeiro", gThen: "Depois", gAfter: "Quando isso termina", gGems: "Durante o farm de gemas", smallC: "baú pequeno", bothC: "baú grande e pequeno", upN: x => "até " + x + " partidas por dia", noMost: "sem limite", other1: "Outra raid",
+      defI: "0 = sem limite. Depois disso ele farma gemas.", defTeamT: "Um time só para a Defense. Desligado = seu time principal.", dunDay: "10 com recompensa completa por dia", dunRank: x => "Rank " + x, dunRed: "só Red Gate", dunAny: "todas as dungeons", dunL: "Rank", dunPlay: "Jogar", dunRedL: "Só Red Gate (sem chaves)", dunAnyL: "Todas (1 chave cada)", dunLeft: (a, b) => "faltam " + a + " de " + b + " hoje", dunRoom: (a, b) => "área " + a + " de " + b, gateTeam: "Um time para Dungeons e Mais dungeons. Desligado = seu time principal.", dunTeamT: "Um time só para as Dungeons, também para Mais dungeons. Desligado = seu time principal.", dunI: "As dungeons do dia com recompensa completa vêm primeiro, depois tudo o que está abaixo. Uma dungeon com Red Gate não gasta chave. Só Red Gate sai das outras na hora, isso não custa nada. Você precisa de pelo menos 1 chave para entrar.", gateD: "só Red Gate, sem chaves", gateN: x => x + (x === 1 ? " Red Gate" : " Red Gates"), gateI: "Quando não sobra mais nada para fazer, ele joga dungeons em vez do farm de gemas. Só Red Gate, então nunca gasta chave. Elas dão 10% dos cristais depois que suas recompensas completas acabam. The President e Geto continuam indo primeiro quando voltam.", gemsLast: "só quando não dá para jogar dungeon", newS: "depois do trabalho do novo dia", est: "em: estimando...", estS: "(estimando...)", gBack: "No meio, quando eles voltam", gemsI2: "Todo o tempo que sobra.", lootT: "Time de loot", noLoot: "nenhum", noVan: "No Vanguards", other: "Jogar outra raid", restT: "Se essa raid não puder ser jogada", restI: "Ela não está no menu de raids, ou diz No Vanguards. Então o macro joga a próxima daqui.",
       bothS: "os dois baús", teamL: "Time", offT: "Desligado", teamT: "O time com que esta raid é jogada. Desligado = seu time principal.", teamI: "Time Desligado = seu time principal. O time próprio de uma raid entra antes dessa raid, e o time principal volta depois dela.",
       sameT: x => "Tier " + x + " para todas", upD2: x => "Mover " + x + " para cima", dnD2: x => "Mover " + x + " para baixo", mainTip: "O time com que você luta. Time 1 a 10 são as linhas do painel Teams do jogo.", lootTip: "Entra logo antes de abrir um baú. Depois o time principal volta.", noVanT: "Algumas raids dizem No Vanguards. Então o macro joga outra raid, ou troca para o time que você escolher aqui (um sem Vanguard).", main1: x => "Time principal " + x, loot1: x => x ? "Time de loot " + x : "sem time de loot", van1: x => "No Vanguards: " + (x ? "time " + x : "outra raid"),
       fill: "Todo o tempo que sobra", farm: "Farm", perH: x => x + " gemas por hora", stay: "Espera na tela de resultados por novas raids", gemsI: "Farmar gemas", upD: "Jogar antes de", on: "ligado", off: "desligado", nowB: "agora", dash: "Abrir Meu plano"
@@ -4722,7 +4848,7 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
   const L = () => T[lang === "pt" ? "pt" : "en"];
   const RAIDS = [["curse", "Curse City"], ["fire", "Fire Clan"], ["marines", "Marines"], ["ant", "Ant Hive"], ["deadman", "Dead Man's Run"]];
   const FARMS = [["desert_boss", "Desert Race"], ["ant_boss", "Ant Invasion"]];
-  const pic = k => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICON[{ raids: "raid", gems: "gem", gates: "dungeon", holiday: "holiday", refill: "refill", again: "refill", rejoin: "rejoin", start: "plan" }[k] || k] || ICON.plan) + "</svg>";
+  const pic = k => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICON[{ raids: "raid", big: "chest", gems: "gem", gates: "dungeon", holiday: "holiday", refill: "refill", again: "refill", rejoin: "rejoin", start: "plan" }[k] || k] || ICON.plan) + "</svg>";
   ICON.teams = '<circle cx="9" cy="8" r="3.200"/><path d="M3 20c0-3.300 2.700-5.800 6-5.800s6 2.500 6 5.800"/><path d="M16 5a3.200 3.200 0 010 6M17.800 14.600c1.900.800 3.200 2.800 3.200 5.400"/>';
   ICON.chest = '<path d="M4 11V8a3 3 0 013-3h10a3 3 0 013 3v3M4 11h16v8H4zM10 11v3h4v-3"/>';
   ICON.shield = '<path d="M12 3l8 3v6c0 4.500-3.400 7.800-8 9-4.600-1.200-8-4.500-8-9V6z"/><path d="M9 12l2.200 2.200L15 10"/>';
@@ -4739,6 +4865,7 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
     let d = [];
     if (n.key === "holiday" && n.n) d.push(l.raidOf(n.n, n.of));
     if (n.key === "tower" && n.team) d.push(l.floor(n.team, n.floor, n.of));
+    if (n.key === "big") { if (n.name) d.push(n.name + (n.tier ? " " + l.tier(n.tier) : "")); d.push(l.bigD); }
     if (n.key === "raids") { if (n.name) d.push(n.name + (n.tier ? " " + l.tier(n.tier) : "")); if (n.left != null) d.push(l.chests(n.left, n.of)); }
     if (n.key === "defense" && n.n) d.push(l.run(n.n, n.of));
     if (n.key === "dungeon" || n.key === "gates") { if (n.rank) d.push(l.dunRank(n.rank)); if (n.room) d.push(l.dunRoom(n.room[0], n.room[1])); }
@@ -4751,6 +4878,7 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
     const l = L();
     if (x.key === "refill") return l.refillS;
     if (x.new) return l.newS;
+    if (x.key === "big") return l.bigD;
     if (x.key === "gems" || x.key === "gates") { const a = (x.with || []).map(k => l.n[k]); return x.min ? l.min(x.min) : a.length ? l.wth(a) : x.key === "gates" ? l.gateD : ""; }
     if (x.n == null) return "";
     return x.key === "holiday" ? l.wins(x.n) : x.key === "tower" ? l.claims(x.n) : x.key === "defense" || x.key === "dungeon" ? l.runs(x.n) : x.key === "raids" ? l.raidsN(x.n) : "";
@@ -4768,7 +4896,7 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
     return r.ok;
   }
   // The same settings stand on their own pages too: those controls follow a change made here.
-  const TWINS = ["tower_on", "tower_team1", "tower_team2", "tower_team3", "tower_floor", "tower_order", "holiday_first", "holiday_tier", "auto_raid", "curse_tier", "auto_tier", "fire_tier", "marines_tier", "ant_tier", "deadman_tier", "auto_raid_game", "holiday_after", "defense_idle", "defense_idle_max", "dungeon_rank", "dungeon_redgate", "wins_out", "gem_spot", "chests", "big_curse", "big_fire", "big_marines", "big_ant", "big_deadman", "big_holiday", "farm_team", "loot_team", "main_team", "team_swap"];
+  const TWINS = ["tower_on", "tower_team1", "tower_team2", "tower_team3", "tower_floor", "tower_order", "holiday_first", "holiday_tier", "auto_raid", "curse_tier", "auto_tier", "fire_tier", "marines_tier", "ant_tier", "deadman_tier", "auto_raid_game", "holiday_game", "holiday_after", "defense_idle", "defense_idle_max", "defense_team", "dungeon_rank", "dungeon_redgate", "dungeon_team", "wins_out", "gem_spot", "chests", "keep_big", "big_curse", "big_fire", "big_marines", "big_ant", "big_deadman", "big_holiday", "farm_team", "loot_team", "main_team", "team_swap"];
   function follow(cfg) {
     const gone = new Set();
     for (const i of $$("[data-g][data-k]")) {
@@ -4787,7 +4915,7 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
     if (x.key === "raids") return x.left <= 0 ? [l.done, true] : x.known == null ? [l.fresh, false] : [l.chests(x.known, x.of), false];
     if (x.key === "dungeon") return x.again ? [l.again2(clock(x.again)), false] : x.left <= 0 ? [l.done, true] : x.known == null ? [l.fresh, false] : [l.dunLeft(x.known, x.of), false];
     if (x.key === "gates") return [x.again ? l.again2(clock(x.again)) : x.won ? l.gateN(x.won) : "", false];
-    if (x.key === "defense") return x.most && x.today >= x.most ? [l.done, true] : [x.most ? l.ranOf(x.today, x.most) : l.ran(x.today), false];
+    if (x.key === "defense") return x.most && x.today >= x.most ? [l.done, true] : x.again ? [l.boostW(clock(x.again)), false] : [x.most ? l.ranOf(x.today, x.most) : l.ran(x.today), false];
     if (x.key === "president" || x.key === "geto") return [(x.back ? (x.back > p.t + 1 ? l.back(tick(x.back - p.t)) : l.isBack) : "") + (x.kills ? (x.back ? " \u00b7 " : "") + l.killed(x.kills) : ""), false];
     if (x.key === "gems") return [s.gems && s.gems.rate && s.gems.rate !== "-" ? l.perH(s.gems.rate) : "", false];
     return ["", false];
@@ -4804,7 +4932,7 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
   }
   const word = t => el("span", "", t);
   const teams = (first, most) => [["0", first]].concat([...Array(most || 10)].map((_, i) => [String(i + 1), L().team(i + 1)]));
-  const chests = x => list(L().chestsL, [["small", L().small], ["both", L().both]], x.chests, v => change({ key: x.key, chests: v }), L().bothT);
+  const chests = x => list(L().chestsL, [["small", L().small], ["both", L().both], ...(x.key === "raids" ? [["more", L().moreB]] : [])], x.key === "raids" && x.chests === "both" && x.big ? "more" : x.chests, v => change({ key: x.key, chests: v }), L().bothT);       // (v85: and on for Big Chests)
   let wantTower = false;                      // (the Tower was switched on, its first team isn't picked yet)
   function link(t, go, focus) { const b = el("button", "link", t); b.type = "button"; b.onclick = () => show(go, focus); return b; }
 
@@ -4816,14 +4944,27 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
     box.replaceChildren(cell("teams", list(l.mainT, teams("").slice(1), String(c.main_team || 1), v => set("main_team", v), l.mainTip)), cell("chest", list(l.lootT, teams(l.noLoot), String(c.loot_team || 0), v => set("loot_team", v), l.lootTip)), cell("shield", list(l.noVan, teams(l.other1), String(c.team_swap || 0), v => set("team_swap", v), l.noVanT)));
   }
 
+  function paintTeamsPage(s) {                  // v85: every team on one page (the same settings as on the other pages)
+    const l = L(), box = $("#teams-box"), c = s.cfg, R = Object.fromEntries(s.plan.rows.map(x => [x.key, x])), r = R.raids;
+    const sig = JSON.stringify([lang, c.main_team, c.loot_team, c.team_swap, R.gems.team, R.dungeon.team, R.defense.team, R.holiday.team, r.raid, r.team, r.rest.map(q => [q.raid, q.team]), R.tower.teams]); if (box.dataset.sig === sig || box.contains(document.activeElement) && document.activeElement.tagName === "SELECT" && box.dataset.sig) return; box.dataset.sig = sig;
+    const row = (name, sub, first, value, fn, no0) => { const d = el("div", "tr"), t = el("span"), w = list(name, teams(first).slice(no0 ? 1 : 0), String(value || 0), fn), i = w.querySelector("select"); t.append(el("b", "", name)); if (sub) t.append(el("small", "", sub)); i.classList.toggle("set", +value > 0); d.append(t, i); return d; };
+    const card = (ic, title, sub, ...kids) => { const many = ic.endsWith(" many"), d = el("div", "card tm" + (many ? " many" : "")), h = el("h2"); h.innerHTML = pic(ic.split(" ")[0]); h.append(title); d.append(h); if (sub) d.append(el("p", "help", sub)); d.append(...kids); return d; };
+    const set = (k, v) => change({ key: "teams", [k]: +v }), a = el("div"), b = el("div"), t3 = el("div", "t3");
+    for (let i = 0; i < 3; i++) t3.append(list(l.runN(i + 1), teams(l.noRun), String(R.tower.teams[i] || 0), v => { const t = [0, 1, 2].map(k => k === i ? +v : R.tower.teams[k] || 0).filter(Boolean); change({ key: "tower", teams: t, on: R.tower.on && t.length > 0 }); }));
+    a.append(card("teams", l.tmMine, "", row(l.mainT, l.tmMain, "", c.main_team || 1, v => set("main_team", v), true), row(l.lootT, l.tmLoot, l.noLoot, c.loot_team, v => set("loot_team", v)), row(l.noVan, l.tmVan, l.other1, c.team_swap, v => set("team_swap", v)), row(l.tmGemN, l.tmGem, l.mainT, R.gems.team, v => change({ key: "gems", team: +v }))),
+      card("tower", l.n.tower, l.tmTower, t3));
+    const all = [[r.raid, r.name, r.team], ...r.rest.map(q => [q.raid, q.name, q.team])].sort((x, y) => RAIDS.findIndex(q => q[0] === x[0]) - RAIDS.findIndex(q => q[0] === y[0]));
+    b.append(card("raids many", l.tmRaids, l.tmRaidsD, ...all.map(([k, n, t]) => row(n, "", l.offT, t, v => change({ key: "raids", of: k, team: +v }))), row(l.n.holiday, "", l.offT, R.holiday.team, v => change({ key: "holiday", team: +v })), row(l.n.dungeon, "", l.offT, R.dungeon.team, v => change({ key: "dungeon", team: +v })), row(l.n.defense, "", l.offT, R.defense.team, v => change({ key: "defense", team: +v }))));
+    box.replaceChildren(a, b); setText("teams-lead", l.tmLead);
+  }
   function short(x) {                           // the small words under a name
-    const l = L(), ch = x.chests === "both" ? x.team ? l.bothS : l.bothC : l.smallC, own = x.team ? " · " + l.team(x.team) : "";
+    const l = L(), ch = x.chests === "both" ? x.key === "raids" && x.big ? l.bigS : x.team ? l.bothS : l.bothC : l.smallC, own = x.team ? " · " + l.team(x.team) : "";
     if (!x.on && x.key !== "gems") return { dungeon: l.dunDay, gates: l.gateD, holiday: l.winsDay, tower: l.claimsDay, raids: l.chestsDay, defense: l.after }[x.key] || "";
-    if (x.key === "dungeon") return l.dunRank(x.rank) + " · " + (x.red ? l.dunRed : l.dunAny);
-    if (x.key === "gates") return l.dunRank(x.rank) + " · " + l.gateD;
+    if (x.key === "dungeon") return l.dunRank(x.rank) + " · " + (x.red ? l.dunRed : l.dunAny) + own;
+    if (x.key === "gates") return l.dunRank(x.rank) + " · " + l.gateD + own;
     if (x.key === "gems" && !x.stay && S.plan.rows.some(q => q.key === "gates" && q.on)) return l.gemsLast;
-    return x.key === "holiday" ? l.tier(x.tier) + own + " · " + ch : x.key === "tower" ? (x.teams.length ? l.teams(x.teams) + " · " + l.out(x.floor) : l.noTeams)
-      : x.key === "raids" ? x.name + " · " + l.tier(x.tier) + (own || " · " + (x.game ? l.game : ch)) : x.key === "defense" ? (x.most ? l.upN(x.most) : l.noMost)
+    return x.key === "holiday" ? l.tier(x.tier) + own + " · " + (x.game ? own ? "Auto Raid" : l.game : ch) : x.key === "tower" ? (x.teams.length ? l.teams(x.teams) + " · " + l.out(x.floor) : l.noTeams)
+      : x.key === "raids" ? x.name + " · " + l.tier(x.tier) + (own || " · " + (x.game ? l.game : ch)) : x.key === "defense" ? (x.most ? l.upN(x.most) : l.noMost) + own
       : x.key === "gems" ? (x.stay ? l.stay : x.name + " · " + (x.team ? l.team(x.team) : l.mainT)) : "";
   }
 
@@ -4846,7 +4987,8 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
   function fields(x, n, rows) {                 // what opens under a line
     const l = L(), sb = el("div", "sb"), hint = t => sb.append(el("p", "pl-hint", t));
     const own = () => list(l.teamL, teams(l.offT), String(x.team || 0), v => change({ key: x.key, team: +v }), l.teamT);     // (its own team, or the Main team)
-    if (x.key === "holiday") { sb.append(own(), number(l.tierL, x.tier, v => change({ key: "holiday", tier: v }), 1, 30), chests(x)); hint(l.teamI); }
+    if (x.key === "holiday") { sb.append(own(), number(l.tierL, x.tier, v => change({ key: "holiday", tier: v }), 1, 30), ...(x.game ? [] : [chests(x)]),
+      list(l.by, [["0", l.macro], ["1", l.game]], x.game ? "1" : "0", v => change({ key: "holiday", game: v === "1" }))); if (x.game) hint(l.holGame); hint(l.teamI); }
     if (x.key === "tower") {
       for (let i = 0; i < 3; i++) sb.append(list(l.runN(i + 1), teams(l.noRun), String(x.teams[i] || 0), v => {
         const t = [0, 1, 2].map(k => k === i ? +v : x.teams[k] || 0).filter(Boolean), on = x.on || wantTower;
@@ -4859,9 +5001,9 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
     if (x.key === "raids") hint(l.teamI);
     if (x.key === "raids" && x.rest && x.rest.length) sb.append(restList(x));
     const ranks = () => list(l.dunL, ["E", "D", "C", "B", "A", "S"].map(k => [k, l.dunRank(k)]), x.rank, v => change({ key: x.key, rank: v }));
-    if (x.key === "dungeon") { sb.append(ranks(), list(l.dunPlay, [["1", l.dunRedL], ["0", l.dunAnyL]], x.red ? "1" : "0", v => change({ key: "dungeon", red: v === "1" }))); hint(l.dunI); }
-    if (x.key === "gates") { sb.append(ranks()); hint(l.gateI); }
-    if (x.key === "defense") { const w = number(l.upTo, x.most, v => change({ key: "defense", n: v }), 0, 999); w.title = l.noLimit; sb.append(w); hint(l.defI); }
+    if (x.key === "dungeon") { sb.append(ranks(), list(l.dunPlay, [["1", l.dunRedL], ["0", l.dunAnyL]], x.red ? "1" : "0", v => change({ key: "dungeon", red: v === "1" })), list(l.teamL, teams(l.offT), String(x.team || 0), v => change({ key: "dungeon", team: +v }), l.dunTeamT)); hint(l.dunI); }
+    if (x.key === "gates") { sb.append(ranks(), list(l.teamL, teams(l.offT), String(x.team || 0), v => change({ key: "dungeon", team: +v }), l.dunTeamT)); hint(l.gateTeam); hint(l.gateI); }     // (the Dungeons line's team)
+    if (x.key === "defense") { const w = number(l.upTo, x.most, v => change({ key: "defense", n: v }), 0, 999); w.title = l.noLimit; sb.append(w, list(l.teamL, teams(l.offT), String(x.team || 0), v => change({ key: "defense", team: +v }), l.defTeamT)); hint(l.defI); }
     if (x.key === "gems") {
       if (x.stay) { const b = el("button", "link", l.gemsI); b.type = "button"; b.onclick = () => change({ key: "stay" }); sb.append(b); }
       else sb.append(list(l.farm, FARMS, x.spot, v => change({ key: "gems", spot: v })), list(l.farmTeam, teams(l.mainT), String(x.team || 0), v => change({ key: "gems", team: +v }), l.farmTeamT));
@@ -4909,13 +5051,14 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
 
   // The card on top: what runs now, and what comes next with its time (My plan and the Queue page).
   const tops = {};
+  window.dashNext = (s, a, b) => topCard("dash-next", s.plan.on ? s.plan.next : s.plan.next, s.plan, a, b);
   function topCard(id, next, p, name, about) {
     const l = L(), card = document.getElementById(id), t = tops[id] || (tops[id] = { sig: "", now: el("div", "plan-now"), side: el("div", "plan-side"), cap: el("span", "plan-cap"), name: el("b"), about: el("span"), cap2: el("span", "plan-cap"), box: el("div", "plan-next") });
     if (!t.now.isConnected) { t.ses = el("span", "ses"); t.now.append(t.cap, t.name, t.about, t.ses); t.side.append(t.cap2, t.box); card.append(t.now, t.side); }
     setText(t.cap, l.now); setText(t.cap2, l.next); setText(t.name, name); setText(t.about, about);
     if (id === "plan-top") {
       const k = p.now && p.now.key || "", have = l.n[k] ? k : ""; if (t.pic !== have) { t.pic = have; if (!t.ic) t.now.prepend(t.ic = el("span", "pl-big")); t.ic.innerHTML = pic(have || "teams"); if (!have) t.ic.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5.500v13l10.500-6.500z"/></svg>';
-        card.style.setProperty("--pic", "var(--art-" + ({ raids: "raid", holiday: "raid", gems: "gem", gates: "dungeon" }[have] || have || "dash") + ")"); }
+        card.style.setProperty("--pic", "var(--art-" + ({ raids: "raid", big: "raid", holiday: "raid", gems: "gem", gates: "dungeon" }[have] || have || "dash") + ")"); }
     }
     const g = S && S.gems && S.gems.gained && S.gems.gained !== "-" ? S.gems.gained : "", run = S && S.runtime ? S.runtime : 0;
     setText(t.ses, S && (S.runs || g || run) ? [l.ses + ":", S.runs ? l.raidsS(S.runs) : "", g ? l.gemsN(g) : "", run > 60 ? l.runs2(span(run)) : ""].filter(Boolean).join("  \u00b7  ").replace(":  \u00b7  ", ": ") : "");
@@ -4951,6 +5094,8 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
       }
       nx.forEach(x => { const t2 = dash.querySelector('[data-left="' + x.key + '"]'); if (t2) setText(t2, whenS(x) + (x.sure && p.on && x.at - p.t < 3600 ? " \u00b7 " + tick(x.at - p.t) : "")); });
     }
+    if (page === "dash" && $("#dash-next")) { topCard("dash-next", p.next, p, "", ""); setText($("#dash-next .plan-side .plan-cap"), p.on ? l.next : l.title + ": " + l.willH); }
+    if (page === "teams") paintTeamsPage(s);
     if ((page !== "plan" && page !== "queue") || (edition.active() && !document.documentElement.hasAttribute("data-details"))) return;
     if (page === "queue") {
       const q = !p.on, w = q ? s.plan_queue || [] : p.next, none = q && !s.queue.steps.length;
@@ -5000,7 +5145,7 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
     r2.scrollIntoView({ block: k === "teams" ? "nearest" : "center" }); const f = at && r2.querySelector('[aria-label="' + L()[at] + '"]') || r2.querySelector(".sb input,.sb select,input,.pl-hit"), h2 = f && f.closest(".pl-t") || r2; h2.classList.remove("hl"); void h2.offsetWidth; h2.classList.add("hl"); if (f) f.focus({ preventScroll: true });
   }
   index(INDEX);
-  window.planLook = { L, change, index, find, pick: pickList, lang: () => lang === "pt" ? "pt" : "en", states, nowText, name: k => L().n[k], sub: x => { const l = L(); return x.key === "dungeon" || x.key === "gates" ? (x.on ? short(x) : x.key === "gates" ? l.after + ": " + l.gateD : l.dunDay) : x.key === "holiday" ? l.winsDay + " \u00b7 " + l.tier(x.tier) : x.key === "tower" ? (x.teams.length ? l.teams(x.teams) : l.noTeams) + " \u00b7 " + l.out(x.floor) : x.key === "raids" ? x.name + " \u00b7 " + l.tier(x.tier) + " \u00b7 " + (x.game ? l.game : l.macro) : x.key === "defense" ? l.after + (x.most ? " \u00b7 " + x.most + "/" + (lang === "pt" ? "dia" : "day") : "") : x.key === "president" ? l.five : x.key === "geto" ? l.thirty : x.stay ? l.stay : l.fill + " \u00b7 " + x.name; } };
+  window.planLook = { L, pic, change, index, find, pick: pickList, lang: () => lang === "pt" ? "pt" : "en", states, nowText, name: k => L().n[k], sub: x => { const l = L(); return x.key === "dungeon" || x.key === "gates" ? (x.on ? short(x) : x.key === "gates" ? l.after + ": " + l.gateD : l.dunDay) : x.key === "holiday" ? l.winsDay + " \u00b7 " + l.tier(x.tier) : x.key === "tower" ? (x.teams.length ? l.teams(x.teams) : l.noTeams) + " \u00b7 " + l.out(x.floor) : x.key === "raids" ? x.name + " \u00b7 " + l.tier(x.tier) + " \u00b7 " + (x.game ? l.game : l.macro) : x.key === "defense" ? l.after + (x.most ? " \u00b7 " + x.most + "/" + (lang === "pt" ? "dia" : "day") : "") : x.key === "president" ? l.five : x.key === "geto" ? l.thirty : x.stay ? l.stay : l.fill + " \u00b7 " + x.name; } };
   $("#plan-lang").onclick = () => { lang = lang === "pt" ? "en" : "pt"; try { localStorage.setItem("xr-plan-lang", lang); } catch (e) { /* for now only */ } sigRows = sigDash = ""; if (S) paintPlan(S); if (edition.active()) edition.draw(true); };
   // the dashboard: one line under its first card
   for (const k of ["line", "line-q", "now-line", "s-dungeon", "s-gates", "s-tower", "s-holiday", "s-raids", "s-defense", "s-president", "s-geto", "s-gems"]) { const e = el("span"); e.id = "plan-" + k; e.hidden = true; document.body.append(e); }
@@ -5028,7 +5173,7 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
         ["Can I use my PC while it runs?", "No. The macro uses your mouse and your keyboard. Stop it first."],
         ["It didn't come back after a disconnect.", "Put your server link in Setup, step 2.", "setup"],
         ["What are the Main team and the Loot team?", "You fight with the Main team. The Loot team goes on just before a chest is opened, then your Main team comes back. Pick both on My plan, at the top. No Loot team? Leave it on none.", "plan"],
-        ["Can each raid have its own team?", "Yes. Click Raids on My plan: there is a Team next to every raid, and one in the Holiday Raid line. Off is your Main team. The macro puts a raid's team on before that raid, and your Main team back on after it.", "plan"],
+        ["Can each raid have its own team?", "Yes. Click Raids on My plan: there is a Team next to every raid. The lines Holiday Raid, Dungeons and Defense Mode have one too. Off is your Main team. The macro puts that team on before it starts, and your Main team back on after it.", "plan"],
         ["What if a raid says No Vanguards?", "The macro plays the next raid on your list by itself. Click Raids on My plan: there is the list, with a tier for each raid. Or pick a team without a Vanguard at the top of My plan: then it switches to that team and plays the raid.", "plan"],
         ["Can I pick my own order?", "Yes, with the Queue. Press All settings (on the left, at the bottom), open Queue, add your steps and start it with {queue}.", "queue"],
         ["Where are paths, cards, colors and the other settings?", "Press All settings, on the left at the bottom. You can go back to Simple view at any time."]
@@ -5052,7 +5197,7 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
         ["Posso usar o PC enquanto ele roda?", "N\u00e3o. O macro usa seu mouse e seu teclado. Pare ele primeiro."],
         ["Ele n\u00e3o voltou depois de desconectar.", "Coloque o link do seu servidor no Setup, passo 2.", "setup"],
         ["O que s\u00e3o o time principal e o time de loot?", "Voc\u00ea luta com o time principal. O time de loot entra logo antes de abrir um ba\u00fa, depois o time principal volta. Escolha os dois no topo do My plan. N\u00e3o tem time de loot? Deixe em nenhum.", "plan"],
-        ["Cada raid pode ter o seu próprio time?", "Sim. Clique em Raids no My plan: há um Time ao lado de cada raid, e um na linha da Holiday Raid. Desligado é o seu time principal. O macro coloca o time da raid antes dela, e o time principal volta depois.", "plan"],
+        ["Cada raid pode ter o seu próprio time?", "Sim. Clique em Raids no My plan: há um Time ao lado de cada raid. As linhas Holiday Raid, Dungeons e Defense Mode também têm um. Desligado é o seu time principal. O macro coloca esse time antes de começar, e o time principal volta depois.", "plan"],
         ["E se uma raid diz No Vanguards?", "O macro joga a próxima raid da sua lista sozinho. Clique em Raids no My plan: ali está a lista, com um tier para cada raid. Ou escolha um time sem Vanguard no topo do My plan: a\u00ed ele troca para esse time e joga a raid.", "plan"],
         ["Posso escolher minha pr\u00f3pria ordem?", "Sim, com a Queue. Aperte Todas as configura\u00e7\u00f5es (embaixo \u00e0 esquerda), abra Queue, adicione seus passos e inicie com {queue}.", "queue"],
         ["Onde ficam caminhos, cartas, cores e o resto?", "Aperte Todas as configura\u00e7\u00f5es, embaixo \u00e0 esquerda. Voc\u00ea pode voltar ao modo simples quando quiser."]

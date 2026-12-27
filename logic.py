@@ -481,6 +481,13 @@ DEFAULT_CONFIG["plan_dungeons"] = False      # v84, My plan: today's dungeons wi
 DEFAULT_CONFIG["plan_gates"] = False         # v84, My plan: more dungeons when nothing else is left to do: only Red Gates, never a key
 DEFAULT_CONFIG["plan_gates_rank"] = ""       # ...and their own rank ("": the Dungeons page's)
 DEFAULT_CONFIG["plan_pace"] = {}             # ...how long each thing took here, for the times in Up next: {"raids fire 14": 205}
+DEFAULT_CONFIG["holiday_game"] = None         # v85: who plays the Holiday Raid: the game's Auto Raid (True) or the macro (False); None: as "auto_raid_game"
+DEFAULT_CONFIG["defense_team"] = 0            # v85: the team Defense is played with (1 to 10), 0: the Main team
+DEFAULT_CONFIG["dungeon_team"] = 0            # v85: the team Dungeons are played with (1 to 10), 0: the Main team
+DEFAULT_CONFIG["keep_big"] = False            # v85: Both chests: the day's Small Chests are used up: the raids go on as long as there are raid keys
+BIG_MISSES = 3               # ... this many won raids in a row without a big chest (and no word about a key): a rest until xx:00, then one more try
+BIG_RETRIES = 6              # ... and Retry that doesn't work this often in a row, with no Small Chests left: the same
+DEFAULT_CONFIG["discord_open"] = False       # v85: a small helper stays on while the macro is closed: Open on the panel starts it (hub_runtime.Opener)
 DEFENSE_CARDS = ("Frenzy", "Might", "Fortitude", "Finisher", "Quickcast", "Reinforcements")
 DEFAULT_CONFIG["defense_priority_on"] = False
 DEFAULT_CONFIG["defense_card_order"] = list(DEFENSE_CARDS)
@@ -1332,6 +1339,11 @@ class Brain:
         self.raids_back = None
         self.daily_known = None    # v83: (the last sure number of Small Chests left, its day, the raids counted until then)
         self.daily_doubt = 0       # v83: (results in a row that said "used up" with nothing else saying so)
+        # v85, Keep raiding for Big Chests (big_goes_on): the day it was over, and the day it was said; the won raids in a row without a big chest,
+        # and the keys counted until then; the next raid is one of them; a key was missing before the day's number was read
+        self.big_over = self.big_told = None
+        self.big_miss = self.big_used = 0
+        self.big_now = self.big_wait = False
         self.daily_raw = None      # v83: (the number as it was read on the results window before)
         self.bar_ok = False        # v83: (the orange bar next to it was right once: an empty one can be believed)
         self.clock = time.time     # (a stand-in clock can be put here to try the hour rules)
@@ -1619,12 +1631,16 @@ class Brain:
             # since every E at the big chest opens it again. Nothing else is clicked while it is up.
             if self.no_keys is None:
                 self.note("No raid key: the big chest asks for Robux. Closing that popup (X), skipping the big chest")
-                if self.cfg.get("chests") == "both" and self.cfg.get("keys_small", True):
-                    # out of raid keys: Small chest from now on (saved by the bot: chests_switched)
-                    self.cfg["chests"] = "small"
-                    self.chests_switched = True
-                    self.note("Chests: out of raid keys, switched to Small chest (change it back on the Raids page "
-                              "when you have keys again)")
+                if self.big_phase():
+                    # v85: only Big Chests were left to get today, and there is no key: Both chests stays on for tomorrow
+                    self.big_over = chest_day(self.clock())
+                    self.note("Keep raiding for Big Chests: no raid key left. The raids are over for today")
+                elif self.big_on() and self.big_over == chest_day(self.clock()):
+                    pass                    # (it was over already)
+                elif self.big_on() and self.chests_known()[0] is None and self.cfg.get("keys_small", True):
+                    self.big_wait = True    # (the first raid since the start: the results window says how many Small Chests are left: count_wins)
+                elif self.cfg.get("chests") == "both" and self.cfg.get("keys_small", True):
+                    self.keys_to_small()
                 elif self.cfg.get("chests") == "both":
                     # v36 (XinRosa, Dec 8: "some people wanna use their keys right away"): the switch under Both
                     # chests is off: Both chests stays on, only this raid's big chest is skipped; a key obtained
@@ -1965,6 +1981,42 @@ class Brain:
         self.chests_set(left, of)
         return left, of
 
+    def big_on(self):
+        """v85: Keep raiding for Big Chests is switched on, and this raid's big chest is opened (Both chests, and the raid ticked)."""
+        return bool(self.cfg.get("keep_big")) and self.chests() == "both"
+
+    def big_phase(self):
+        """v85: the day's Small Chests are used up and the raids go on for Big Chests: until a raid key is missing."""
+        known = self.chests_known()[0]
+        return self.big_on() and self.big_over != chest_day(self.clock()) and known is not None and known <= CHESTS_KEEP
+
+    def big_goes_on(self, lines, won):
+        """v85, "Keep raiding for Big Chests" (XinRosa, Dec 27: "Yes please, it'd be "Both chests""): asked on the results window of a raid when the
+        day's Small Chests are used up. True: the next raid all the same, its big chest takes a raid key. The game asks for Robux (no key left):
+        over for today. Never for ever without a big chest: a few won raids in a row, then a rest until xx:00 and one more try."""
+        used = self.session.get("keys_used", 0)
+        opened = used != self.big_used or self.claims >= 1 or has_phrase(lines, "key used", 0.85) is not None
+        self.big_used = used
+        if not self.big_phase():
+            return False
+        if won:
+            self.big_miss = 0 if opened else self.big_miss + 1
+        if self.big_miss >= BIG_MISSES:
+            self.big_miss = BIG_MISSES - 1
+            self.note("!! Keep raiding for Big Chests: no Big Chest in the last raids. A rest until xx:00, then one more try")
+            return False
+        if self.big_told != chest_day(self.clock()):
+            self.big_told = chest_day(self.clock())
+            self.note("Keep raiding for Big Chests: today's Small Chests are used up. The raids go on as long as you have raid keys")
+        return True
+
+    def keys_to_small(self):
+        """Out of raid keys: Small chest from now on (saved by the macro: chests_switched)."""
+        self.cfg["chests"] = "small"
+        self.chests_switched = True
+        self.note("Chests: out of raid keys, switched to Small chest (change it back on the Raids page "
+                  "when you have keys again)")
+
     def wins_now(self):
         """The raid wins left this hour, as far as it knows: (number, read from the screen?) or None when nothing
         was read or counted in this hour yet."""
@@ -2006,7 +2058,17 @@ class Brain:
             if daily[0] != getattr(self, "daily_told", None):
                 self.daily_told = daily[0]
                 self.note(f"Small Chests left today: {daily[0]}/{daily[1]}")
+            if self.big_wait:                           # (v85: no raid key in this raid, and only now it is known what is left)
+                self.big_wait = False
+                if daily[0] > CHESTS_KEEP:
+                    self.keys_to_small()
+                else:
+                    self.big_over = chest_day(self.clock())
             if daily[0] > CHESTS_KEEP:
+                self.big_miss, self.big_now, self.big_used = 0, False, self.session.get("keys_used", 0)
+                return False
+            self.big_now = self.big_goes_on(lines, won)       # (v85)
+            if self.big_now:
                 return False
             self.raids_back = next_hour(now)
             self.note(f"{daily[0]} Small Chest{'s' if daily[0] != 1 else ''} left today: the raids stop here for now "
@@ -2111,6 +2173,13 @@ class Brain:
         if again:
             self.retry_at = now
             self.retry_miss = getattr(self, "retry_miss", 0) + 1
+            if self.big_now and self.retry_miss >= BIG_RETRIES:
+                # v85: nobody has seen Retry with no Small Chests left yet: if it doesn't work then, it isn't clicked for ever
+                self.big_now = False
+                self.note("!! Keep raiding for Big Chests: Retry doesn't work with no Small Chests left. A rest until xx:00, then into the raid again")
+                self.raids_back = next_hour(self.clock())
+                self.left_at = self.out_at = now
+                return []
             if not window and self.retry_miss % RETRY_MISSES == 0:
                 # v51 (a member's log: the same click every 4 s for six minutes): it is not repeated for ever. Every
                 # third time, with no Results window up, the Results button (left) instead: from the big window

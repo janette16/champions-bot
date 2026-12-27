@@ -30,7 +30,17 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what Auto gem farm (F6) and the queue's gem
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {84: ["Dungeons are much faster: the way in, the countdown, the horse's Dash (Q), cleared rooms, chests and Retry. A B-Rank Red Gate takes about 2:20 now, before 3:38.",
+NOTES = {85: ["New Dashboard: what runs now and how far it is, what is done today, and what comes next. Start at the top starts My plan (F4).",
+              "NEW page: Teams. All your teams in one place. Dungeons and Defense can have a team of their own now. Off = your Main team.",
+              "Holiday Raid: its own \"Played by\" on My plan. You can use the game's Auto Raid only for Holiday, and the macro for your other raids.",
+              "Queue: + Dungeons. Pick the rank and how many, or until your 10 full rewards are used.",
+              "Keep raiding for Big Chests: when the Small Chests of the day are used up, the raids go on as long as you have raid keys. Off until you switch it on: Raids & Paths, Both chests.",
+              "Open from Discord: start the macro from your phone while it is closed. Off until you switch it on: Discord & Webhook. Your PC has to be on.",
+              "Defense Mode works with a boost on now. With 2 or more boosts at once it waits, and starts by itself when they are over.",
+              "The live log starts with short lines now. Press Everything to see all of it.",
+              "Fixed: with a bigger Text Size in Roblox, the macro got stuck when it switched teams.",
+              "Fixed: with Holiday Raid picked as your raid, Start skipped the Dungeons on My plan."],
+         84: ["Dungeons are much faster: the way in, the countdown, the horse's Dash (Q), cleared rooms, chests and Retry. A B-Rank Red Gate takes about 2:20 now, before 3:38.",
               "Dungeons are in My plan now (F4). First the 10 with full rewards, then your other stuff. \"More dungeons\" keeps looking for Red Gates when nothing else is left to do. Both are off until you switch them on.",
               "Red Gate only is ON for everybody now. A dungeon without a Red Gate is left right away, that costs nothing. You want every dungeon? Switch it off on the Dungeons page.",
               "Your last 2 keys are never used, and no key is used when the full rewards of the day are gone.",
@@ -442,7 +452,17 @@ NOTES = {84: ["Dungeons are much faster: the way in, the countdown, the horse's 
     "The window's Stop button now ends a Reset Character too, and the bar at the top says so while it is on its way to Champion City. Stop pressed while it still waits for the macro to let go cancels it.",
 ]}
 # (the same in Portuguese, for the versions somebody can still be told about)
-NOTES_PT = {84: ["Dungeons muito mais rápidas: a entrada, a contagem, o Dash do cavalo (Q), as salas limpas, os baús e o Retry. Uma Red Gate B-Rank leva cerca de 2:20 agora, antes 3:38.",
+NOTES_PT = {85: ["Novo Dashboard: o que está rodando e quanto falta, o que já foi feito hoje e o que vem depois. O Start lá em cima inicia o Meu plano (F4).",
+                 "NOVA página: Teams. Todos os seus times em um só lugar. Dungeons e Defense agora podem ter um time próprio. Desligado = seu time principal.",
+                 "Holiday Raid: agora tem o seu próprio \"Quem joga\" no Meu plano. Dá para usar o Auto Raid do jogo só na Holiday, e o macro nas outras raids.",
+                 "Queue: + Dungeons. Escolha o rank e quantas, ou até acabarem as suas 10 recompensas completas.",
+                 "Continuar pelos Big Chests: quando os Small Chests do dia acabam, as raids continuam enquanto você tiver raid keys. Fica desligado até você ligar: Raids & Paths, Both chests.",
+                 "Abrir pelo Discord: inicie o macro pelo celular quando ele está fechado. Fica desligado até você ligar: Discord & Webhook. O PC precisa estar ligado.",
+                 "O Defense Mode agora funciona com um boost ligado. Com 2 ou mais ao mesmo tempo, ele espera e começa sozinho quando acabarem.",
+                 "O log ao vivo agora começa com linhas curtas. Clique em Everything para ver tudo.",
+                 "Corrigido: com o Text Size do Roblox maior, o macro travava ao trocar de time.",
+                 "Corrigido: com a Holiday Raid escolhida como sua raid, o Start pulava as Dungeons do Meu plano."],
+            84: ["Dungeons muito mais rápidas: a entrada, a contagem, o Dash do cavalo (Q), as salas limpas, os baús e o Retry. Uma Red Gate B-Rank leva cerca de 2:20 agora, antes 3:38.",
                  "Dungeons agora estão no Meu plano (F4). Primeiro as 10 com recompensa completa, depois o resto. \"Mais dungeons\" continua procurando Red Gates quando não há mais nada para fazer. As duas ficam desligadas até você ligar.",
                  "Red Gate only agora fica LIGADO para todo mundo. A macro sai na hora de uma dungeon sem Red Gate, e isso não custa nada. Quer todas as dungeons? Desligue na página Dungeons.",
                  "Suas últimas 2 chaves nunca são usadas, e nenhuma chave é gasta quando as recompensas completas do dia acabaram.",
@@ -575,6 +595,7 @@ def clean_cfg(cfg):
         **C.logic.defense_options(cfg),
         "holiday_first": bool(cfg.get("holiday_first")),        # (v46)
         "auto_raid_game": bool(cfg.get("auto_raid_game")),      # (v70: the game's Auto Raid)
+        "holiday_game": C.game_auto_on(cfg, "holiday"),         # (v85: ... and who plays the Holiday Raid)
         "holiday_coin": bool(cfg.get("holiday_coin")),          # (v50: Coin Farm)
         "holiday_path": C.holiday_path(cfg),                    # (v51: Default / Default (2))
         "holiday_after": C.holiday_after_wins(cfg),                  # (v62: after its 25 wins: raids / gems)
@@ -584,6 +605,8 @@ def clean_cfg(cfg):
         "tower_order": C.tower_first(cfg),
         "dungeon_rank": cfg.get("dungeon_rank") if cfg.get("dungeon_rank") in C.DUN_RANKS else "E",     # (v83: the Dungeons tab)
         "dungeon_runs": C.dun_cfg(cfg)[1],
+        "dungeon_team": C.dungeon_team(cfg),       # v85
+        "defense_team": C.defense_team(cfg),
         "dungeon_redgate": bool(cfg.get("dungeon_redgate")),
         "tower_after": int(cfg.get("tower_after", 0) or 0) if 1 <= int(cfg.get("tower_after", 0) or 0) <= C.TEAM_MOST else 0,
         "revive_first": bool(cfg.get("revive_first")),      # (v39) Cards page: Second Wind first when a champion is knocked
@@ -592,6 +615,7 @@ def clean_cfg(cfg):
         "chests": cfg.get("chests", "small"),
         **{f"big_{r}": (r in C.logic.big_chest_raids(cfg)) for r in C.logic.BIG_CHEST_RAIDS},      # v46: the big chest, raid by raid
         "keys_small": bool(cfg.get("keys_small", True)),
+        "keep_big": bool(cfg.get("keep_big")),        # v85
         "farm_mode": (C.STREET.get("prev") or cfg.get("farm_mode", "sway")),   # (the one picked, not End's street mode)
         "street_reset_kills": int(cfg.get("street_reset_kills", 0) or 0),
         "farm_team": loot_num(cfg, "farm_team"),
@@ -629,6 +653,7 @@ def clean_cfg(cfg):
         "watchdog_min": int(float(cfg.get("watchdog_min", 15) or 0)),
         "discord_on": bool(cfg.get("discord_on")),
         "discord_token_set": bool(str(cfg.get("discord_token", "")).strip()),
+        "discord_open": bool(cfg.get("discord_open")),        # v85
         "discord_channel": str(cfg.get("discord_channel", "") or ""),
         "discord_owner": str(cfg.get("discord_owner", "") or ""),
         "ui_style": cfg.get("ui_style") if cfg.get("ui_style") in ("anime", "anime_clean") else "classic",
@@ -654,7 +679,7 @@ def path_key(cfg):
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = (*C.logic.RAID_TEAM_KEYS.values(), "farm_team", "plan_raids", "plan_dungeons", "plan_gates", "plan_gates_rank", "gem_president", "segment_pick", "defense_path", "defense_priority_on", "defense_card_order", "defense_idle", "defense_idle_max", "queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "dungeon_rank", "dungeon_runs", "dungeon_redgate", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "deadman_tier", "holiday_tier", "holiday_first", "auto_raid_game", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "deadman_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "big_chest_raids", "farm_mode", "gem_spot", "gem_spot_picked", "gem_spot_v71", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
+PROFILE_KEYS = (*C.logic.RAID_TEAM_KEYS.values(), "farm_team", "defense_team", "plan_raids", "plan_dungeons", "plan_gates", "plan_gates_rank", "gem_president", "segment_pick", "defense_path", "defense_priority_on", "defense_card_order", "defense_idle", "defense_idle_max", "queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "dungeon_rank", "dungeon_runs", "dungeon_redgate", "dungeon_team", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "deadman_tier", "holiday_tier", "holiday_first", "auto_raid_game", "holiday_game", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "deadman_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "keep_big", "big_chest_raids", "farm_mode", "gem_spot", "gem_spot_picked", "gem_spot_v71", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -685,6 +710,10 @@ def profile_values(saved):
     for key, was in (("plan_dungeons", False), ("plan_gates", False), ("plan_gates_rank", ""), ("dungeon_redgate", True)):
         vals.setdefault(key, was)           # (v84: no dungeons on My plan there; Red Gate only is on for everybody)
     vals.setdefault("farm_team", 0)         # (a profile saved before these two: no farm team, the built-in paths)
+    vals.setdefault("dungeon_team", 0)      # (v85)
+    vals.setdefault("defense_team", 0)
+    vals.setdefault("keep_big", False)
+    vals.setdefault("holiday_game", None)
     for key in C.logic.RAID_TEAM_KEYS.values():
         vals.setdefault(key, 0)             # (v81: and no team of its own for a raid)
     vals.setdefault("segment_pick", {})
@@ -775,6 +804,8 @@ def health_rows(cfg):
     if h["rejoins"] or h["queue_rescues"]:
         rows.append({"name": "Rejoined", "state": "ok", "text": f"{h['rejoins']}x this session"
                      + (f" · {h['queue_rescues']} fresh starts of the queue" if h["queue_rescues"] else "")})
+    if C.TEXT_BIG["row"] >= 2:                  # (v85)
+        rows.append({"name": "Roblox text size", "state": "warn", "text": "bigger than normal. In Roblox: Esc > Settings > Text Size > the smallest"})
     if C.LATE["count"]:
         rows.append({"name": "Keys fired late", "state": "warn", "text": f"{C.LATE['count']}x: the PC was busy"})
     return rows
@@ -828,8 +859,8 @@ def first_look():
         # always said "What's new in version N").
         thanks = next((THANKS[ver] for ver in sorted(THANKS, reverse=True) if seen < ver <= v), None)
         join = JOIN_EVERY_UPDATE or next((JOIN[ver] for ver in sorted(JOIN, reverse=True) if seen < ver <= v), None)
-        # v82 to v84: V81 to V83 were out for a day at most: who never saw their notes gets them under these
-        vers = [v] + [n for n in (83, 82, 81) if v == 84 and seen < n]
+        # v82 to v85: V81 to V84 were out for a day at most: who never saw their notes gets them under these
+        vers = [v] + [n for n in (84, 83, 82, 81) if v == 85 and seen < n]
         return {"kind": "new", "v": v, "thanks": thanks, "join": join, "notes": [x for n in vers for x in NOTES[n]],
                 "notes_pt": [x for n in vers for x in NOTES_PT.get(n, NOTES[n])]}
     return None
@@ -981,6 +1012,16 @@ def snapshot(since):
     st = C.tower_today()        # (v64: the Elemental Tower tab's line: today's claims and tired teams)
     out["tower"] = {"left": st["left"], "tired": list(st["tired"]), "off": C.tower_off_now()}
     out["dungeon"] = C.dun_state()
+    if any((on, C.FARMING, out["busy"])):          # (v85: how long it has been running, whatever it plays)
+        STATE["since"], STATE["since_seen"] = STATE.get("since") or time.time(), time.time()
+    elif time.time() - (STATE.get("since_seen") or 0) > 5:
+        STATE["since"] = None
+    out["since"] = int(time.time() - STATE["since"]) if STATE.get("since") else None
+    try:
+        out["now"] = C.now_card(cfg)                # (v85: how far it is, for the Dashboard)
+    except Exception:
+        out["now"] = None
+    out["opener"] = C.opener_state() if cfg.get("discord_open") else None       # (v85)
     farm = C.SHARED.get("farm") or {}
     out["farm"] = {"camps": farm.get("done", 0), "resets": farm.get("resets", 0),
                    "afk": C.afk_mode(), "boss": C.active_boss_name() if C.afk_mode() else None} if C.FARMING else None
@@ -1126,7 +1167,13 @@ def save_group(name, v):
         most = str(v.get("defense_idle_max", C.defense_idle_most(cfg))).strip()
         if not most.isdecimal() or int(most) > 999:
             raise ValueError("Defense runs a day: a number from 0 to 999.")
-        cfg_set({"defense_idle": v.get("defense_idle") is True, "defense_idle_max": int(most)})
+        team = str(v.get("defense_team", C.defense_team(cfg))).strip() or "0"          # (v85)
+        if not team.isdecimal() or int(team) > C.TEAM_MOST:
+            raise ValueError(f"Team: Off, or a team from 1 to {C.TEAM_MOST}")
+        if int(team) != C.defense_team(cfg):
+            C.OWN_TEAM.pop(int(team), None)     # (picked by hand: tried at once)
+            say("Defense: " + (f"team {int(team)}, your Main team comes back after it" if int(team) else "your Main team"))
+        cfg_set({"defense_idle": v.get("defense_idle") is True, "defense_idle_max": int(most), "defense_team": int(team)})
         return
     if name == "tier":
         raid = v.get("auto_raid", cfg.get("auto_raid", "curse"))
@@ -1145,6 +1192,13 @@ def save_group(name, v):
             say("Auto Raid (the game's): " + ("on: Auto raid and the Queue start the game's Auto Raid on your raid's tier "
                                               "(played once first when that tier isn't cleared solo yet)"
                                               if game_auto else "off: the macro plays your raids itself and clicks Retry"))
+        h_was = C.game_auto_on(cfg, "holiday")                  # (v85: the Holiday Raid has a switch of its own; once one of the two is changed, both are kept as they are)
+        h_game = v["holiday_game"] if isinstance(v.get("holiday_game"), bool) else h_was
+        if "auto_raid_game" in changes or h_game != h_was:
+            changes["holiday_game"] = h_game
+        if h_game != h_was:
+            say("Holiday Raid: " + ("played by the game's Auto Raid: one win is kept, only Small Chests, no Loot team (played once by the macro first when that tier "
+                                    "isn't cleared solo yet)" if h_game else "played by the macro, all its wins"))
         first = bool(v.get("holiday_first", cfg.get("holiday_first")))
         if first != bool(cfg.get("holiday_first")):             # (v46)
             changes["holiday_first"] = first
@@ -1207,13 +1261,16 @@ def save_group(name, v):
         small = bool(v.get("keys_small", cfg.get("keys_small", True)))     # (v36: the switch under Both chests)
         was = C.logic.big_chest_raids(cfg)                                       # (v46: the raids ticked for the big chest)
         big = [r for r in C.logic.BIG_CHEST_RAIDS if bool(v.get(f"big_{r}", r in was))]
-        cfg_set({"chests": v["chests"], "keys_small": small, "big_chest_raids": big})
+        keep = bool(v.get("keep_big", cfg.get("keep_big")))        # (v85)
+        if keep and v["chests"] == "both" and not (cfg.get("keep_big") and cfg.get("chests") == "both"):
+            C.big_fresh()
+        cfg_set({"chests": v["chests"], "keys_small": small, "keep_big": keep, "big_chest_raids": big})
         where = ("" if len(big) == len(C.logic.BIG_CHEST_RAIDS) else
                  " The big chest only in: " + ", ".join(C.logic.RAID_NAMES[r] for r in big) + " (Small chest in the other raids)."
                  if big else " But no raid is ticked for the big chest: no chest is opened anywhere.")
         say("Chests: " + ("both chests (E after the boss)" + (", Small chest by itself when out of raid keys" if small
                                                              else ", stays on Both chests when out of raid keys")
-                          + "." + where if v["chests"] == "both" else "small chest only"))
+                          + (". Keep raiding for Big Chests is on" if keep else "") + "." + where if v["chests"] == "both" else "small chest only"))
     elif name == "farm_mode":
         if v.get("farm_mode") not in FARM_NAMES:
             raise ValueError("unknown farm")
@@ -1296,8 +1353,17 @@ def save_group(name, v):
         if rank != cfg.get("dungeon_rank", "E"):
             C.DUNGEON.update(row=0, drop=0, other=(0, 0))
         only = v.get("dungeon_redgate") is True
-        cfg_set({"dungeon_rank": rank, "dungeon_runs": runs, "dungeon_redgate": only})
-        say(f"Dungeons: {rank}-Rank" + (f", {runs} runs a day" if runs else ", no limit of runs") + (", Red Gate only" if only else ""))
+        try:
+            team = int(str(v.get("dungeon_team", C.dungeon_team(cfg))).strip() or 0)          # (v85)
+        except ValueError:
+            team = -1
+        if not 0 <= team <= C.TEAM_MOST:
+            raise ValueError(f"Team: Off, or a team from 1 to {C.TEAM_MOST}")
+        if team != C.dungeon_team(cfg):
+            C.OWN_TEAM.pop(team, None)          # (picked by hand: tried at once)
+        cfg_set({"dungeon_rank": rank, "dungeon_runs": runs, "dungeon_redgate": only, "dungeon_team": team})
+        say(f"Dungeons: {rank}-Rank" + (f", {runs} runs a day" if runs else ", no limit of runs") + (", Red Gate only" if only else "")
+            + (f", team {team}" if team else ""))
     elif name == "loot":          # (v46: the Loot team for the chests, and the Main team that goes back on)
         was = (loot_num(cfg, "loot_team"), loot_num(cfg, "main_team") or 1)
         try:
@@ -1423,8 +1489,18 @@ def save_group(name, v):
                 raise ValueError(f"{label}: the long number (right-click > Copy ID, with Developer Mode on)")
         if on and not (token and chan and owner):
             raise ValueError("fill in the bot token, the channel ID and your user ID first")
-        cfg_set({"discord_on": on, "discord_token": token, "discord_channel": chan, "discord_owner": owner})
+        had = bool(cfg.get("discord_open"))
+        helper = bool(v.get("discord_open")) if "discord_open" in v else had        # (v85)
+        if helper and not on and not had:
+            raise ValueError("Open from Discord works over your bot: switch on Answer my commands first")
+        cfg_set({"discord_on": on, "discord_token": token, "discord_channel": chan, "discord_owner": owner, "discord_open": helper})
         say("Discord commands: " + ("on" if on else "off"))
+        if helper != had:
+            wrong = C.opener_sync(helper)
+            if wrong:
+                cfg_set({"discord_open": False})
+                raise ValueError(wrong)
+            say("Open from Discord: " + ("on. While the macro is closed, your panel has an Open button" if helper else "off"))
     elif name == "path" and v.get("raid") in C.logic.RAID_SECTIONS:
         # (v30: Fire Clan / Marines / Ant Hive each keep their own pick: a built-in path or one of your own)
         raid, key = v["raid"], str(v.get("path"))
@@ -1524,12 +1600,13 @@ def save_group(name, v):
 
 
 def plan_chests(cfg, raid, want):
-    """Chests in one line of My plan: for that raid only (the ticks of Raids & Paths > Chests)."""
-    if want not in ("both", "small"):
+    """Chests in one line of My plan: for that raid only (the ticks of Raids & Paths > Chests). "more" (v85): both, and Keep raiding for Big Chests."""
+    if want not in ("both", "small", "more"):
         raise ValueError("chests: both or small")
+    keep, want = want == "more" if raid != "holiday" and want != "small" else bool(cfg.get("keep_big")), "both" if want == "more" else want
     picked = set(C.logic.big_chest_raids(cfg)) if cfg.get("chests") == "both" else set()
     picked = picked | {raid} if want == "both" else picked - {raid}
-    save_group("chests", dict({"chests": "both"}, **{f"big_{r}": r in picked for r in C.logic.BIG_CHEST_RAIDS}) if picked
+    save_group("chests", dict({"chests": "both", "keep_big": keep}, **{f"big_{r}": r in picked for r in C.logic.BIG_CHEST_RAIDS}) if picked
                else {"chests": "small"})
 
 
@@ -1571,6 +1648,8 @@ def plan_set(req):
                 v["auto_raid"] = C.logic.raid_priority(cfg)[0]
         if "tier" in req:
             v["holiday_tier"] = req["tier"]
+        if isinstance(req.get("game"), bool):
+            v["holiday_game"] = req["game"]       # (v85)
         if v:
             save_group("tier", v)
         if "chests" in req:
@@ -1619,12 +1698,14 @@ def plan_set(req):
     elif key == "defense":
         most = C.defense_idle_most(cfg)
         save_group("defense", {"defense_idle": bool(cfg.get("defense_idle")) if on is None else on,
-                               "defense_idle_max": req.get("n", most)})
-        say("My plan: Defense Mode is " + ("on" + (f", up to {C.defense_idle_most()} runs a day" if C.defense_idle_most() else ", without a limit")
+                               "defense_team": req.get("team", C.defense_team(cfg)), "defense_idle_max": req.get("n", most)})
+        if on is not None or "n" in req:
+            say("My plan: Defense Mode is " + ("on" + (f", up to {C.defense_idle_most()} runs a day" if C.defense_idle_most() else ", without a limit")
                                            if (C.SHARED.get("cfg") or {}).get("defense_idle") else "off"))
     elif key == "dungeon":              # (v84: its rank and Red Gate only stay the Dungeons page's own settings)
-        if "rank" in req or isinstance(req.get("red"), bool):
+        if "rank" in req or "team" in req or isinstance(req.get("red"), bool):
             save_group("dungeon", {"dungeon_rank": req.get("rank", cfg.get("dungeon_rank") or "E"), "dungeon_runs": C.dun_cfg(cfg)[1],
+                                   "dungeon_team": req.get("team", C.dungeon_team(cfg)),
                                    "dungeon_redgate": req["red"] if isinstance(req.get("red"), bool) else bool(cfg.get("dungeon_redgate"))})
         if on is not None:
             cfg_set({"plan_dungeons": on})
@@ -1748,6 +1829,16 @@ def queue_save(steps):
             clean.append({"type": "president"})
         elif t == "tower":                      # (v64: the Elemental Tower)
             clean.append({"type": "tower"})
+        elif t == "dungeon":                    # (v85: Dungeons: how many, or until the day's full rewards are used; the rank, "" is the Dungeons page's)
+            rank = s.get("rank") or ""
+            if rank and rank not in C.DUN_RANKS:
+                raise ValueError("pick a rank")
+            if s.get("until") == "full":
+                clean.append({"type": "dungeon", "until": "full", "rank": rank})
+            elif type(s.get("n")) is int and 1 <= s["n"] <= 99:
+                clean.append({"type": "dungeon", "until": "runs", "n": s["n"], "rank": rank})
+            else:
+                raise ValueError("Choose 1 to 99 dungeons.")
         elif t == "gem":
             if s.get("until") == "hour":        # (until the next xx:00: the hour's raid wins are back then)
                 clean.append({"type": "gem", "until": "hour"})

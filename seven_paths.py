@@ -1027,6 +1027,8 @@ def record(C,take,token):
             time.sleep(.6)
             rect=C.client_rect(hwnd)
         if not rect or (rect["width"],rect["height"])!=C.FIXED_SIZE:
+            wrong=C.scale_wrong()
+            if wrong:fail(f"Windows scaling is at {wrong}%. Set it to 100% first (Windows Settings > System > Display > Scale), then open Roblox and the macro again.",f"A escala do Windows está em {wrong}%. Coloque em 100% primeiro (Configurações > Sistema > Tela > Escala) e abra o Roblox e o macro de novo.")
             fail("Roblox must be a 1280×720 window. Leave full screen (F11) and try again.","O Roblox precisa ser uma janela de 1280×720. Saia da tela cheia (F11) e tente de novo.")
         fg=C.user32.GetForegroundWindow()
         if C.foreground_roblox()!=hwnd:fail("Keep Roblox in front.","Mantenha o Roblox em primeiro plano.")

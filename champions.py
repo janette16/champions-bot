@@ -936,6 +936,36 @@ def scale_fix(hwnd, got=None):
             "System > Display > Scale: 100%, then close Roblox AND the macro and open both again.")
 
 
+# v86 (XinRosa, Dec 28: "Yes put warning for windows scaling"). Two members in two days had 125%, one of them: "im not sure what i did wrong to make the
+# holiday raid forfeit". From 121% on Roblox can't be 720 high (scale_fix), and at any other size the raid's top bar and the dungeon map aren't read:
+# a raid waits for its next part and is left after three minutes. The log always said how to fix it, but nobody looks there. Now the page says it big.
+
+def screen_scales():
+    """Windows' display scaling of every screen of this PC, in percent."""
+    out = []
+    try:
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+        def one(monitor, _dc, _rect, _data):
+            x, y = ctypes.c_uint(), ctypes.c_uint()
+            if ctypes.windll.shcore.GetDpiForMonitor(wintypes.HMONITOR(monitor), 0, ctypes.byref(x), ctypes.byref(y)) == 0:
+                out.append(int(round(x.value * 100 / 96)))
+            return True
+        user32.EnumDisplayMonitors(None, None, one, 0)
+    except Exception:
+        out = []
+    return out or [window_scale(None)]
+
+
+def scale_wrong():
+    """Windows' scaling in percent when Roblox can't have the macro's size with it, else None. The screen Roblox is on; while Roblox is closed
+    every screen has to be wrong (on one that is fine the game is fine)."""
+    if not fixed_wanted():
+        return None
+    hwnd = find_roblox_window()
+    scale = window_scale(hwnd) if hwnd else min(screen_scales())
+    return scale if 600 * scale > 100 * FIXED_SIZE[1] or 800 * scale > 100 * FIXED_SIZE[0] else None
+
+
 def fixed_window(hwnd, force=False, starting=False):
     """Put the Roblox window at FIXED_SIZE (its inside). True when it is that size afterwards. Fullscreen is left
     first (F11, Roblox's own key), a maximized window is un-maximized. Nothing is done when the setting is off, the
@@ -4189,6 +4219,87 @@ def moved_tick(now=None, sct=None, rect=None):
     return "trip"
 
 
+# --- v86: a farm without any gems doesn't just stand there -----------------------------------------------------------
+# (the same log: +0 for hours. moved_tick can't tell: it goes by what the farm gave before, and here it never gave anything. The Discord message "Macro stuck?"
+#  came after 10 minutes, and that was all.) How long is too long goes by the farm itself: three times the longest wait between two gems seen there, 5 minutes at
+# least; 10 minutes as long as nothing is known. Twice back to the boss, then a fresh game (Auto rejoin), then again every 20 minutes: it never gives up.
+NOGEM = {"seen": -1e9, "t": None, "last": None, "tries": 0, "gaps": {}, "mins": 0.0, "window": 0, "rejoin": False}
+NOGEM_FIRST = 600.0       # seconds without one more gem, as long as fewer than 3 waits are known for this boss
+NOGEM_LEAST, NOGEM_MOST = 300.0, 1800.0
+NOGEM_AGAIN = 1200.0      # after two trips and a fresh game
+NOGEM_BLIND = 12          # the gem number not read this many times in a row (2 minutes): is a window of the game in the way?
+
+
+def nogem_limit(spot):
+    """How many seconds without a gem are too many at this boss."""
+    gaps = NOGEM["gaps"].get(spot) or []
+    known = min(NOGEM_MOST, max(NOGEM_LEAST if len(gaps) >= 3 else NOGEM_FIRST, 3 * max(gaps, default=0.0)))
+    return known if NOGEM["tries"] < 3 else max(known, NOGEM_AGAIN)
+
+
+def nogem_tick(now=None):
+    """Called about once a second while the farm stands at its boss. "trip": no gems for too long, back to the boss. "rejoin": that didn't help twice, a fresh
+    game. "back": gems again after that. Else None."""
+    now = mono() if now is None else now
+    gone, NOGEM["seen"] = now - NOGEM["seen"] > 30.0, now       # (it wasn't standing: a pause, a trip, a rejoin: counted from here)
+    old, g, spot = NOGEM["last"], GEMS.get("last"), active_boss_spot()
+    if g is not None:               # (kept over the start of a new gem step, whose own count begins from nothing)
+        NOGEM["last"] = g
+    if gone or NOGEM["t"] is None or REJOINING["on"] or REJOIN.get("pending"):
+        NOGEM["t"] = now
+        return None
+    if g is not None and old is not None and g > old:
+        was, wait = NOGEM["tries"], now - NOGEM["t"]
+        NOGEM.update(tries=0, t=now)
+        if was and wait > 180.0:
+            wait += NOGEM["mins"] * 60                  # (not right after the trip: it wasn't the place, this team needs that long: left alone from here)
+        gaps = NOGEM["gaps"].setdefault(spot, [])
+        gaps.append(wait)
+        del gaps[:-40]
+        return "back" if was else None
+    if now - NOGEM["t"] < nogem_limit(spot):
+        return None
+    blind = g is None or GEMS.get("fails", 0) >= 3
+    if blind and (NOGEM["tries"] >= 2 or SGEMS.get("last") is None or now - NOGEM["t"] < NOGEM_FIRST):
+        return None                 # (the gem number can't be read right now: it may come in all the same, so later, and no trip after trip)
+    NOGEM.update(mins=(now - NOGEM["t"]) / 60, t=now, tries=NOGEM["tries"] + 1)
+    cfg = SHARED.get("cfg") or {}
+    fresh = NOGEM["tries"] % 3 == 0 and not blind and cfg.get("rejoin_on") and rejoin_uri(cfg.get("rejoin_link"))
+    return "rejoin" if fresh else "trip"
+
+
+def nogem_said(what, hwnd):
+    """What nogem_tick found, in the log and in Discord. True: My plan / the Queue does the rest (the keyboard and mouse are there); False: the farm itself."""
+    if what == "back":
+        log(f"{farm_name()}: the gems are coming in again")
+        return True
+    then = "starting the game again, then back to the farm" if what == "rejoin" else "going back to the boss"
+    log(f"!! {farm_name()}: no gems for {NOGEM['mins']:.0f} minutes: {then}")
+    try:
+        rejoin_webhook(SHARED.get("cfg") or {}, "Gem farm: no gems", f"No gems for {NOGEM['mins']:.0f} minutes: {then}.", 0xFFB84D, hwnd)
+    except Exception as exc:
+        log(f"!! Webhook (gem farm): {type(exc).__name__}: {exc}")
+    if not QUEUE["on"]:
+        return False
+    if what == "rejoin":
+        NOGEM["rejoin"] = True
+    else:
+        MOVED["due"] = True
+    return True
+
+
+def nogem_window(sct, rect, hwnd):
+    """The gem number hasn't been read for two minutes: a window of the game over it is closed (its red X). Looked at again every eight minutes. True when
+    there was one. (The same log, 21:00: the raid menu stayed open for the whole hour.)"""
+    n = GEMS.get("fails", 0)
+    if n < NOGEM_BLIND or (n - NOGEM_BLIND) % 48 or NOGEM["window"] == n:
+        if n < NOGEM_BLIND:
+            NOGEM["window"] = 0
+        return False
+    NOGEM["window"] = n
+    return bool(focus(hwnd) and window_in_the_way(sct, rect, farm_name()))
+
+
 FARM_POST_MINUTES = 30.0     # v45: the gem farm's own Discord messages with "Every N raids" picked (see below)
 
 
@@ -6360,6 +6471,7 @@ def town_travel(sct, rect, town, key, open_menu=True, who="Go to gem spot"):
     """town_travel_once, up to three times: a trip that didn't happen (the game froze for a moment after the click
     on Travel, so no loading screen came) is tried again from the Travel button. If the first try did get there
     after all, the second finds the town's button saying "Return" and that counts as arrived."""
+    gem_left()                      # (v86: also when it is only the town's Return: back to its spawn)
     for attempt in (1, 2, 3):
         if not route_ready(None, rect):
             return False
@@ -6589,6 +6701,7 @@ def travel_wait(sct, rect, town, who, first=8.0):
     brightness ~32) seen, then gone, then the landing (the camera flies in with the game's buttons hidden: landed =
     the Travel button is back on the left). True when landed. False when no loading screen came within `first`
     seconds. None when the loading screen identified a different town twice."""
+    gem_left()
     mid = {"left": rect["left"] + rect["width"] // 4, "top": rect["top"] + rect["height"] // 4,
            "width": rect["width"] // 2, "height": rect["height"] // 2}
     t0, seen = mono(), False
@@ -8723,6 +8836,7 @@ def holiday_to_upgrades(sct, rect, who, word="upgrades", name="Upgrades", place=
     Upgrades hall. True when landed there. v70: word / name / place: another of the icons (the raids' way in:
     "raids", "Raids", "Champion City's Raids landing")."""
     icon = None
+    gem_left()
     for attempt in range(3):
         if not route_ready(None, rect):
             return False
@@ -12140,8 +12254,134 @@ SIGHT_CHEST = (
 _SIGHT = {}
 
 
+# --- v86: the big chest of Fire Clan's new boss room (a member's log and four pictures of Dec 28) ----------------------
+# With Both chests the chests were found in 0 of the 29 raids in two members' logs, and in 0 of 2 with Small chest. The
+# picture above is from the old boss room, and it is looked for from y 225 down: in the new room the chests stand at y
+# 135 to 225. The other way, by the white small chest (sight_small_look), wants 3 purple pixels on its lock: on the
+# game's low graphics the chests shine, and it has 1. The big chest itself stays much the same on every graphics level.
+# These pictures of it (grey: far up the screen, nearer, next to the character, and on low graphics) fit the member's
+# at 0.86 and more, and XinRosa's in 238 pictures of five videos, where it stands free, at 0.70 to 1.00. In the 1074
+# other pictures of whole raids the best place has 0.71 at most, and it is never more than 0.11 better than the next.
+# (each with what has to be added to its middle, so all of them mean the same point of it)
+SIGHT_NEW = (
+    ((
+     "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"), 4, -5),
+    ((
+     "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"), 4, -5),
+    ((
+     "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"
+     "YRG9twAAAABJRU5ErkJggg=="), 0, 0),
+    ((
+     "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"
+     "8H8sESuYrcUUTwAAAABJRU5ErkJggg=="), 4, -5))
+SIGHT_NEW_FITS, SIGHT_NEW_CLEAR = 0.70, 0.12
+
+
+def sight_big_new(img):
+    """The middle of the big chest in the new boss room (window pixels), or None when it isn't seen for sure."""
+    if img is None or img.shape[0] != FIXED_SIZE[1] or img.shape[1] != FIXED_SIZE[0]:
+        return None
+    if "new" not in _SIGHT:
+        _SIGHT["new"] = [(cv2.imdecode(np.frombuffer(base64.b64decode(data), np.uint8), cv2.IMREAD_GRAYSCALE), dx, dy)
+                         for data, dx, dy in SIGHT_NEW]
+    x0, y0, x1, y1 = SMALL_LOOK
+    grey = cv2.cvtColor(np.ascontiguousarray(img[y0:y1, x0:x1, :3]), cv2.COLOR_BGR2GRAY)
+    best = None
+    for look, dx, dy in _SIGHT["new"]:
+        fit = cv2.matchTemplate(grey, look, cv2.TM_CCOEFF_NORMED)
+        _, score, _, (x, y) = cv2.minMaxLoc(fit)
+        if best is None or score > best[0]:
+            best = score, x, y, fit, x0 + x + look.shape[1] / 2.0 + dx, y0 + y + look.shape[0] / 2.0 + dy
+    score, x, y, fit, at_x, at_y = best
+    if not score >= SIGHT_NEW_FITS:
+        return None
+    fit[max(0, y - 15):y + 16, max(0, x - 15):x + 16] = -1.0
+    return None if score - float(fit.max()) < SIGHT_NEW_CLEAR else (at_x, at_y)
+
+
 def sight_big_chest(img):
-    """The middle of the big chest in the look-from-above view (window pixels), or None when it isn't seen for sure."""
+    """The middle of the big chest in the look-from-above view (window pixels), or None when it isn't seen for sure.
+    v86: first as it looks in Fire Clan's new boss room (not in orange light: SIGHT_WARM)."""
+    got = None if getattr(SHARED.get("brain"), "raid_kind", None) in SIGHT_WARM else sight_big_new(img)
+    return got or sight_big_old(img)
+
+
+def sight_big_old(img):
+    """... by its picture from the old boss room."""
     if img.shape[0] != FIXED_SIZE[1] or img.shape[1] != FIXED_SIZE[0]:
         return None
     if "chest" not in _SIGHT:
@@ -12407,6 +12647,21 @@ def sight_pair(img, block, at):
     return (0.28 <= wood <= 0.84 and wood + gold >= 0.46) or float((v < 70).mean()) >= 0.45
 
 
+SIGHT_SMALL_AT = (75.0, 5.0)         # v86: from the big chest's middle to the small one's
+
+
+def sight_small_beside(img, big):
+    """v86: the small chest's middle by the big one's, when it is really there: white and far brighter than the floor
+    (0.74 of the pixels there and more in 172 pictures with it; 0.22 at most in 76 where the game's sign covers it)."""
+    x, y = big[0] + SIGHT_SMALL_AT[0], big[1] + SIGHT_SMALL_AT[1]
+    cx, cy = int(round(x)), int(round(y))
+    x0, y0, x1, y1 = SMALL_LOOK
+    here, floor = (cv2.cvtColor(np.ascontiguousarray(part[..., :3]), cv2.COLOR_BGR2HSV)
+                   for part in (img[cy - 11:cy + 11, cx - 17:cx + 17], img[y0:y1:4, x0:x1:4]))
+    white = (here[..., 2] >= min(250.0, 1.35 * float(np.median(floor[..., 2])))) & (here[..., 1] <= 90)
+    return (x, y) if float(white.mean()) >= 0.5 else None
+
+
 def sight_small_look(img):
     """One look from above: ([white small-chest blocks], [prompt pills]), each a middle (x, y) in window pixels."""
     if img is None or img.shape[0] != FIXED_SIZE[1] or img.shape[1] != FIXED_SIZE[0]:
@@ -12454,6 +12709,12 @@ def sight_small_look(img):
             at = (x0 + box[0] + box[2] / 2.0, y0 + box[1] + box[3] / 2.0)
             if SIGHT_PAIR_Y[0] <= at[1] <= SIGHT_PAIR_Y[1] and sight_pair(img, box, at):
                 smalls.append(at)
+    if not warm and not smalls:
+        # v86: on the game's low graphics the small chest's lock has 1 purple pixel (a member's pictures), or its white
+        # runs into the white line from the character to it. The big chest says where it has to be.
+        big = sight_big_new(img)
+        beside = sight_small_beside(img, big) if big else None
+        smalls = [beside] if beside else []
     # (the prompt: by its E badge. A dark block of its size was looked for at first: on the small chest the prompt
     #  touches the big chest's dark body and the two became one block, so it wasn't found there)
     prompt = prompt_look(img)
@@ -12575,8 +12836,9 @@ def sight_big_placed(sct, rect, near=None):
         return small[0] - HOLIDAY_CHEST_GAP, small[1]
     if pill is None or pill[2] not in ("small", "big"):
         return None
-    # (in Dead Man's Run the prompt is right on the chest: Dec 25, prompt (633, 288), big chest (635, 288))
-    below = 0.0 if getattr(SHARED.get("brain"), "raid_kind", None) in SIGHT_WARM else 28.0
+    # (in Dead Man's Run the prompt is right on the chest: Dec 25, prompt (633, 288), big chest (635, 288). v86: in
+    #  Fire Clan's new boss room too, in four of five videos, and 28 px above it in the fifth: 12 is at most 16 off)
+    below = 0.0 if getattr(SHARED.get("brain"), "raid_kind", None) in SIGHT_WARM else 12.0
     big = pill[0] - (HOLIDAY_CHEST_GAP if pill[2] == "small" else 0.0), pill[1] + below
     return big if near is None or math.hypot(big[0] - near[0], big[1] - near[1]) <= SMALL_SAME else None
 
@@ -12796,6 +13058,28 @@ def small_chest_walk(sct, rect, who, first):
     return False
 
 
+SIGHT_BLIND = [("w", 0.27)] * 5 + [("a", 0.25), ("d", 0.45)]      # v86: the steps of sight_blind, one after the other
+
+
+def sight_blind(sct, rect, who):
+    """v86, Fire Clan with Both chests and the built-in boss part, and the chests weren't seen (a PC whose picture looks
+    different): they always stand up the screen from where that part ends (in seven raids 136 to 212 pixels up, the
+    middle between them at most 60 to one side). Up there in short steps until the game's own E sign is up (its words are
+    read too). True when it is."""
+    log(f"{who}: the chests weren't seen from above within {SIGHT_WAIT:g}s: up to where they always stand, until the game's E "
+        "sign is up")
+    for n, (key, hold) in enumerate([(None, 0)] + SIGHT_BLIND):
+        if key:
+            play_timed([[0.0, key, hold]])
+            pause(0.35)
+        img = grab(sct, rect)
+        if prompt_look(img) or sight_prompt_once(img, read_lines) is not None:
+            log(f"{who}: the game's E sign is up after {n} step{'s' if n != 1 else ''}")
+            return True
+    log(f"{who}: no E sign: E where it stands")
+    return False
+
+
 def chests_by_sight(sct, rect, mode, who="Raid macro"):
     """The boss is dead: the camera looks from above, the big chest is looked for, and the character walks to the
     chests with A / D and S / W, measured again after every step (holiday_chest_step's way). mode "both": between the
@@ -12824,7 +13108,7 @@ def chests_by_sight(sct, rect, mode, who="Raid macro"):
     # (the mouse away from the chests: over the E prompt it changes the prompt's look)
     _mouse_to(rect["left"] + int(0.16 * rect["width"]), rect["top"] + int(0.8 * rect["height"]))
     spot = "between the two chests" if mode == "both" else "the small chest"
-    t0, big, placed = mono(), None, False
+    t0, big, placed, close = mono(), None, False, HOLIDAY_NEAR
     nudged, nudge_at = 0, mono() + SIGHT_NUDGE_FIRST
     while big is None and mono() - t0 < SIGHT_WAIT:
         first = (None, None)
@@ -12843,6 +13127,15 @@ def chests_by_sight(sct, rect, mode, who="Raid macro"):
             remember_view(True)
             return small_chest_walk(sct, rect, who, first)
         big = sight_big_chest_now(sct, rect)
+        if big is not None and mode == "small":
+            # (v86: the big one stands. The small one's own way all the same: it may land a moment later)
+            t1 = mono()
+            while mono() - t1 < 3.0:
+                again = sight_small_steady(sct, rect)
+                if again[0] is not None or again[1] is not None:
+                    remember_view(True)
+                    return small_chest_walk(sct, rect, who, again)
+                pause(0.1)
         if big is None and mode == "both":
             big = sight_big_placed(sct, rect)       # (v78: from the small chest or the prompt)
             placed = big is not None
@@ -12859,10 +13152,22 @@ def chests_by_sight(sct, rect, mode, who="Raid macro"):
             pause(0.1)
     if big is None:
         remember_view(False)
-        log(f"{who}: the chests weren't seen from above within {SIGHT_WAIT:g}s"
-            + (": E where it stands" if mode == "both" else ": no Loot team, no E"))
-        return False
-    remember_view(True)
+        brain = SHARED.get("brain")
+        own = getattr(brain, "own_boss", None)
+        if mode != "both" or getattr(brain, "raid_kind", None) != "fire" or (own and not own.get("built")):
+            log(f"{who}: the chests weren't seen from above within {SIGHT_WAIT:g}s"
+                + (": E where it stands" if mode == "both" else ": no Loot team, no E"))
+            return False
+        if not sight_blind(sct, rect, who):
+            return False
+        big, placed = sight_big_placed(sct, rect), True     # (the sign tells which chest it is on, and where that stands)
+        close = 15.0                                        # (placed by the sign: both are in reach from there)
+        if big is None:
+            play_timed([[0.0, "w", 0.15]])                  # (it can't be told: a short step more, so both are in reach)
+            pause(0.2)
+            return True
+    else:
+        remember_view(True)
     log(f"{who}: the big chest is at ({big[0]:.0f}, {big[1]:.0f}), {mono() - t0:.1f}s after the look from above")
     mx, my = HOLIDAY_ME
     off = HOLIDAY_CHEST_GAP / 2.0 if mode == "both" else HOLIDAY_CHEST_GAP + HOLIDAY_SMALL_SIDE
@@ -12871,9 +13176,9 @@ def chests_by_sight(sct, rect, mode, who="Raid macro"):
         ex = big[0] + off - mx                      # > 0: the spot is to the right: D
         row = big[1] - my                           # > 0: the chests' row is under the character: S
         ey = row - SIGHT_ROW if row > 0 else row + SIGHT_ROW
-        if abs(ex) > HOLIDAY_NEAR:
+        if abs(ex) > close:
             key, far, v = ("d" if ex > 0 else "a"), abs(ex), HOLIDAY_WALK_PX[0]
-        elif abs(row) > SIGHT_ROW + HOLIDAY_NEAR:
+        elif abs(row) > SIGHT_ROW + close:
             key, far, v = ("s" if ey > 0 else "w"), abs(ey), HOLIDAY_WALK_PX[1]
         else:
             there = True
@@ -14098,12 +14403,12 @@ ANT_SEG_PARTS = [
 # "First part plays at beginning ... cards after 4, and last ... Boss part untouched, it's same". Part 1: her T (left
 # out: the raid's start sees to auto attack; its time stays), G (the mount: only when not on it), W. Parts 2 to 7: W
 # (part 7: W and D to the boss gate).
-FIRE_SEG_PARTS = [                  # (v83: XinRosa's new path of Dec 26; v84: part 3's first W 1.4, was 1.513)
+FIRE_SEG_PARTS = [                  # (v83: XinRosa's new path of Dec 26; v84: part 3's first W 1.4, was 1.513; v86: its D + W 3.5, was 2.4, the keys after it 1.087 later)
     {"area": None, "skull": None, "keys": [[0.0, "mount", 0.103], [2.256, "w", 0.886]]},
     {"area": 1, "skull": 0, "keys": [[0.0, "w", 1.349]]},
     {"area": 2, "skull": 0,
-     "keys": [[0.0, "w", 1.4], [2.023, "d", 2.429], [2.05, "w", 2.413], [4.794, "a", 0.541], [6.081, "s", 0.378],
-              [6.767, "a", 0.785], [7.798, "s", 0.516]]},
+     "keys": [[0.0, "w", 1.4], [2.023, "d", 3.5], [2.05, "w", 3.5], [5.881, "a", 0.541], [7.168, "s", 0.378],
+              [7.854, "a", 0.785], [8.885, "s", 0.516]]},
     {"area": 3, "skull": 0, "keys": [[0.0, "w", 1.887]]},
     {"cards": True},
     {"area": 5, "skull": None, "keys": [[0.0, "w", 1.387]]},
@@ -15843,7 +16148,7 @@ def enter_raid(hwnd, rect, raid="curse", tier=1, others=None, at_gate=False, ori
             if how is None:
                 return False
         elif raid != "holiday" and chests_out(sct, rect, who, raid, asked):
-            return "out"                # (v70: 1 Small Chest left today: the macro's own raids stop there too)
+            return "out"                # (v70: no Small Chests left today: the macro's own raids stop there too)
 
         def find_start(tries):
             for _ in range(tries):
@@ -17691,7 +17996,7 @@ def step_name(step):
                 "Dungeons") + rank
     if t == "gem":
         if step.get("until") == "hour":
-            return "Gem farm: until xx:00 (then the raids are looked at again)"
+            return "Gem farm: until the raids are looked at again"
         if step.get("until") == "free":
             return "Gem farm: until the queue has something to do"
         if "minutes" in step:
@@ -17699,7 +18004,7 @@ def step_name(step):
         return f"Gem farm: {GEM_KILLS_MINUTES} min"     # (an old "N kills" step: there are no camps to count any more)
     until = step.get("until", "geto")
     if until == "wins":
-        return "Raid: until 1 Small Chest is left today"          # (v70: was "the hour's 15 wins")
+        return "Raid: until no Small Chests are left today"          # (v70: was "the hour's 15 wins"; v86: was "until 1 is left")
     if until == "raids":
         return f"Raid: {int(step.get('n', 1) or 1)} raid(s)"
     if until == "minutes":
@@ -17930,10 +18235,11 @@ def game_auto_tier(raid, tier):
 GAME_AUTO_BUTTONS = (0.5, 0.70, 0.95, 0.85)     # Select Raid / Auto Raid and the "Clear Tier N solo" line under it
 GAME_AUTO_WINDOW = (0.2, 0.0, 0.8, 1.0)         # the Auto Raid window, top to bottom
 GAME_AUTO_LOOK = 5.0                            # seconds between two looks at a running Auto Raid
-# XinRosa, Dec 19 08:08: "just make it stop auto raid at 1/60 until we update it later after we figured out what it
-# shows at 0/60": nobody has seen the game at 0 left yet. So with 1 (or 0) Small Chests left today the game's Auto
-# Raid isn't started, and a running one is stopped (Stop Auto Raid); the raids wait for the refill ("Refills in").
-GAME_AUTO_KEEP = logic.CHESTS_KEEP        # (1: the same for the macro's own raids, see logic.count_wins)
+# With no Small Chests left today the game's Auto Raid isn't started; the raids wait for the refill ("Refills in").
+# v86 (until V85 it was stopped with 1 left, nobody had seen the game at 0): it runs until the game ends it by itself:
+# "AUTO RAID RESULTS", "Daily limit reached", "60 raids cleared", Back to Raids (XinRosa's picture of Dec 29 18:11).
+GAME_AUTO_KEEP = logic.CHESTS_KEEP        # (0: the same for the macro's own raids, see logic.count_wins)
+GAME_AUTO_END = 120.0                     # seconds at 0 left without the results window: Stop Auto Raid (it shows them too)
 GAME_AUTO_TOP = (0.05, 0.2, 0.95, 0.38)         # the raid menu's top line: "Small Chests left today 57/60 ... Refills in 3:07:08"
 
 
@@ -17962,16 +18268,17 @@ def game_auto_none(who):
         "farm until " + time.strftime("%H:%M", time.localtime(logic.next_hour())) + ", then it looks again")
 
 
-def game_auto_rest(who, left, refill=None):
-    """No more of the game's Auto Raid today (GAME_AUTO_KEEP): the raids wait until the refill (when it was read),
-    else until the next xx:00, when the menu is looked at again."""
+def game_auto_rest(who, left, refill=None, hourly=False):
+    """No more of the game's Auto Raid today (GAME_AUTO_KEEP): the raids wait until the refill (when it was read), else the menu is looked at once more at
+    the next xx:00, and when it says the same not before the refill (v86, Brain.day_done). hourly: another raid can have something to do later today."""
     brain = SHARED.get("brain")
-    back = time.time() + refill + 60 if refill else logic.next_hour()
+    back = time.time() + refill + 60 if refill else logic.next_hour() if hourly or not hasattr(brain, "day_done") else brain.day_done(time.time())
+    refill = refill or back - logic.next_hour() > 5
     if brain is not None:
         brain.raids_back = back
     log(f"{who}: {left} Small Chest{'s' if left != 1 else ''} left today"
         + (" and no raid key. No raids until " if getattr(brain, "big_over", None) == logic.chest_day(time.time()) else
-           f": the raids stop at {GAME_AUTO_KEEP} for now (what the game does at 0 isn't known yet). No raids until ")
+           ": the day's raids are done. No raids until ")
         + time.strftime("%H:%M", time.localtime(back)) + (" (the refill)" if refill else " (looked at again then)"))
 
 
@@ -18126,8 +18433,13 @@ def chests_out(sct, rect, who, raid=None, asked=None):
         log(f"{who}: {daily[0]} Small Chest{'s' if daily[0] != 1 else ''} left today. Keep raiding for Big Chests is on: into the raid all the same")
         return False
     # (the picked raid isn't in the menu right now, and in this one the big chest isn't opened: looked at again after the hour)
-    game_auto_rest(who, daily[0], None if asked not in (None, raid) and big_last(raid=asked) else game_auto_refill(top))
-    close_menu(sct, rect)
+    other = asked not in (None, raid) and big_last(raid=asked)
+    game_auto_rest(who, daily[0], None if other else game_auto_refill(top), hourly=other)
+    for _ in range(3):              # (v86: looked at again: once its X was clicked and the menu stayed up, over the gem farm, for an hour)
+        close_menu(sct, rect)
+        if not raid_menu_up(sct, rect):
+            break
+        pause(0.4)
     return True
 
 
@@ -18470,7 +18782,7 @@ def game_auto_watch(hwnd, rect, who="Auto raid", leave=None, raid=None, tier=Non
     again, right there (3 times at most in a row). "again" = the window is gone and it isn't the raid menu either: the
     raid step goes into the raid menu once more (queue_raid), not on to the gem farm."""
     brain = SHARED.get("brain")
-    gone_since, restarts, town = None, 0, None
+    gone_since, restarts, town, zero_at = None, 0, None, None
     if AUTO_GAME.get("on"):
         raid, tier = AUTO_GAME["on"]        # (the raid and tier it really started: a rotation or a lowered tier)
     name = logic.RAID_NAMES.get(raid, "the raid") if raid else "the raid"
@@ -18499,10 +18811,12 @@ def game_auto_watch(hwnd, rect, who="Auto raid", leave=None, raid=None, tier=Non
                     restarts, AUTO_GAME["agains"] = 0, 0
                     game_auto_wins(gained, left, raid, tier, sct, rect)
                     log(f"{who}: the game's Auto Raid: {cleared} cleared, {left} Small Chests left today")
-                if left is not None and left <= GAME_AUTO_KEEP:
+                # (v86: at 0 left the game ends it by itself)
+                zero_at = None if left is None or left > GAME_AUTO_KEEP else zero_at or mono()
+                if zero_at is not None and mono() - zero_at >= GAME_AUTO_END:
+                    zero_at = None
                     stop = game_auto_phrase(lines, "stop auto raid")
-                    log(f"{who}: the game's Auto Raid: {left} Small Chest{'s' if left != 1 else ''} left today: "
-                        "Stop Auto Raid (it stops at " + str(GAME_AUTO_KEEP) + " for now)")
+                    log(f"{who}: the game's Auto Raid: {left} Small Chests left today, and it is still running: Stop Auto Raid")
                     if stop:
                         a, b, c, d = stop[1]
                         click_quick((a + c) // 2, (b + d) // 2)
@@ -18519,13 +18833,16 @@ def game_auto_watch(hwnd, rect, who="Auto raid", leave=None, raid=None, tier=Non
                     continue
             elif done:
                 cleared, left = game_auto_counts(lines)
-                gained = game_auto_confirm(cleared, left)
+                limit = logic.has_phrase(lines, "daily limit reached", 0.8)
+                gained = game_auto_confirm(cleared, 0 if limit else left)       # (v86: "Daily limit reached": the game says itself that 0 are left)
                 left = AUTO_GAME["left"] if AUTO_GAME["sure"] else None
                 if gained:
                     game_auto_wins(gained, left, raid, tier, sct, rect)
-                if left is None:
+                if limit:
+                    left = 0
+                elif left is None:
                     left = AUTO_GAME["left"]
-                log(f"{who}: the game's Auto Raid has stopped (its results" +
+                log(f"{who}: the game's Auto Raid has " + ("ended: daily limit reached (its results" if limit else "stopped (its results") +
                     (f", {left} Small Chests left today" if left is not None else "") + "): Back to Raids")
                 back = logic.has_phrase(lines, "back to raids", 0.8)
                 if back:
@@ -23248,7 +23565,7 @@ def step_idle(step):
         return "Holiday Raid is done for today" if holiday_done() else None
     if step.get("type") == "raid" and brain is not None and brain.raids_out():
         return ("the raids are done for today, " + ("no raid key left" if getattr(brain, "big_over", None) == logic.chest_day(time.time()) else
-                "1 Small Chest left") + " (looked at again at "
+                "no Small Chests left") + " (looked at again at "
                 + time.strftime("%H:%M", time.localtime(brain.raids_back)) + ")")
     if step.get("type") == "tower" and not tower_due(step=True):
         st = tower_today()
@@ -23533,6 +23850,16 @@ def queue_defense(hwnd, step, until_fn, target=None):
             session_clock()
 
 
+def gem_until(cfg):
+    """v86: when an "until xx:00" gem step is over: when the raids are looked at again, that is the daily refill once the day's Small Chests are used up (before: a
+    trip there and back every full hour, all night, for nothing). With the raids off: at the refill, Defense has its runs back then. What comes earlier (the Tower,
+    dungeons, a boss, a change on My plan) the farm sees by itself."""
+    hour, brain = logic.next_hour(), SHARED.get("brain")
+    if plan_raids_off(cfg):
+        return max(hour, refill_at() + 60)
+    return max(hour, brain.raids_back) if brain is not None and brain.raids_out() else hour
+
+
 def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
     """A gem step of the queue. minutes 0 = non-stop; "until": "hour" = until the next xx:00; until_fn (the queue's
     own filler when nothing else can run): until it says so."""
@@ -23550,7 +23877,7 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
     else:
         minutes = float(GEM_KILLS_MINUTES)                       # (an old "N kills" step)
     roof_min = min(30.0, float(step.get("minutes") or 30)) if roof_step else float(ROOF_MINUTES)
-    hour_end = logic.next_hour() if to_hour else None
+    hour_end = gem_until(cfg) if to_hour else None
     retry = False
     if to_hour and QUEUE.get("raid_retry"):
         QUEUE["raid_retry"] = False
@@ -23561,7 +23888,7 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
                 log(f"Queue: gem farm: the raid couldn't be entered just now, so this farm runs {RAID_RETRY_MIN} "
                     "minutes, then the raid is tried again")
     back = ("time to try the raid again" if retry else "a look at what is next" if plan_raids_off(cfg) else
-            "the raid wins are back")
+            "time to look at the raids")
     if roof:
         with mss.MSS() as sct:
             set_auto_attack(sct, rect, False, "Queue: gem farm")    # (off: that farm clicks the camps itself)
@@ -23572,17 +23899,20 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
         # at the boss, so no trip (it used to travel "to" Ant Invasion from Ant Invasion: about 50 s, every time)
         if spot in BOSS_SPOTS and mono() - GEM_STOOD["t"] < 20:
             reached = GEM_STOOD.get("spot") or spot
-            log(f"Queue: gem farm: still standing at the boss in {BOSS_FARMS[reached][0]}: no trip, farming on")
             # v63 (a member's log, Dec 15: the second gem step in a row "still standing at the boss" turned on "Farm
             # sway" (his F6 farm: A 1s, D 1s) instead of the Ant Invasion farm, and 10 minutes later the stuck alert
             # said "No camp done": the last gem step's end had put his F6 farm mode back, and only the trip
             # (gem_trip) sets the Ant Invasion one): set here too
-            street_mode(True, "ant")
-            STREET["boss"] = reached
             with mss.MSS() as sct:
-                set_auto_attack(sct, rect, True, "Queue: gem farm")
-            ROOF["until"] = None
-            return True
+                there = set_auto_attack(sct, rect, True, "Queue: gem farm")
+            if there:
+                log(f"Queue: gem farm: still standing at the boss in {BOSS_FARMS[reached][0]}: no trip, farming on")
+                street_mode(True, "ant")
+                STREET["boss"] = reached
+                ROOF["until"] = None
+                return True
+            log("Queue: gem farm: the Auto button isn't there as it should be: the whole trip to the boss, to be sure")      # (v86)
+        gem_left()
         # (in the queue always straight to Ant Invasion: after a raid's Return you are in Champion City anyway,
         # and from Curse City (Geto) it is one Travel as well)
         farm_team_first(hwnd, rect, "Queue: gem farm")
@@ -23743,6 +24073,12 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
             farm = SHARED.get("farm") or {}
             t_farm += mono() - pres_at
             continue
+        if NOGEM["rejoin"] and FARMING and not REJOINING["on"] and not REJOIN.get("pending"):
+            NOGEM["rejoin"] = False                 # (v86: no gems, and two trips didn't help)
+            bot_mode(want_farm=False)
+            street_mode(False)
+            gem_left()
+            return "farm_nogems"
         if MOVED["due"] and FARMING and not REJOINING["on"] and not REJOIN.get("pending"):
             # v45: the Ant Invasion farm found the gems coming in far slower than before (moved away from the
             # boss, see MOVED): the trip again, from here, where the queue has the keyboard and mouse
@@ -23752,6 +24088,9 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
                 MOVED["keep"] = True
                 bot_mode(want_farm=False)
                 GEM_STOOD["t"] = -1e9
+                if NOGEM["tries"]:
+                    with mss.MSS() as sct:
+                        window_in_the_way(sct, rect, "Queue: gem farm")
                 if not trip(False):
                     MOVED["keep"] = False
                     street_mode(False)
@@ -23844,8 +24183,8 @@ def wins_out_text(cfg=None):
                 "no raids" + {"geto": ", Geto", "president": ", The President", "both": ", Geto and The President"}.get(want, "")
                 + (", Defense Mode" if cfg.get("defense_idle") else "") + ", more dungeons (only Red Gates)")
     # v70 (game v2.0: 60 Small Chests a day, no more 15 wins an hour; XinRosa 08:17: "fix 15 raids thing")
-    first = ("the game's Auto Raid until 1 Small Chest is left today" if game_auto_on(cfg) else
-             "raids until 1 Small Chest is left today" + (", then Big Chests as long as there are raid keys" if big_last(cfg) else ""))
+    first = ("the game's Auto Raid until no Small Chests are left today" if game_auto_on(cfg) else
+             "raids until no Small Chests are left today" + (", then Big Chests as long as there are raid keys" if big_last(cfg) else ""))
     if want == "stay":
         return f"{first}, then it stays on the results screen until they refill and clicks Retry"
     if cfg.get("defense_idle"):
@@ -23894,6 +24233,12 @@ def gem_president_on(cfg=None):
 
 
 GEM_STOOD = {"t": -1e9}      # when a queue gem step last ended standing at the Ant Invasion boss
+
+
+def gem_left():
+    """v86: we go somewhere: the next gem step doesn't stand at its boss any more. (A member's log, Dec 28 and 29: the look at the raids at the full hour took
+    13 s on that PC, there and all. The gem step after it went by the clock only, "less than 20 s ago", and farmed at the raids' gate: five hours, +0 gems.)"""
+    GEM_STOOD["t"] = -1e9
 GETO_MIN_LEFT = 60           # an "until xx:00" gem step starts no Geto trip with less than this many seconds left
 
 
@@ -24622,8 +24967,9 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                             gap["no_defense"] = True
                         ok = queue_gem(hwnd, rect, gap,
                                        until_fn=lambda: any(not idle_reason(k,x) for k,x in enumerate(steps)))
-                    if ok in ("farm_disconnect", "dungeon_stuck"):
-                        recovery.rejoin("Dungeons got stuck" if ok == "dungeon_stuck" else "Disconnected during gem farming")
+                    if ok in ("farm_disconnect", "dungeon_stuck", "farm_nogems"):
+                        recovery.rejoin("Dungeons got stuck" if ok == "dungeon_stuck" else "The gem farm got no gems" if ok == "farm_nogems"
+                                        else "Disconnected during gem farming")
                         fails, prev, skipped = 0, None, 0
                         continue
                     if ok is None:
@@ -24770,8 +25116,8 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                             recovery.rejoin("Dungeons got stuck")
                             fails, prev, skipped = 0, None, 0
                             continue
-                        if ok == "farm_disconnect":
-                            recovery.rejoin("Disconnected during gem farming")
+                        if ok in ("farm_disconnect", "farm_nogems"):
+                            recovery.rejoin("Disconnected during gem farming" if ok == "farm_disconnect" else "The gem farm got no gems")
                             fails, prev, skipped = 0, None, 0
                             continue
                     else:
@@ -30256,10 +30602,15 @@ def startup_checks():
         scale = int(round(int(dpi) * 100 / 96))
     except Exception:
         scale = 100
-    out.append(("Display scaling", "ok" if scale == 100 else "warn", f"{scale}%" if scale == 100 else
-                f"{scale}%: if the Roblox window can't be set to {FIXED_SIZE[0]}x{FIXED_SIZE[1]} (the Roblox window line "
-                "says so), set Scale to 100% (Settings > System > Display), then close Roblox and the macro and open "
-                "both again"))
+    wrong = scale_wrong()       # (v86: not only "if": the macro can't work like that)
+    if wrong:
+        out.append(("Display scaling", "bad", f"{wrong}%: Roblox can't be {FIXED_SIZE[0]}x{FIXED_SIZE[1]} like that, so raids and dungeons can't be "
+                    "read. Fix: Windows Settings > System > Display > Scale: 100%, then close Roblox and the macro and open both again"))
+    else:
+        out.append(("Display scaling", "ok" if scale == 100 else "warn", f"{scale}%" if scale == 100 else
+                    f"{scale}%: if the Roblox window can't be set to {FIXED_SIZE[0]}x{FIXED_SIZE[1]} (the Roblox window line "
+                    "says so), set Scale to 100% (Settings > System > Display), then close Roblox and the macro and open "
+                    "both again"))
     try:
         w, h = int(user32.GetSystemMetrics(0)), int(user32.GetSystemMetrics(1))
     except Exception:
@@ -31403,9 +31754,10 @@ def wins_out_post(cfg, brain, hwnd):
     "Out of raid wins. They refill in about N minutes. Running <what> until then." Once per hour (WINS_OUT_POST),
     with the usual stats and screenshot under it."""
     back = getattr(brain, "raids_back", None)
-    if back is None or not brain.raids_out() or WINS_OUT_POST["for"] == back:
+    mark = back if not getattr(brain, "daily_mode", False) else (logic.chest_day(time.time()), getattr(brain, "big_over", None) == logic.chest_day(time.time()))      # (v86: once a day)
+    if back is None or not brain.raids_out() or WINS_OUT_POST["for"] == mark:
         return
-    WINS_OUT_POST["for"] = back
+    WINS_OUT_POST["for"] = mark
     mins = max(1, int(round((back - time.time()) / 60)))
     if QUEUE["on"] and not QUEUE.get("auto"):
         doing = "the queue's other steps (Geto, The President, gem farm)"
@@ -31657,7 +32009,7 @@ def describe(obs):
 def save_shot(img, obs, lines, hud_lines):
     DEBUG_DIR.mkdir(exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S")
-    cv2.imwrite(str(DEBUG_DIR / f"shot_{stamp}.png"), img)
+    save_picture(DEBUG_DIR / f"shot_{stamp}.png", img)
     with open(DEBUG_DIR / f"shot_{stamp}.txt", "w", encoding="utf-8") as f:
         f.write(describe(obs) + "\n\n-- top bar lines --\n")
         for text, rect in hud_lines:
@@ -32230,8 +32582,8 @@ def card_mem_load():
         if list(data.get("box") or []) != CARD_CUT:
             return                  # (pictures kept by a build that cut them differently, or without the name: learned afresh)
         for e in data.get("cards", []):
-            im = cv2.imread(str(CARD_DIR / e["file"]), cv2.IMREAD_GRAYSCALE)
-            nm = cv2.imread(str(CARD_DIR / e["name"]), cv2.IMREAD_GRAYSCALE)
+            im = load_picture(CARD_DIR / e["file"], cv2.IMREAD_GRAYSCALE)
+            nm = load_picture(CARD_DIR / e["name"], cv2.IMREAD_GRAYSCALE)
             if (im is not None and im.shape == (CARD_BOX[1] - CARD_BOX[2], 2 * CARD_BOX[0])
                     and nm is not None and nm.shape == (CARD_NAME[1] + CARD_NAME[2], 2 * CARD_NAME[0])):
                 CARDS_MEM["cards"].append({"file": e["file"], "name": e["name"], "img": im, "nimg": nm,
@@ -32366,8 +32718,8 @@ def card_learn(img, lines, size, cfg):
             nx0, ny0 = x0 + half - nhalf, y0 + up0 - nup       # (the name strip, cut from the same corner as the art)
             strip = gray[ny0:ny0 + nup + ndown, nx0:nx0 + 2 * nhalf]
             CARD_DIR.mkdir(exist_ok=True)
-            cv2.imwrite(str(CARD_DIR / file), gray[y0:y1, x0:x1])
-            cv2.imwrite(str(CARD_DIR / nfile), strip)
+            save_picture(CARD_DIR / file, gray[y0:y1, x0:x1])
+            save_picture(CARD_DIR / nfile, strip)
             CARDS_MEM["cards"].append({"file": file, "name": nfile, "img": gray[y0:y1, x0:x1].copy(), "nimg": strip.copy(),
                                        "lines": [(t, (r[0] - x0, r[1] - y0, r[2] - x0, r[3] - y0)) for t, r in c["lines"]]})
             new += 1
@@ -32657,6 +33009,24 @@ def auto_verify_after_loss(result):
 
 AUTO_VERIFY = {"at": None, "who": "", "blue": None, "tries": 1, "gate": False}   # v32: T was pressed on the way in: the Auto button is checked
 #                                 after part 1 (blue, v34: what the button read just before that T)
+def save_picture(path, img):
+    """v86: writes a picture (the file's ending tells the kind), in any folder. cv2.imwrite can't, on Windows, when the
+    path has letters outside plain English ("João", "Área de Trabalho"): it only answers False, and the log said the
+    picture was kept. True when it is on the disk."""
+    ok, data = cv2.imencode(Path(path).suffix or ".png", img)
+    if ok:
+        Path(path).write_bytes(data.tobytes())
+    return bool(ok)
+
+
+def load_picture(path, how=cv2.IMREAD_COLOR):
+    """v86: the other way round (cv2.imread has the same trouble). None when there is no such picture."""
+    try:
+        return cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), how)
+    except Exception:
+        return None
+
+
 SHOTS_DIR = ROOT / "shots"      # v32 (test builds): if this folder exists, a few screenshots are kept in it (keep_shot)
 
 
@@ -32971,10 +33341,12 @@ def keep_shot(name, img):
         path = where / f"{name}.png"
         if path.exists():
             return
-        cv2.imwrite(str(path), img)
-        log(f"(reference picture kept: {where.relative_to(ROOT)}\\{name}.png)")
-    except Exception:
-        pass
+        if save_picture(path, img):
+            log(f"(reference picture kept: {where.relative_to(ROOT)}\\{name}.png)")
+    except Exception as e:
+        if not SHARED.get("pic_trouble"):       # (v86: it was silent: nobody could tell why the folder stays empty)
+            SHARED["pic_trouble"] = True
+            log(f"!! reference pictures can't be saved on this PC ({type(e).__name__})")
 
 
 def wins_boxes(img, rect):
@@ -45218,6 +45590,9 @@ def main():
         with mss.MSS() as s5:
             gems_tick(s5, rect)
             moved = moved_tick(now, s5, rect)              # (v45: still at the boss? told by the gems coming in)
+            none = nogem_tick(now)                         # (v86: no gems at all?)
+            if nogem_window(s5, rect, hwnd):
+                return
             if now - farm.get("afk_check", 0.0) > 30.0:
                 farm["afk_check"] = now
                 spot_afk = afk_screen_spot(s5, rect)
@@ -45242,6 +45617,16 @@ def main():
         if moved is not None:
             moved_said(moved, hwnd, rect)
             if moved == "trip":
+                return
+        if none is not None:
+            if not nogem_said(none, hwnd):
+                if none == "rejoin":
+                    REJOIN["pending"] = {"watchdog": f"no gems for {NOGEM['mins']:.0f} min"}
+                else:
+                    trip_or_rejoin(hwnd, rect)
+                    farm.update(afk_check=mono(), afk_look=mono(), afk_jump=mono())
+                    moved_window()
+            if none != "back":
                 return
         every = farm_post_every(cfg)             # (v45: also with "Every N raids" picked: every 30 minutes then)
         if not farm.get("wh_last"):
@@ -46034,7 +46419,7 @@ def main():
                                  if holiday_due(cfg) else "")       # (v46: Auto raid's loop starts with it)
                         filler = "Defense Mode" if defense_idle_left(cfg) else "the gem farm"
                         log("The raids are done for today (" + ("no raid key left" if getattr(brain, "big_over", None) == logic.chest_day(time.time()) else
-                            "1 Small Chest left") + "): Return, then " + f"{first}{filler} until "
+                            "no Small Chests left") + "): Return, then " + f"{first}{filler} until "
                             f"{back}, then raids again by itself (like Auto raid). F7 or F4 stops it.")
                         p, page = played_raid(brain), raid_choice()
                         if p and p[:2] != page[:2]:

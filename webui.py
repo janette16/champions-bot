@@ -30,7 +30,15 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what Auto gem farm (F6) and the queue's gem
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {85: ["New Dashboard: what runs now and how far it is, what is done today, and what comes next. Start at the top starts My plan (F4).",
+NOTES = {86: ["Gem farm: on fast PCs the macro could stay at the raid gate after its look at the raids, and got no gems for hours. Now it always goes back to the boss.",
+              "When no gems come in for 5 to 10 minutes, the gem farm goes back to the boss by itself. If that doesn't help, it rejoins your server (with Auto rejoin on).",
+              "Raids: the macro uses all 60 Small Chests of the day now. Before, it stopped with 1 left.",
+              "When the raids of the day are done, the macro looks only one more time and then waits for the daily reset. Before, it stopped farming every hour to look.",
+              "Fire Clan: the macro finds the chests after the boss on low graphics too. Before, it didn't see them there and didn't walk to them.",
+              "Fire Clan path: after room 2 it walks to the front right for longer (3.5 seconds, before 2.4).",
+              "A big warning when your Windows scaling is too high (125% or more). Roblox gets the wrong size then, and the macro can't read raids and dungeons. Set it to 100%.",
+              "Save reference pictures works in every folder now, also when a folder name has letters like ã or é."],
+         85: ["New Dashboard: what runs now and how far it is, what is done today, and what comes next. Start at the top starts My plan (F4).",
               "NEW page: Teams. All your teams in one place. Dungeons and Defense can have a team of their own now. Off = your Main team.",
               "Holiday Raid: its own \"Played by\" on My plan. You can use the game's Auto Raid only for Holiday, and the macro for your other raids.",
               "Queue: + Dungeons. Pick the rank and how many, or until your 10 full rewards are used.",
@@ -452,7 +460,15 @@ NOTES = {85: ["New Dashboard: what runs now and how far it is, what is done toda
     "The window's Stop button now ends a Reset Character too, and the bar at the top says so while it is on its way to Champion City. Stop pressed while it still waits for the macro to let go cancels it.",
 ]}
 # (the same in Portuguese, for the versions somebody can still be told about)
-NOTES_PT = {85: ["Novo Dashboard: o que está rodando e quanto falta, o que já foi feito hoje e o que vem depois. O Start lá em cima inicia o Meu plano (F4).",
+NOTES_PT = {86: ["Farm de gemas: em PCs rápidos o macro podia ficar no portão das raids depois de olhar as raids, sem ganhar gemas por horas. Agora ele sempre volta para o boss.",
+                 "Quando não entra nenhuma gema por 5 a 10 minutos, o farm volta para o boss sozinho. Se isso não ajudar, ele entra de novo no seu servidor (com Auto rejoin ligado).",
+                 "Raids: agora o macro usa todos os 60 Small Chests do dia. Antes, ele parava com 1 sobrando.",
+                 "Quando as raids do dia acabam, o macro olha só mais uma vez e depois espera o reset diário. Antes, ele parava o farm a cada hora para olhar.",
+                 "Fire Clan: o macro acha os baús depois do boss também com gráficos baixos. Antes ele não via os baús e não ia até eles.",
+                 "Caminho do Fire Clan: depois da sala 2 ele anda para a frente e para a direita por mais tempo (3,5 segundos, antes 2,4).",
+                 "Um aviso grande quando a escala do Windows está alta demais (125% ou mais). Aí o Roblox fica no tamanho errado, e o macro não consegue ler raids e dungeons. Coloque em 100%.",
+                 "Save reference pictures agora funciona em qualquer pasta, também quando o nome da pasta tem letras como ã ou é."],
+            85: ["Novo Dashboard: o que está rodando e quanto falta, o que já foi feito hoje e o que vem depois. O Start lá em cima inicia o Meu plano (F4).",
                  "NOVA página: Teams. Todos os seus times em um só lugar. Dungeons e Defense agora podem ter um time próprio. Desligado = seu time principal.",
                  "Holiday Raid: agora tem o seu próprio \"Quem joga\" no Meu plano. Dá para usar o Auto Raid do jogo só na Holiday, e o macro nas outras raids.",
                  "Queue: + Dungeons. Escolha o rank e quantas, ou até acabarem as suas 10 recompensas completas.",
@@ -482,7 +498,7 @@ NOTES_PT = {85: ["Novo Dashboard: o que está rodando e quanto falta, o que já 
                  "Gravar caminho: algumas teclas da última sala não eram salvas. Corrigido. Seu caminho para cedo demais ali? Grave a parte 7 de novo."],
             82: ['O King Yeti foi embora. O evento dele acabou, então tudo sobre ele saiu da macro: a aba, a linha no My plan e as configurações.'],
             81: ['Simple view: só 3 páginas: My plan, Setup e Help. O resto fica em All settings. Você pode trocar quando quiser.', 'My plan (F4): tudo o que a macro pode fazer no dia está em uma página. Ligue o que você quer, clique na linha para mudar, aperte F4. Suas configurações continuam as mesmas.', 'Up next: veja o que vem depois, e a que horas. Também no painel do Discord.', 'Times por raid: cada raid pode ter o seu próprio time, a Holiday Raid também. My plan: clique em Raids e escolha um Time. Desligado é o seu time principal.', 'O Geto e The President podem ficar ligados juntos. As raids podem ser desligadas.', 'Boosts: agora a macro sabe se você está na montaria, mesmo quando o tempo do boost cobre a palavra. (O Defense Mode ainda espera o boost acabar.)', 'As imagens só mostram o Roblox, nenhuma outra janela. Overlays como o do Discord ainda podem aparecer.', 'Corrigido: uma sala da raid que não avança, a janela do Claim da Tower que ficava aberta, a câmera presa em primeira pessoa e a Defesa travada. A macro sai disso sozinha.', 'Painel do Discord: os botões respondem na hora, e o Start pode iniciar o My plan ou o Defense Mode.']}
-CHECKS = {"at": 0.0, "list": []}
+CHECKS = {"at": 0.0, "list": [], "scale": None}      # (v86: "scale": Windows' scaling when it is too high)
 HIST = {"w": 0, "l": 0, "raids": "", "gems": [], "gt": 0.0}     # for the dashboard's small charts
 LOG = collections.deque(maxlen=800)   # (seq, "[12:01:02]", text) for the page's live log
 STATE = {"seq": 0, "seen": 0.0, "hits": 0, "run_since": None, "capture": None, "capture_note": "", "bot": False,
@@ -825,6 +841,10 @@ def checks():
             CHECKS["list"] = [{"name": n, "state": st, "text": t} for n, st, t in C.startup_checks()]
         except Exception as exc:
             CHECKS["list"] = [{"name": "Checks", "state": "warn", "text": f"couldn't run ({type(exc).__name__})"}]
+        try:
+            CHECKS["scale"] = C.scale_wrong()
+        except Exception:
+            CHECKS["scale"] = None
         CHECKS["at"] = time.time()
     return CHECKS["list"]
 
@@ -859,8 +879,8 @@ def first_look():
         # always said "What's new in version N").
         thanks = next((THANKS[ver] for ver in sorted(THANKS, reverse=True) if seen < ver <= v), None)
         join = JOIN_EVERY_UPDATE or next((JOIN[ver] for ver in sorted(JOIN, reverse=True) if seen < ver <= v), None)
-        # v82 to v85: V81 to V84 were out for a day at most: who never saw their notes gets them under these
-        vers = [v] + [n for n in (84, 83, 82, 81) if v == 85 and seen < n]
+        # v82 to v86: V81 to V85 were out for a day or two at most: who never saw their notes gets them under these
+        vers = [v] + [n for n in (85, 84, 83, 82, 81) if v == 86 and seen < n]
         return {"kind": "new", "v": v, "thanks": thanks, "join": join, "notes": [x for n in vers for x in NOTES[n]],
                 "notes_pt": [x for n in vers for x in NOTES_PT.get(n, NOTES[n])]}
     return None
@@ -955,7 +975,7 @@ def snapshot(since):
                 "secs": round(time.perf_counter() - C.REC["t0"], 1) if C.REC["on"] else 0, "count": C.REC["count"],
                 "last": C.REC["last"]},
         # (v45: Watch only runs as a job of its own, like a path test, but isn't one for the path editor)
-        "ptest": bool(C.PTEST["on"]) and not C.WATCH["on"], "checks": checks(), "first": first_look(),
+        "ptest": bool(C.PTEST["on"]) and not C.WATCH["on"], "checks": checks(), "scale_wrong": CHECKS["scale"], "first": first_look(),
         "watch": {"on": bool(C.WATCH["on"]), "n": C.WATCH["n"], "keys": C.WATCH["keys"], "last": C.WATCH["last"],
                   "secs": round(time.perf_counter() - C.WATCH["t0"]) if C.WATCH["on"] else 0},
         "free": {"on": bool(C.FREE_REC["on"]), "count": C.FREE_REC["count"], "last": C.FREE_REC["last"],
@@ -2232,6 +2252,8 @@ def do(req):
         if not link:
             raise ValueError("unknown link")
         C.os.startfile(link)
+    elif a == "open_display":            # v86: the scaling warning's button: Windows' own page for it
+        C.os.startfile("ms-settings:display")
     elif a == "copy_secret":             # v43: the page's Copy buttons. The saved value goes straight to the clipboard;
         which = str(req.get("which"))    #      the page never gets it, and nothing about it is logged
         if which not in COPY_SECRETS:

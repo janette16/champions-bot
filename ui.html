@@ -621,6 +621,20 @@ select.in option{background:var(--deep)}
 @media(max-width:720px){.pl-teams{grid-template-columns:minmax(0,1fr);padding:4px}.pl-t+.pl-t{border-left:0;border-top:1px solid var(--line2,var(--edge))}.pl-t{padding:3px 12px}.pl-t label{flex-direction:row;align-items:center;gap:8px;font-size:14px}.pl-t select.in,[data-style="anime"] #pages .pl-t select.in{margin:0 0 0 auto;height:34px}}
 @media(max-width:560px){.pl-duo{grid-template-columns:minmax(0,1fr)}.plan-row.pl-boss+.plan-row.pl-boss{padding-left:10px}.pl-next .plan-next .in2{text-align:right;margin:0}.pl-hit .stt{display:none}.plan-row .sb{margin-left:10px}}
 @media(max-width:440px){.pl-ti{display:none}.pl-t{padding:3px 8px}}
+/* v86: Windows' scaling is too high for the macro's window */
+.scalew{display:grid;grid-template-columns:54px minmax(0,1fr) auto;align-items:center;gap:4px 18px;padding:17px 20px;margin-bottom:14px;color:#fff3e4;background:linear-gradient(100deg,rgba(234,88,12,.42),rgba(154,52,18,.3))!important;border:2px solid #fb923c!important;box-shadow:0 0 0 4px rgba(251,146,60,.13),0 10px 28px rgba(0,0,0,.28)!important}
+.scalew[hidden]{display:none}#scale-ed{display:none;flex:none;margin:14px 20px}[data-style="anime"][data-pg="dash"]:not([data-details]) #scale-ed:not([hidden]){display:grid}
+[data-style="anime"] .scalew{border-radius:6px}[data-style="anime"] .scalew h2{font:italic 900 27px/1.1 var(--display)!important}[data-style="anime"] :is(.scalew-i,.scalew button){border-radius:5px}[data-style="anime"] .scalew :is(p,li span){font-size:17px;font-family:var(--display)}[data-style="anime"] .scalew button{font:700 18px var(--display)}
+.scalew-i{width:54px;height:54px;border-radius:15px;display:grid;place-items:center;background:#fb923c;color:#2b1002}.scalew-i svg{width:30px;height:30px}
+.scalew h2{margin:0!important;font-size:22px!important;line-height:1.2!important;font-weight:750;color:#fff!important}
+.scalew p{margin:4px 0 0;font-size:14px;line-height:1.45;color:#ffe6cc}
+.scalew ol{list-style:none;display:flex;flex-wrap:wrap;gap:7px 18px;margin:11px 0 0;padding:0;font-size:14px;line-height:1.35;font-weight:600;color:#fff}
+.scalew li{display:flex;align-items:center;gap:8px}.scalew li i{flex:0 0 22px;height:22px;border-radius:50%;display:grid;place-items:center;font:700 12.5px var(--body);font-style:normal;background:#fb923c;color:#2b1002}
+.scalew button{align-self:center;min-height:44px;padding:0 18px;border:0;border-radius:11px;background:#fb923c;color:#2b1002;font:700 14.5px var(--body);cursor:pointer;white-space:nowrap}
+.scalew button:hover{background:#fdba74}.scalew button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.scalew .scalew-e{grid-column:2/-1;margin-top:8px;font-weight:600}.scalew .scalew-e:empty{display:none}
+@media(max-width:900px){.scalew{grid-template-columns:44px minmax(0,1fr)}.scalew-i{width:44px;height:44px;align-self:start}.scalew-i svg{width:25px;height:25px}.scalew button{grid-column:2;justify-self:start;margin-top:12px}}
+@media(max-width:560px){.scalew{grid-template-columns:minmax(0,1fr);padding:15px}.scalew-i{display:none}.scalew button,.scalew .scalew-e{grid-column:1}.scalew button{justify-self:stretch}.scalew h2{font-size:19px!important}}
 /* the card on the Queue page */
 .plan-top{display:grid;grid-template-columns:minmax(190px,.8fr) 1.6fr;gap:14px 26px;align-items:start}
 .plan-cap{display:block;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
@@ -1509,7 +1523,7 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
           <div class="starts">
             <button class="go first" data-start="autoraid" title="Everything switched on on the page My plan, in its order: Elemental Tower, Holiday Raid, raids, Defense Mode, the bosses and the gem farm."><span>My plan</span><span class="mono" data-key="autoraid">F4</span></button>
             <button class="go" data-start="queue"><span>Queue</span><span class="mono" data-key="queue">F5</span></button>
-            <button class="go" data-start="raid" title="You start the raid yourself, the macro plays it and retries. When the day's raids are done (1 Small Chest left): gem farm, then raids again by itself once they refill."><span>Raid macro</span><span class="mono" data-key="raid">F7</span></button>
+            <button class="go" data-start="raid" title="You start the raid yourself, the macro plays it and retries. When the day's raids are done (no Small Chests left): gem farm, then raids again by itself once they refill."><span>Raid macro</span><span class="mono" data-key="raid">F7</span></button>
             <button class="go" data-start="gemtrip" title="Travels to the farm picked on the Gem Farm page and farms there."><span>Auto gem farm</span><span class="mono" data-key="gem">F6</span></button>
           </div>
           <p class="help">The keys work from any window. The macro uses your keyboard and mouse while it runs: leave the PC alone.</p>
@@ -1599,7 +1613,7 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
           <button class="btn small" data-qadd="president">+ The President</button><span class="lab">Desert Race's boss: kill him, open his chest</span>
           <button class="btn small" data-qadd="tower">+ Tower</button><span class="lab">Elemental Tower: your teams' runs while claims are left (its tab)</span>
           <button class="btn small" data-qadd="raid:raids">+ Raid</button><span class="lab"><input class="in num" id="q-raids" value="2" inputmode="numeric" aria-label="Number of raids"> raids</span>
-          <button class="btn small" data-qadd="raid:wins">+ Raid</button><span class="lab">until 1 Small Chest is left today (1/60)</span>
+          <button class="btn small" data-qadd="raid:wins">+ Raid</button><span class="lab">until no Small Chests are left today (0/60)</span>
           <button class="btn small" data-qadd="defense:runs">+ Defense</button><span class="lab"><input class="in num" id="q-defense" value="5" inputmode="numeric" aria-label="Defense runs per loop"> runs</span>
           <button class="btn small" data-qadd="defense:today">+ Defense</button><span class="lab">until <input class="in num" id="q-defense-day" value="20" inputmode="numeric" aria-label="Daily Defense goal"> runs today</span>
           <button class="btn small" data-qadd="dungeon:runs">+ Dungeons</button><span class="lab"><input class="in num" id="q-dun" value="5" inputmode="numeric" aria-label="Number of dungeons"> dungeons, <select class="in" id="q-dunrank" style="flex:0 0 auto;width:auto" aria-label="Rank of the dungeons" title="My rank: the one picked on the Dungeons page"><option value="">my rank</option><option value="E">E-Rank</option><option value="D">D-Rank</option><option value="C">C-Rank</option><option value="B">B-Rank</option><option value="A">A-Rank</option><option value="S">S-Rank</option></select></span>
@@ -1608,7 +1622,7 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
         </div>
         <p class="help" data-search="dungeons queue step rank how many red gate">Dungeons: only the ones played to their end count. One that is left right away (no Red Gate) costs nothing and doesn't count. Red Gate only, the team and the last 2 keys: as on the Dungeons page.</p>
         <p class="help" data-search="defense queue daily goal runs today">Defense plays with the team you picked for it, or your Main team, and uses your Defense Mode settings. The first option repeats each loop. The daily goal counts every Run Over, including F3. <b id="q-defense-count">0</b> finished today. Resets at 08:00 UTC.</p>
-        <p class="help">A raid step never leaves in the middle of a raid: it decides on the results screen, Retry or Return. "+ Raid until 1 Small Chest is left" raids (or runs the game's Auto Raid, with its switch on) until 1 of the day's 60 Small Chests is left (with Keep raiding for Big Chests on: until your raid keys are used up); after that it is skipped until they refill. A step that can't do anything right now is skipped (raids with no wins left, Geto while he is dead), and when nothing in the queue can run, the gem farm fills the time by itself: so a queue of only Raid, or only Geto, works. Gem minutes count from when the farming starts, not the trip there.</p>
+        <p class="help">A raid step never leaves in the middle of a raid: it decides on the results screen, Retry or Return. "+ Raid until no Small Chests are left" raids (or runs the game's Auto Raid, with its switch on) until the day's 60 Small Chests are used up (with Keep raiding for Big Chests on: until your raid keys are used up); after that it is skipped until they refill. A step that can't do anything right now is skipped (raids with no wins left, Geto while he is dead), and when nothing in the queue can run, the gem farm fills the time by itself: so a queue of only Raid, or only Geto, works. Gem minutes count from when the farming starts, not the trip there.</p>
       </div>
     </div>
     <div class="card">
@@ -1655,7 +1669,7 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
         <div class="row" data-search="no vanguards vanguard rule team swap switch team teams next raid"><label for="team_swap">Then</label><select class="in" id="team_swap" data-g="team_swap" data-k="team_swap" style="flex:1 1 180px;min-width:0" aria-label="What to do when a raid doesn't allow your team"><option value="0">Play the next raid on the list above</option><option value="1">Switch to team 1, then start the raid again</option><option value="2">Switch to team 2, then start the raid again</option><option value="3">Switch to team 3, then start the raid again</option><option value="4">Switch to team 4, then start the raid again</option><option value="5">Switch to team 5, then start the raid again</option><option value="6">Switch to team 6, then start the raid again</option><option value="7">Switch to team 7, then start the raid again</option><option value="8">Switch to team 8, then start the raid again</option><option value="9">Switch to team 9, then start the raid again</option><option value="10">Switch to team 10, then start the raid again</option></select></div>
         <div class="note" data-note="team_swap"></div>
         <p class="help">A raid can carry a rule, written under its name in the raid menu. "No Vanguards" means no Vanguard champion may be in your team: with one in it, Start (or Start Auto Raid) does nothing. The macro notices that and does what you pick here.<br>Team 1 to 10 are the rows of the game's Teams panel (C, then Teams; teams 6 to 10 are further down its list). The team stays on afterwards. If that team isn't allowed either, the next raid on the list is played.</p>
-        <h3 class="sub" data-search="wins used small chests daily xx:00 geto gem farm only stay retry results f4 f7 until refill">When the day's raids are done (1 Small Chest left)</h3>
+        <h3 class="sub" data-search="wins used small chests daily xx:00 geto gem farm only stay retry results f4 f7 until refill">When the day's raids are done (no Small Chests left)</h3>
         <label class="opt" data-search="wins used gem farm only f4 f7"><input type="radio" name="wins_out" value="gems" data-g="wins_out" data-k="wins_out"><span>Gem farm only</span></label>
         <label class="opt" data-search="wins used geto gem farm f4 f7"><input type="radio" name="wins_out" value="geto" data-g="wins_out" data-k="wins_out"><span>Geto + Gem farm</span></label>
         <label class="opt" data-search="wins used the president gem farm desert race boss f4 f7"><input type="radio" name="wins_out" value="president" data-g="wins_out" data-k="wins_out"><span>The President + Gem farm</span></label>
@@ -2181,7 +2195,7 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
     <div class="card">
       <ol class="guide">
         <li><span>Open Roblox and join Anime Champions X. In the game's Settings, under Interface: UI style <b>Normal</b> and Auto sprint <b>ON</b>. The game has to be in English.</span></li>
-        <li><span><b>Raid macro (<span data-key="raid">F7</span>):</b> start a raid yourself, then press <span data-key="raid">F7</span> or Start. The macro plays the raid, picks cards, opens the chests and retries. When the day's raids are done (1 Small Chest left) it farms gems, then goes into a raid again by itself once they refill.</span></li>
+        <li><span><b>Raid macro (<span data-key="raid">F7</span>):</b> start a raid yourself, then press <span data-key="raid">F7</span> or Start. The macro plays the raid, picks cards, opens the chests and retries. When the day's raids are done (no Small Chests left) it farms gems, then goes into a raid again by itself once they refill.</span></li>
         <li><span><b>My plan (<span data-key="autoraid">F4</span>):</b> from anywhere, the macro does everything that is switched on on the My plan page, in its order: the Holiday Raid, the Elemental Tower, your raids, Defense Mode, the bosses, and the gem farm in the time that is left. The page shows what runs now and what comes next.</span></li>
         <li><span><b>Queue (<span data-key="queue">F5</span>):</b> your own loop of raid, Geto and gem farm steps. Set it up on the Queue page.</span></li>
         <li><span><b>Gem farm:</b> <span data-key="gem">F6</span> travels to the farm picked on the Gem Farm page and farms there. <span data-key="farm">End</span> farms where you stand.</span></li>
@@ -2504,7 +2518,7 @@ function stepName(s) {
   if (s.type === "dungeon") return "Dungeons \u00b7 " + (s.until === "full" ? "the day's 10" : s.n) + (s.rank ? " \u00b7 " + s.rank + "-Rank" : "");      // (v85)
   if (s.type === "defense") return s.until === "today" ? "Defense · until " + s.n + " runs today" : "Defense · " + s.n + (s.n===1?" run":" runs");
   if (s.type === "gem") return s.until === "hour" ? "Gem farm until xx:00" : s.minutes === 0 ? "Gem farm · non-stop" : "Gem farm · " + (s.minutes || 15) + " min";
-  if (s.until === "wins") return "Raid · until 1 Small Chest is left today";
+  if (s.until === "wins") return "Raid · until no Small Chests are left today";
   if (s.until === "raids") return "Raid · " + (s.n || 1) + (s.n === 1 ? " raid" : " raids");
   if (s.until === "minutes") return "Raid · " + (s.n || 10) + " min";
   return "Raid until Geto is back";
@@ -2596,13 +2610,13 @@ const QPRESETS = {
   president_gem: { name: "The President and Gem farm", steps: [{ type: "president" }, { type: "gem", minutes: 5 }], geto: false, pres: true,
               about: "The President and Gem farm: The President first, then the gem farm, and back to him every time he is alive again, about every 5 minutes (his switch in Options is on now)." },
   raid_president: { name: "2 Raid and The President", steps: [{ type: "raid", until: "raids", n: 2 }, { type: "president" }],
-               about: "2 Raid and The President: two raids, then The President, again and again. When the day's raids are done (1 Small Chest left) it farms gems and still goes to him." },
+               about: "2 Raid and The President: two raids, then The President, again and again. When the day's raids are done (no Small Chests left) it farms gems and still goes to him." },
   geto_gem: { name: "Geto and Gem farm", steps: [{ type: "geto" }, { type: "gem", minutes: 5 }], geto: true, pres: false,
               about: "Geto and Gem farm: Geto first, then the gem farm, and back to Geto every time he is alive again, about every 5 minutes (the Geto switch in Options is on now)." },
   raid_geto: { name: "2 Raid and Geto", steps: [{ type: "raid", until: "raids", n: 2 }, { type: "geto" }],
-               about: "2 Raid and Geto: two raids, then Geto, again and again. When the day's raids are done (1 Small Chest left) it farms gems and still goes to Geto." },
+               about: "2 Raid and Geto: two raids, then Geto, again and again. When the day's raids are done (no Small Chests left) it farms gems and still goes to Geto." },
   raids_gem: { name: "Raids then gem farm until Raid reset", steps: [{ type: "raid", until: "wins" }, { type: "gem", until: "hour" }], geto: false, pres: false,
-               about: "Raids then gem farm until Raid reset: raids until 1 Small Chest is left today, then the gem farm until they refill, again and again (the same loop as F4). It never leaves for Geto (the Geto switch in Options is off now)." },
+               about: "Raids then gem farm until Raid reset: raids until no Small Chests are left today, then the gem farm until they refill, again and again (the same loop as F4). It never leaves for Geto (the Geto switch in Options is off now)." },
 };
 let qArmed = null, qArmTimer = 0;
 function qDisarm() { clearTimeout(qArmTimer); if (qArmed) { const b = $('[data-qpreset="' + qArmed + '"]'); b.textContent = QPRESETS[qArmed].name; b.classList.remove("armed"); } qArmed = null; }
@@ -4738,7 +4752,30 @@ function todayIn(box, s) {                    // what is done today, one small b
   rows.forEach((x, i) => { const of = x.key === "tower" ? Math.min(3, x.teams.length || 3) : x.key === "defense" ? x.most : x.of - (x.key === "holiday" ? x.keep || 0 : 0), left = x.key === "defense" ? x.left : x.key === "raids" ? (x.known == null ? 60 : x.known) : x.left, done = Math.max(0, of - left), full = x.left <= 0 && !x.again, c = box.children[i], q = c.querySelector(".q");
     setText(q, full ? "✓" : done + "/" + of); c.title = planLook.name(x.key) + ": " + (full ? of : done) + " / " + of; q.className = "q" + (full ? " ok" : ""); c.querySelector(".bar i").style.width = (full ? 100 : Math.round(done / of * 100)) + "%"; });
 }
+/* v86: Windows' scaling is too high (from 125% on): Roblox can't have the macro's size, and raids and dungeons can't be read. Big, on the Dashboard and on My plan, only while it is so. */
+const scaleWarn = (() => {
+  const T = {
+    en: { h: "Set Windows scaling to 100%", p: n => "It is at " + n + "% now. Roblox can't get the right size like that, so the macro can't read raids and dungeons.",
+          s: ["Windows Settings > System > Display > Scale: 100%", "Close Roblox and the macro", "Open both again"], b: "Open Windows settings", e: "Windows didn't open it. Press the Windows key + I, then System > Display." },
+    pt: { h: "Coloque a escala do Windows em 100%", p: n => "Agora está em " + n + "%. Assim o Roblox não fica no tamanho certo, e o macro não consegue ler raids e dungeons.",
+          s: ["Configurações > Sistema > Tela > Escala: 100%", "Feche o Roblox e o macro", "Abra os dois de novo"], b: "Abrir as configurações", e: "O Windows não abriu. Aperte a tecla Windows + I, depois Sistema > Tela." } };
+  const make = () => { const b = el("div", "card scalew"); b.hidden = true; b.setAttribute("role", "alert"); return b; }, dash = make(), plan = make(), ed = make(); ed.id = "scale-ed";
+  $("#p-dash").prepend(dash); $("#plan-teams").before(plan); $("#edition").before(ed);          // (Anime's Dashboard is a page of its own: #edition)
+  let sig = "";
+  return s => {
+    const n = s.scale_wrong || 0, lang = window.planLook ? planLook.lang() : "en", now = n + lang; if (now === sig) return; sig = now;
+    for (const b of [dash, plan, ed]) {
+      b.hidden = !n; b.textContent = ""; if (!n) continue;
+      const t = T[lang], i = el("span", "scalew-i"), w = el("div"), o = el("ol"), go = el("button", "", t.b), e = el("p", "scalew-e"); go.type = "button";
+      i.setAttribute("aria-hidden", "true"); i.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.500 22 20.500H2z"/><path d="M12 10v4.500"/><path d="M12 17.600v.01"/></svg>';
+      t.s.forEach((x, k) => { const l = el("li"); l.append(el("i", "", String(k + 1)), el("span", "", x)); o.append(l); });
+      go.onclick = async () => { const r = await post({ a: "open_display" }); e.textContent = r && r.ok ? "" : t.e; };
+      w.append(el("h2", "", t.h), el("p", "", t.p(n)), o); b.append(i, w, go, e);
+    }
+  };
+})();
 function paintV2(s) {
+  scaleWarn(s);
   if (window.planLook) paintToday(s);
   if (s.gems.gained) setText("t-gems", thou(s.gems.gained).replace(/^(?=\d)/, "+")); if (s.gems.rate && s.gems.rate !== "-") setText("t-gems-sub", thou(s.gems.rate) + " / hour");
   { const r = s.since == null ? null : s.since; setText("t-run", r == null ? "-" : r < 60 ? r + "s" : r < 3600 ? Math.floor(r / 60) + "m" : Math.floor(r / 3600) + "h " + String(Math.floor(r % 3600 / 60)).padStart(2, "0") + "m"); setText("t-run-sub", r == null ? "not started" : "since Start"); }
@@ -4809,7 +4846,7 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
       ends: x => "Event ends in " + x, killed: x => x + " killed", nextAt: x => "next at " + x,
       winsDay: "25 wins a day", tierL: "Tier", known: (a, b) => a + " of " + b + " wins left", done: "done for today", fresh: "not started today", again2: x => "tries again at " + x, boostW: x => "waits for your boosts, " + x,
       claimsDay: "3 runs a day", teams: a => (a.length > 1 ? "Teams " : "Team ") + a.join(", "), noTeams: "No team picked yet", out: x => "out at floor " + x, change: "Change", pick: "Pick teams",
-      chestsDay: "until 1 Small Chest is left", macro: "The macro", game: "The game's Auto Raid", by: "Played by", holGame: "Auto Raid keeps 1 win (24 of 25), opens only Small Chests, and your Loot team stays off.", raidL: "Raid",
+      chestsDay: "until no Small Chests are left", macro: "The macro", game: "The game's Auto Raid", by: "Played by", holGame: "Auto Raid keeps 1 win (24 of 25), opens only Small Chests, and your Loot team stays off.", raidL: "Raid",
       after: "When the raids are done", upTo: "Runs a day", noLimit: "0 = no limit", ran: x => x + (x === 1 ? " run today" : " runs today"), ranOf: (a, b) => a + " of " + b + " runs today",
       five: "Every time he is back, about every 5 minutes", thirty: "Every time he is back", back: x => "back in " + x, isBack: "he is back",
       chestsL: "Chests", small: "Small only", both: "Big and small", moreB: "Big and small, then only Big Chests", bigS: "both chests, then only Big Chests", bigD: "as long as you have raid keys", runN: x => "Run " + x, team: x => "Team " + x, noRun: "none", outL: "Out at floor", outT: "At this floor the macro leaves with Forfeit and claims. The rewards go up every 10 floors: 41 is right after floor 40. 50 = play until the team loses.", bothT: "The big chest takes a raid key. Out of keys: the small one by itself.", farmTeamT: "This team goes on for the gem farm. Your Main team comes back before the next raid.", farmTeam: "Team", mainT: "Main team", pickTeam: "Pick a team for run 1", pickLater: "Its teams are picked on My plan.", ses: "This session", gemsN: x => x + " gems", raidsS: x => x + (x === 1 ? " raid" : " raids"), runs2: x => "running for " + x, teamsN: "Teams", teamsD: "The Main team fights. The Loot team opens the chests.", gFirst: "First", gThen: "Then", gAfter: "When that is done", gGems: "While farming gems", smallC: "small chest", bothC: "big and small chest", upN: x => "up to " + x + " runs a day", noMost: "no limit", other1: "Another raid",
@@ -4833,7 +4870,7 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
       ends: x => "O evento acaba em " + x, killed: x => x + (x === 1 ? " derrotado" : " derrotados"), nextAt: x => "próximo às " + x,
       winsDay: "25 vitórias por dia", tierL: "Tier", known: (a, b) => a + " de " + b + " vitórias restantes", done: "feito por hoje", fresh: "não começou hoje", again2: x => "tenta de novo às " + x, boostW: x => "espera seus boosts, " + x,
       claimsDay: "3 partidas por dia", teams: a => (a.length > 1 ? "Times " : "Time ") + a.join(", "), noTeams: "Nenhum time escolhido", out: x => "sai no andar " + x, change: "Mudar", pick: "Escolher times",
-      chestsDay: "até restar 1 Small Chest", macro: "O macro", game: "O Auto Raid do jogo", by: "Quem joga", holGame: "O Auto Raid guarda 1 vitória (24 de 25), abre só os Small Chests, e seu time de loot não entra.", raidL: "Raid",
+      chestsDay: "até acabarem os Small Chests", macro: "O macro", game: "O Auto Raid do jogo", by: "Quem joga", holGame: "O Auto Raid guarda 1 vitória (24 de 25), abre só os Small Chests, e seu time de loot não entra.", raidL: "Raid",
       after: "Quando as raids terminam", upTo: "Partidas por dia", noLimit: "0 = sem limite", ran: x => x + (x === 1 ? " partida hoje" : " partidas hoje"), ranOf: (a, b) => a + " de " + b + " partidas hoje",
       five: "Sempre que ele volta, a cada 5 minutos mais ou menos", thirty: "Sempre que ele volta", back: x => "volta em " + x, isBack: "ele voltou",
       chestsL: "Baús", small: "Só o pequeno", both: "Grande e pequeno", moreB: "Grande e pequeno, depois só os grandes", bigS: "os dois baús, depois só os grandes", bigD: "enquanto você tiver raid keys", runN: x => x + "ª partida", team: x => "Time " + x, noRun: "nenhum", outL: "Sair no andar", outT: "Neste andar o macro sai com Forfeit e resgata. As recompensas sobem a cada 10 andares: 41 é logo depois do andar 40. 50 = jogar até o time perder.", bothT: "O baú grande gasta uma raid key. Sem keys: abre só o pequeno, sozinho.", farmTeamT: "Este time entra no farm de gemas. O time principal volta antes da próxima raid.", farmTeam: "Time", mainT: "Time principal", pickTeam: "Escolha um time para a 1ª partida", pickLater: "Os times são escolhidos no My plan.", ses: "Nesta sessão", gemsN: x => x + " gemas", raidsS: x => x + (x === 1 ? " raid" : " raids"), runs2: x => "rodando há " + x, teamsN: "Times", teamsD: "O time principal luta. O time de loot abre os baús.", gFirst: "Primeiro", gThen: "Depois", gAfter: "Quando isso termina", gGems: "Durante o farm de gemas", smallC: "baú pequeno", bothC: "baú grande e pequeno", upN: x => "até " + x + " partidas por dia", noMost: "sem limite", other1: "Outra raid",

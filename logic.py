@@ -748,9 +748,10 @@ class SegRaids(set):
 
 SEG_RAIDS = SegRaids()
 # XinRosa, Dec 19 (08:08 "just make it stop auto raid at 1/60 until we update it later after we figured out what it
-# shows at 0/60"; 10:29, the Queue's raid step: "Raid until 1/60 is left"): nobody has seen the game at 0 Small Chests
-# yet, so every raid, the macro's own and the game's Auto Raid, stops with this many left today.
-CHESTS_KEEP = 1
+# shows at 0/60"): every raid, the macro's own and the game's Auto Raid, stops with this many Small Chests left today.
+# v86: 0, was 1. The results window at 0/60 is like the others (Retry, Return), and the game's Auto Raid ends by itself
+# ("Daily limit reached", Back to Raids: XinRosa's picture of Dec 29).
+CHESTS_KEEP = 0
 # v70: after a raid the left buttons are Items / Champions (top) and Mounts / Results (bottom): the Results button
 # stands at the right of the lower row now (her Run Over and Marines pictures of Dec 19: its name at 95-152, 417-431).
 # Until V69 its place was (0.036, 0.53): on game v2.0 that is another button (in Champion City: Index, Dec 18 22:18).
@@ -1023,6 +1024,9 @@ def daily_left_in(lines):
                 left = left[1:]
             if 20 <= of <= 200 and 0 <= int(left) <= of:
                 return int(left), of
+        m = re.search(r"(?<![0-9A-Za-z])[Oo]\s*[/|]\s*(\d\s?\d\d?)(?!\d)", str(text))      # (v86: a lone 0 can be read as the letter O)
+        if m and 20 <= int(re.sub(r"\s", "", m.group(1))) <= 200:
+            return 0, int(re.sub(r"\s", "", m.group(1)))
     return None
 
 
@@ -1035,6 +1039,11 @@ def daily_row(lines):
 def chest_day(now):
     """The number of the raids' day: the Small Chests refill at 08:00 UTC."""
     return int((now - 8 * 3600) // 86400)
+
+
+def chest_refill(now):
+    """v86: the next refill of the Small Chests (08:00 UTC) and a minute: the game needs a moment for it."""
+    return (chest_day(now) + 1) * 86400 + 8 * 3600 + 60
 
 
 def chests_decide(reads, of=60, bar=None, known=None, played=1, bar_ok=False):
@@ -1337,6 +1346,7 @@ class Brain:
         self.now_last = None
         self.hour_wins = [None, 0]
         self.raids_back = None
+        self.done_looks = (None, 0, 0.0)            # v86: (the day, how often it was found used up, when the last time)
         self.daily_known = None    # v83: (the last sure number of Small Chests left, its day, the raids counted until then)
         self.daily_doubt = 0       # v83: (results in a row that said "used up" with nothing else saying so)
         # v85, Keep raiding for Big Chests (big_goes_on): the day it was over, and the day it was said; the won raids in a row without a big chest,
@@ -1938,6 +1948,18 @@ class Brain:
                                                                    if self.stay_clicks > 1 else ""))
         return [("click", spot, "Retry")] + self.quick_confirm(obs)
 
+    def day_done(self, now=None):
+        """v86 (XinRosa, Dec 27 20:00: "the xx:00 hourly raid was so old. It was when game had it reset hourly. Now its daily"): the day's Small Chests are used
+        up. When to look again: once more at the next full hour (a number can be read wrong: a member's 41 was a 1 once), and when that look says the same, not
+        before the daily refill."""
+        now = self.clock() if now is None else now
+        if self.cfg.get("wins_out") == "stay":      # (it waits on the results window and tries Retry there)
+            return next_hour(now)
+        day, looks, last = self.done_looks
+        looks = 1 if day != chest_day(now) else looks + 1 if now - last > 120 else looks
+        self.done_looks = (chest_day(now), looks, now)
+        return next_hour(now) if looks < 2 else max(next_hour(now), chest_refill(now))
+
     def raids_out(self):
         """True while the hour's raid wins are used up (until xx:00)."""
         if self.raids_back is not None and self.clock() >= self.raids_back:
@@ -2070,10 +2092,9 @@ class Brain:
             self.big_now = self.big_goes_on(lines, won)       # (v85)
             if self.big_now:
                 return False
-            self.raids_back = next_hour(now)
-            self.note(f"{daily[0]} Small Chest{'s' if daily[0] != 1 else ''} left today: the raids stop here for now "
-                      f"(they stop at {CHESTS_KEEP}: what the game does at 0 isn't known yet); looked at again after "
-                      "the hour")
+            self.raids_back = next_hour(now) if self.big_phase() else self.day_done(now)       # (big_phase: a rest for the Big Chests only)
+            self.note(f"{daily[0]} Small Chest{'s' if daily[0] != 1 else ''} left today: the day's raids are done; looked at again at "
+                      + time.strftime("%H:%M", time.localtime(self.raids_back)))
             return True
         fine = fine or {}
         whole = wins_left_in(lines)

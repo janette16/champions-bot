@@ -30,7 +30,26 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what Auto gem farm (F6) and the queue's gem
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {86: ["Gem farm: on fast PCs the macro could stay at the raid gate after its look at the raids, and got no gems for hours. Now it always goes back to the boss.",
+NOTES = {87: ["My plan has a new box at the bottom: At the next reset. Pick what happens when the new day starts while you are away: go on as normal, stop, dungeon farm, gem farm, or gem farm + The President. You can pick a team for it too.",
+              "It shows the reset in your own time. It counts for the next reset only. After that, Start plays your plan as normal again.",
+              "My plan: Defense Mode plays all its runs of the day first. The President and Geto come after that, together with More dungeons and the gem farm. Before, the macro went to them between two Defense runs.",
+              "Defense Mode: the macro finds the Gem Chests faster and misses fewer of them.",
+              "Stuck in a raid: when nobody goes down, the game shows 0 DPS and nothing moves, the macro leaves after about a minute and goes in again. Before, it took almost two minutes. While your team still does damage, it waits. It also turns auto attack back on when it is off.",
+              "Pause (F2) works in Defense Mode now, also when you started it with F3. The game opens its own console with F2 too: the macro closes it.",
+              "Elemental Tower: a new Discord message when a team is skipped because one of its champions was already used today. The picture shows the team.",
+              "Dungeons: right before the daily reset no small dungeon is started any more. Before, a small one could use up one of the new day's 10 full rewards.",
+              "Dungeons: when the macro doesn't see the Forfeit button at first, it looks again right away. Before, it could give up and rejoin for nothing.",
+              "The game's Auto Raid: when another window is over the game, the macro waits, because the raid goes on by itself. Before, it could think that the raid was gone and start over.",
+              "After the day's last raid with the game's Auto Raid: the macro makes sure that the results are closed. Before, it could wait up to 10 minutes behind them.",
+              "Roblox partly off your screen: the macro moves it back. Before, it couldn't click there and nothing happened.",
+              "F3, F4, F5 and F6 also work while the raid macro is only paused. It turns the raid macro off and starts what you picked.",
+              "If your game hides the names under its buttons (UI style), the Dashboard shows a big warning and how to fix it. The macro also doesn't click in the Store by accident any more.",
+              "Defense Mode: when it takes over a run with both guards out, it doesn't get stuck in the guards' window any more.",
+              "Raids: when one isn't in the menu or doesn't let your team in, the macro goes straight to the next one. Before, it lost about half a minute on a team swap every time.",
+              "Marines: the macro stays near the start until room 1 is empty, then it walks on. Before, some enemies could stay behind and the raid was left.",
+              "Raids: when another window comes in front while the macro walks, Roblox is back at once and the path goes on from the same spot.",
+              "Mouse blocked: when League of Legends or Valorant keeps the macro from clicking, it now tells you and waits. Close the game and it goes on. Before, it just looked broken."],
+         86: ["Gem farm: on fast PCs the macro could stay at the raid gate after its look at the raids, and got no gems for hours. Now it always goes back to the boss.",
               "When no gems come in for 5 to 10 minutes, the gem farm goes back to the boss by itself. If that doesn't help, it rejoins your server (with Auto rejoin on).",
               "Raids: the macro uses all 60 Small Chests of the day now. Before, it stopped with 1 left.",
               "When the raids of the day are done, the macro looks only one more time and then waits for the daily reset. Before, it stopped farming every hour to look.",
@@ -460,7 +479,26 @@ NOTES = {86: ["Gem farm: on fast PCs the macro could stay at the raid gate after
     "The window's Stop button now ends a Reset Character too, and the bar at the top says so while it is on its way to Champion City. Stop pressed while it still waits for the macro to let go cancels it.",
 ]}
 # (the same in Portuguese, for the versions somebody can still be told about)
-NOTES_PT = {86: ["Farm de gemas: em PCs rápidos o macro podia ficar no portão das raids depois de olhar as raids, sem ganhar gemas por horas. Agora ele sempre volta para o boss.",
+NOTES_PT = {87: ["Meu plano tem uma caixa nova embaixo: No próximo reset. Escolha o que acontece quando o novo dia começa e você não está no PC: continuar normal, parar, farm de dungeon, farm de gemas, ou farm de gemas + The President. Dá para escolher um time também.",
+                 "Ela mostra o reset no seu horário. Vale só para o próximo reset. Depois disso, o Start joga o seu plano normal de novo.",
+                 "Meu plano: o Defense Mode joga primeiro todas as partidas do dia. The President e Geto vêm depois, junto com More dungeons e o farm de gemas. Antes, o macro ia até eles entre duas partidas de Defense.",
+                 "Defense Mode: o macro encontra os Gem Chests mais rápido e perde menos deles.",
+                 "Travado em uma raid: quando ninguém morre, o jogo mostra 0 DPS e nada se mexe, o macro sai depois de mais ou menos um minuto e entra de novo. Antes levava quase dois minutos. Enquanto o seu time ainda dá dano, ele espera. Ele também liga o ataque automático de novo quando está desligado.",
+                 "Pausar (F2) agora funciona no Defense Mode, também quando você começou com F3. O jogo também abre um console com F2: o macro fecha.",
+                 "Elemental Tower: uma mensagem nova no Discord quando um time é pulado porque um dos campeões já foi usado hoje. A imagem mostra o time.",
+                 "Dungeons: logo antes do reset diário o macro não começa mais uma dungeon pequena. Antes, ela podia gastar uma das 10 recompensas completas do novo dia.",
+                 "Dungeons: quando o macro não vê o botão Forfeit de primeira, ele olha de novo na hora. Antes, ele podia desistir e entrar de novo no jogo à toa.",
+                 "Auto Raid do jogo: quando outra janela está na frente do jogo, o macro espera, porque a raid continua sozinha. Antes, ele podia achar que a raid tinha acabado e começar de novo.",
+                 "Depois da última raid do dia com o Auto Raid do jogo: o macro confere se os resultados fecharam. Antes, ele podia esperar até 10 minutos atrás deles.",
+                 "Roblox com uma parte fora da tela: o macro traz a janela de volta. Antes, ele não conseguia clicar ali e nada acontecia.",
+                 "F3, F4, F5 e F6 também funcionam quando o macro de raid está só pausado. Ele desliga o macro de raid e começa o que você escolheu.",
+                 "Se o seu jogo esconde os nomes embaixo dos botões (UI style), o Dashboard mostra um aviso grande e como arrumar. E o macro não clica mais na Store sem querer.",
+                 "Defense Mode: quando ele assume uma partida com os dois guardas já colocados, não fica mais preso na janela dos guardas.",
+                 "Raids: quando uma não está no menu ou não deixa seu time entrar, o macro vai direto para a próxima. Antes, ele perdia uns 30 segundos numa troca de time toda vez.",
+                 "Marines: o macro fica perto do começo até a sala 1 ficar vazia, depois continua. Antes, alguns inimigos podiam ficar para trás e a raid era abandonada.",
+                 "Raids: quando outra janela aparece na frente enquanto o macro anda, o Roblox volta na hora e o caminho continua do mesmo lugar.",
+                 "Mouse bloqueado: quando o League of Legends ou o Valorant não deixa o macro clicar, agora ele avisa e espera. Feche o jogo e ele continua. Antes, parecia que o macro estava quebrado."],
+            86: ["Farm de gemas: em PCs rápidos o macro podia ficar no portão das raids depois de olhar as raids, sem ganhar gemas por horas. Agora ele sempre volta para o boss.",
                  "Quando não entra nenhuma gema por 5 a 10 minutos, o farm volta para o boss sozinho. Se isso não ajudar, ele entra de novo no seu servidor (com Auto rejoin ligado).",
                  "Raids: agora o macro usa todos os 60 Small Chests do dia. Antes, ele parava com 1 sobrando.",
                  "Quando as raids do dia acabam, o macro olha só mais uma vez e depois espera o reset diário. Antes, ele parava o farm a cada hora para olhar.",
@@ -556,7 +594,7 @@ def status():
     if progress:
         return ("paused","Paused · "+progress) if C.PAUSE["on"] else ("queue","Queue · "+progress)
     if C.DEFENSE["on"]:
-        return "run", "Defense Endless"
+        return ("paused", "Paused · Defense Endless") if C.PAUSE["on"] else ("run", "Defense Endless")      # (v87)
     if C.PAUSE["on"]:
         return "paused", "Paused"
     if C.REJOINING["on"]:
@@ -879,8 +917,8 @@ def first_look():
         # always said "What's new in version N").
         thanks = next((THANKS[ver] for ver in sorted(THANKS, reverse=True) if seen < ver <= v), None)
         join = JOIN_EVERY_UPDATE or next((JOIN[ver] for ver in sorted(JOIN, reverse=True) if seen < ver <= v), None)
-        # v82 to v86: V81 to V85 were out for a day or two at most: who never saw their notes gets them under these
-        vers = [v] + [n for n in (85, 84, 83, 82, 81) if v == 86 and seen < n]
+        # v82 to v87: V81 to V86 were out for a day or two at most: who never saw their notes gets them under these
+        vers = [v] + [n for n in (86, 85, 84, 83, 82, 81) if v == 87 and seen < n]
         return {"kind": "new", "v": v, "thanks": thanks, "join": join, "notes": [x for n in vers for x in NOTES[n]],
                 "notes_pt": [x for n in vers for x in NOTES_PT.get(n, NOTES[n])]}
     return None
@@ -975,7 +1013,7 @@ def snapshot(since):
                 "secs": round(time.perf_counter() - C.REC["t0"], 1) if C.REC["on"] else 0, "count": C.REC["count"],
                 "last": C.REC["last"]},
         # (v45: Watch only runs as a job of its own, like a path test, but isn't one for the path editor)
-        "ptest": bool(C.PTEST["on"]) and not C.WATCH["on"], "checks": checks(), "scale_wrong": CHECKS["scale"], "first": first_look(),
+        "ptest": bool(C.PTEST["on"]) and not C.WATCH["on"], "checks": checks(), "scale_wrong": CHECKS["scale"], "ui_icons": C.ui_icons_wrong(), "mouse_off": C.mouse_wrong(), "first": first_look(),
         "watch": {"on": bool(C.WATCH["on"]), "n": C.WATCH["n"], "keys": C.WATCH["keys"], "last": C.WATCH["last"],
                   "secs": round(time.perf_counter() - C.WATCH["t0"]) if C.WATCH["on"] else 0},
         "free": {"on": bool(C.FREE_REC["on"]), "count": C.FREE_REC["count"], "last": C.FREE_REC["last"],
@@ -1134,17 +1172,18 @@ def act_start(what):
         if C.FARMING:
             raise ValueError("the gem farm is on: press Stop first")
         if not C.ENABLED:
+            C.reset_again()         # (v86: the raid macro goes on with My plan when its raids are done)
             later(C.F7_PRESSED.set)
     elif what in ("queue", "autoraid"):      # F5 / F4
-        if C.ENABLED or C.FARMING:
+        if (C.ENABLED or C.FARMING) and not C.raid_macro_paused():        # (v87: only paused: it is turned off by itself)
             raise ValueError("stop the raid macro / gem farm first")
         if what == "queue" and not C.queue_list(C.SHARED.get("cfg") or {}):
             raise ValueError("the queue has no steps yet: add one on the Queue page")
         later(C.start_queue if what == "queue" else C.start_auto_raid_test)
     elif what == "gemtrip":       # F6 (v71; it was End)
-        if C.ENABLED or C.FARMING:
+        if (C.ENABLED or C.FARMING) and not C.raid_macro_paused():
             raise ValueError("stop the raid macro / gem farm first")
-        later(lambda: threading.Thread(target=C.goto_gem_spot, daemon=True, name="goto").start())
+        later(C.start_gem_trip)
     elif what == "farm":          # F6
         if C.ENABLED:
             raise ValueError("the raid macro is on: press Stop first")
@@ -1744,6 +1783,8 @@ def plan_set(req):
             C.DUN_LATER.update(day=None)
             if on and cfg.get("wins_out") == "stay":        # (waiting on the results screen would leave no time for them)
                 save_group("wins_out", {"wins_out": "gems"})
+    elif key == "reset":                # (v86: what happens from the next daily refill on)
+        C.reset_set(req.get("do"), req.get("team"))
     elif key in ("president", "geto") and on is not None:
         have = {k for k in ("president", "geto") if cfg.get("wins_out") in (k, "both")}
         have = have | {key} if on else have - {key}
@@ -2040,8 +2081,6 @@ def do(req):
         path = C.my_paths().get(str(req.get("name")))
         if path and path.get("raid") != "holiday":
             raise ValueError("This saved path belongs to an old layout.")
-    if C.DEFENSE["on"] and a=="pause" and not C.defense_queue_status():
-        raise ValueError("Stop Defense first.")
     if C.DEFENSE["on"] and a in ("tower_now", "dungeon_now", "watch_start", "ability_test", "path_test",
                                  "points_setup", "rec_arm", "free_rec_start", "camp_setup", "capture"):
         raise ValueError("Stop Defense first.")
@@ -2203,7 +2242,7 @@ def do(req):
         if bool(req.get("on")) != bool(C.PAUSE["on"]):
             if req.get("on") and not C.running_now():
                 raise ValueError("nothing is running")
-            if C.defense_queue_status():
+            if C.DEFENSE["on"]:
                 C.toggle_pause()
             else:
                 later(C.toggle_pause, 0.25 if req.get("on") else 0.05)

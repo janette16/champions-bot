@@ -632,9 +632,27 @@ select.in option{background:var(--deep)}
 .scalew li{display:flex;align-items:center;gap:8px}.scalew li i{flex:0 0 22px;height:22px;border-radius:50%;display:grid;place-items:center;font:700 12.5px var(--body);font-style:normal;background:#fb923c;color:#2b1002}
 .scalew button{align-self:center;min-height:44px;padding:0 18px;border:0;border-radius:11px;background:#fb923c;color:#2b1002;font:700 14.5px var(--body);cursor:pointer;white-space:nowrap}
 .scalew button:hover{background:#fdba74}.scalew button:focus-visible{outline:3px solid #fff;outline-offset:2px}
-.scalew .scalew-e{grid-column:2/-1;margin-top:8px;font-weight:600}.scalew .scalew-e:empty{display:none}
+.scalew .ui-pic{grid-column:2/-1;justify-self:start;max-width:min(100%,560px);margin-top:12px;border-radius:10px}.scalew .scalew-e{grid-column:2/-1;margin-top:8px;font-weight:600}.scalew .scalew-e:empty{display:none}
 @media(max-width:900px){.scalew{grid-template-columns:44px minmax(0,1fr)}.scalew-i{width:44px;height:44px;align-self:start}.scalew-i svg{width:25px;height:25px}.scalew button{grid-column:2;justify-self:start;margin-top:12px}}
-@media(max-width:560px){.scalew{grid-template-columns:minmax(0,1fr);padding:15px}.scalew-i{display:none}.scalew button,.scalew .scalew-e{grid-column:1}.scalew button{justify-self:stretch}.scalew h2{font-size:19px!important}}
+@media(max-width:560px){.scalew{grid-template-columns:minmax(0,1fr);padding:15px}.scalew-i{display:none}.scalew button,.scalew .ui-pic,.scalew .scalew-e{grid-column:1}.scalew button{justify-self:stretch}.scalew h2{font-size:19px!important}}
+.pl-reset{margin-top:14px;padding:16px 17px 15px;scroll-margin-bottom:64px}
+.pr-h{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:0 14px}
+.pr-h .pl-big{width:44px;height:44px;border-radius:13px;display:grid;place-items:center;color:var(--acc-text);background:rgba(var(--acc-rgb),.16);box-shadow:inset 0 0 0 1px rgba(var(--acc-rgb),.3)}.pr-h .pl-big svg{width:21px;height:21px}
+.pr-h h2{margin:0;font-size:17px;line-height:1.3}.pr-h p{margin:1px 0 0;font-size:13px;line-height:1.4;color:var(--soft)}
+.pr-t{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.pr-t b{display:block;font-size:22px;line-height:1.2;font-weight:700}.pr-t small{display:block;margin:0;font-size:12.5px;color:var(--acc-mid)}
+.pr-o{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin-top:14px}
+.pr-o button{display:grid;grid-template-columns:34px minmax(0,1fr);align-items:center;gap:0 10px;min-height:62px;padding:9px 11px;border-radius:12px;border:1px solid var(--edge);background:var(--deep);color:inherit;font:inherit;text-align:left;cursor:pointer;min-width:0}
+.pr-o .plan-ic{width:34px;height:34px;border-radius:10px;color:var(--soft)}.pr-o .plan-ic svg{width:18px;height:18px}
+.pr-o b{display:block;font-size:14px;line-height:1.25;font-weight:600}.pr-o small{display:block;margin:1px 0 0;font-size:12px;line-height:1.3;color:var(--muted)}
+.pr-o button:hover:not(:disabled){border-color:rgba(var(--acc-rgb),.5)}.pr-o button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.pr-o button[aria-checked="true"]{border-color:var(--acc);background:rgba(var(--acc-rgb),.14);box-shadow:0 0 0 1px var(--acc)}.pr-o button[aria-checked="true"] .plan-ic{background:var(--acc)}.pr-o button[aria-checked="true"] .plan-ic svg{color:var(--acc-ink);stroke:var(--acc-ink)}.pr-o button[aria-checked="true"] small{color:var(--soft)}
+.pr-o button:disabled{opacity:.45;cursor:default}
+.pr-f{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:12px;font-size:13px;color:var(--soft)}.pr-f:empty{display:none}
+.pr-f label{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;font-weight:600;color:var(--text)}.pr-f .in{height:34px;font-size:13px}.pr-f p{margin:0;flex:1 1 260px;color:var(--muted);line-height:1.45}
+[data-style="anime"] #pages .pl-reset :is(h2,b,label){font-family:var(--display)}[data-style="anime"] #pages .pr-o b{font-size:17px}[data-style="anime"] #pages .pr-h h2{font-size:20px}[data-style="anime"] #pages :is(.pr-o small,.pr-h p,.pr-t small,.pr-f p){font-family:var(--display);font-size:14.5px}[data-style="anime"] #pages :is(.pr-o button,.pr-h .pl-big,.pr-o .plan-ic){border-radius:4px}
+@media(max-width:1200px){.pr-o{grid-template-columns:repeat(6,minmax(0,1fr))}.pr-o button{grid-column:span 2}.pr-o button:nth-child(n+4){grid-column:span 3}}
+@media(max-width:720px){.pr-o{grid-template-columns:repeat(2,minmax(0,1fr))}.pr-o button,.pr-o button:nth-child(n+4){grid-column:auto}.pr-o button:first-child{grid-column:1/-1}}
+@media(max-width:520px){.pr-h{grid-template-columns:minmax(0,1fr) auto}.pr-h .pl-big{display:none}.pr-o{grid-template-columns:minmax(0,1fr)}.pr-o button{grid-column:1/-1!important;min-height:52px}.pr-t b{font-size:19px}}
 /* the card on the Queue page */
 .plan-top{display:grid;grid-template-columns:minmax(190px,.8fr) 1.6fr;gap:14px 26px;align-items:start}
 .plan-cap{display:block;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
@@ -1555,6 +1573,7 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
       <div class="card pl-list" data-lab="Your plan" data-search="my plan rotation order switch on off auto raid f4"><div id="plan-list"></div></div>
       <div class="card pl-next" id="plan-top" data-lab="Up next" data-search="up next coming later what comes next now running countdown time plan"></div>
     </div>
+    <div class="card pl-reset" id="plan-reset" data-lab="At the next reset" data-search="stop at the next reset daily refill new day away afk work sleep dungeon farm gem farm the president team"></div>
   </section>
 
   <!-- SIMPLE VIEW (v81): Setup and Help -->
@@ -3397,7 +3416,7 @@ document.addEventListener("click", async e => {
 });
 $("#mainbtn").onclick = async () => {
   const running = S && (S.enabled || S.farming || S.busy);
-  const r = await post(S?.defense ? {a:"stop"} : !running ? { a: "start", what: startsWhat() } : { a: "pause", on: !S.paused });
+  const r = await post(!running ? { a: "start", what: startsWhat() } : { a: "pause", on: !S.paused });        // (v87: also in Defense: it said Pause there, and stopped)
   if (!r.ok) tip(r.error, true);
 };
 $("#pick_game").onclick=async()=>{const r=await post({a:"pick_game"});if(!r.ok)tip(r.error,true);};
@@ -3806,9 +3825,7 @@ function paintStart(s) {
   const mb = $("#mainbtn"), running = s.enabled || s.farming || s.busy;
   const key = running ? "pause" : startsWhat();
   const want = !running ? "Start" : s.paused ? "Resume" : "Pause";
-  const manualDefense = !!s.defense && !s.defense_progress;
-  mb.disabled = !s.ready || manualDefense;
-  mb.hidden = manualDefense;
+  mb.disabled = !s.ready;                         // (v87: Pause works in every Defense)
   setText("q-defense-count",String(s.defense_today || 0));
   if (mb.dataset.t !== want || mb.dataset.shortcut !== key) {
     mb.dataset.t = want;
@@ -3960,7 +3977,7 @@ function editionControls(k) {
   const nameOf=k=>PAGES.find(p=>p[0]===k)[1];
   const entries=[];
   for(const node of $$("button,input,select,textarea,summary,a[href]",scope)){
-    if(node.closest(".ed-teams,#plan-list,#plan-teams,#teams-box")||node.id==="plan-lang"||node.closest("#dash-plan"))continue;
+    if(node.closest(".ed-teams,#plan-list,#plan-teams,#plan-reset,#teams-box")||node.id==="plan-lang"||node.closest("#dash-plan"))continue;
     const row=node.closest(".row,.opt,.item,.head,.pbar,.style-choice");
     const label=node.labels?.[0]||row?.querySelector("label,.lab");
     const key=node.dataset.k||node.id;
@@ -4268,8 +4285,7 @@ const edition = (() => {
       b.append(el("span","",action));if(shortcut)b.append(el("i","",shortcut));
       if(["dash","plan","queue","raid","gem","tower"].includes(page)) {
         b.disabled=!S.ready;
-        if(S.defense && !S.defense_progress){b.textContent="Stop Defense";b.onclick=()=>$("#stopbtn").click()}
-        else if(running){b.textContent=S.paused?"Resume":"Pause";b.onclick=()=>$("#mainbtn").click()}
+        if(running){b.textContent=S.paused?"Resume":"Pause";b.onclick=()=>$("#mainbtn").click()}
       }
       if(page==="defense"){
         b.disabled=!S.ready||(running&&!S.defense);
@@ -4558,6 +4574,13 @@ function shortEvent(raw, bad) {
     return warn("No raid detected. Start one or use "+m[1]+" (Auto Raid).","Nenhuma incursão detectada. Inicie uma ou use "+m[1]+" (Auto Raid).");
   const rotated = s.match(/(?:^!! |^.*?: )(Ant Hive|Fire Clan|Marines|Curse City|Dead Man's Run) (?:is out of rotation|isn't in the raid menu right now)/i);
   if(rotated)return warn(rotated[1]+" is unavailable. Moving on.",rotated[1]+" está fora da rotação. Vou continuar.");
+  if((m=s.match(/^!! Your mouse is blocked: (?:the )?(.+?) is open/i)))return warn("Your mouse is blocked. Close "+(m[1]==="Riot Client"?"the ":"")+m[1]+".","Seu mouse est\u00e1 bloqueado. Feche o "+m[1]+".");
+  if(/^!! Your mouse is blocked:/i.test(s))return warn("Another program blocks your mouse.","Outro programa est\u00e1 bloqueando seu mouse.");
+  if(/^The mouse works again/i.test(s))return good("The mouse works again.","O mouse voltou a funcionar.");
+  if((m=s.match(/^Elemental Tower: team (\d+) (?:is tired today|didn't start)/i)))
+    return warn("Team "+m[1]+" skipped. One of its champions was already used today.","Time "+m[1]+" pulado. Um dos campe\u00f5es j\u00e1 foi usado hoje.");
+  if((m=s.match(/: the daily reset is at (\d\d:\d\d), in .*waiting for the reset$/i)))
+    return line("Waiting for the daily reset ("+m[1]+")","Esperando o reset di\u00e1rio ("+m[1]+")");
   if(/^!! Game Hub unavailable/i.test(s))return warn("Game Hub unavailable. Anime Champions X opened. Trying again next start.","Central indisponível. Anime Champions X abriu. Nova tentativa na próxima inicialização.");
   if(/^Small screen\. The dashboard is minimized/i.test(s))return line("Open the dashboard from the taskbar.","Abra o painel pela barra de tarefas.");
   if(/^Small screen\. The dashboard will minimize/i.test(s))return line("The dashboard will minimize when you start.","O painel será minimizado ao iniciar.");
@@ -4761,16 +4784,28 @@ const scaleWarn = (() => {
           s: ["Configurações > Sistema > Tela > Escala: 100%", "Feche o Roblox e o macro", "Abra os dois de novo"], b: "Abrir as configurações", e: "O Windows não abriu. Aperte a tecla Windows + I, depois Sistema > Tela." } };
   const make = () => { const b = el("div", "card scalew"); b.hidden = true; b.setAttribute("role", "alert"); return b; }, dash = make(), plan = make(), ed = make(); ed.id = "scale-ed";
   $("#p-dash").prepend(dash); $("#plan-teams").before(plan); $("#edition").before(ed);          // (Anime's Dashboard is a page of its own: #edition)
+  // v87: the same card when the game hides the names under its buttons (UI style): the macro reads those names
+  const U = {
+    en: { h: "Set UI style to Normal in the game", p: () => "Your game hides the names under its buttons. The macro reads those names, so it can't find Travel like that.",
+          s: ["In the game, click the gear at the top", "Interface > UI style: Normal", "Auto sprint: ON (a bit further down)"], b: "Show me" },
+    pt: { h: "Coloque o UI style em Normal no jogo", p: () => "Seu jogo esconde os nomes embaixo dos botões. O macro lê esses nomes, então assim ele não acha o Travel.",
+          s: ["No jogo, clique na engrenagem no topo", "Interface > UI style: Normal", "Auto sprint: ON (um pouco mais abaixo)"], b: "Mostrar" } };
+  // v87: another program (League of Legends, Valorant) keeps the macro's mouse away. This one comes first: nothing works like that
+  const M = (o, lang) => { const g = o.game, r = g === "the Riot Client", gp = r ? "Riot Client" : g, G = r ? "The Riot Client" : g; return lang === "pt"
+    ? { h: "Seu mouse está bloqueado", p: () => g ? "O " + gp + " está aberto. O anti-cheat dele (Riot Vanguard) não deixa o macro clicar." : "Outro programa não deixa o macro clicar. Pode ser um jogo com anti-cheat ou um programa aberto como administrador.",
+        s: [g ? "Feche o " + gp + (r ? "" : " e o Riot Client") : "Feche os outros jogos e programas", o.waits ? "O macro continua sozinho" : "Aperte Start de novo", "Ainda está bloqueado? Reinicie o PC"] }
+    : { h: "Your mouse is blocked", p: () => g ? G + " is open. Its anti-cheat (Riot Vanguard) doesn't let the macro click." : "Another program doesn't let the macro click. That can be a game with an anti-cheat, or a program that runs as administrator.",
+        s: [g ? "Close " + g + (r ? "" : " and the Riot Client") : "Close your other games and programs", o.waits ? "The macro goes on by itself" : "Press Start again", "Still blocked? Restart your PC"] }; };
   let sig = "";
   return s => {
-    const n = s.scale_wrong || 0, lang = window.planLook ? planLook.lang() : "en", now = n + lang; if (now === sig) return; sig = now;
+    const mo = s.mouse_off, ui = !mo && !s.scale_wrong && !!s.ui_icons, n = mo || s.scale_wrong || ui, lang = window.planLook ? planLook.lang() : "en", now = (mo ? "mouse" + mo.game + mo.waits : n) + lang; if (now === sig) return; sig = now;
     for (const b of [dash, plan, ed]) {
       b.hidden = !n; b.textContent = ""; if (!n) continue;
-      const t = T[lang], i = el("span", "scalew-i"), w = el("div"), o = el("ol"), go = el("button", "", t.b), e = el("p", "scalew-e"); go.type = "button";
+      const t = mo ? M(mo, lang) : (ui ? U : T)[lang], i = el("span", "scalew-i"), w = el("div"), o = el("ol"), go = el("button", "", t.b), e = el("p", "scalew-e"); go.type = "button";
       i.setAttribute("aria-hidden", "true"); i.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.500 22 20.500H2z"/><path d="M12 10v4.500"/><path d="M12 17.600v.01"/></svg>';
       t.s.forEach((x, k) => { const l = el("li"); l.append(el("i", "", String(k + 1)), el("span", "", x)); o.append(l); });
-      go.onclick = async () => { const r = await post({ a: "open_display" }); e.textContent = r && r.ok ? "" : t.e; };
-      w.append(el("h2", "", t.h), el("p", "", t.p(n)), o); b.append(i, w, go, e);
+      go.onclick = ui ? () => { const old = b.querySelector(".ui-pic"); if (old) { old.remove(); return; } const im = el("img", "ui-pic"); im.src = WL_PIC; im.alt = t.b; b.append(im); } : async () => { const r = await post({ a: "open_display" }); e.textContent = r && r.ok ? "" : t.e; };
+      w.append(el("h2", "", t.h), el("p", "", t.p(n)), o); b.append(i, w); if (!mo) b.append(go, e);
     }
   };
 })();
@@ -4842,6 +4877,10 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
       run: (a, b) => "run " + a + (b ? " of " + b : "") + " today", way: "on the way to him", until: x => "until about " + x, tier: x => "Tier " + x,
       wins: x => x + (x === 1 ? " win left" : " wins left"), claims: x => x + (x === 1 ? " claim left" : " claims left"), raidsN: x => x + (x === 1 ? " raid" : " raids"), runs: x => x + (x === 1 ? " run" : " runs"), min: x => x + " min",
       wth: a => "+ " + a.join(" and ") + (a.length > 1 ? " every time they are back" : " every time he is back"), refillS: "everything starts again",
+      rT: "At the next reset", rTon: "Since the reset", rI: "For when you are away: your new raids, wins, claims and runs stay for you.", rIon: "Press Go on as normal and your whole plan starts again.",
+      rDo: { "": "Go on as normal", stop: "Stop", dungeon: "Dungeon farm", gems: "Gem farm", gems_pres: "Gem farm + The President" }, rS: { "": "everything starts again", stop: "the macro turns off" }, rPres: "and him every time he is back",
+      rOff: n => "As now: " + (n ? "Team " + n : "Main team"), rTeam: "The team from the reset on.", rOnce: "This counts for the next reset only. The next time you press Start, your plan is as normal again.", rOnceOn: "It goes on until you stop it. The next time you press Start, your plan is as normal again.",
+      rGo: "goes on until you stop it", rFull: "The new day's first 10 give full rewards.", rNext: "from the daily reset on", rStop: "at the daily reset", rNow: "since the daily reset",
       in: x => "in " + x, soon: "now", about: x => "in about " + x,
       ends: x => "Event ends in " + x, killed: x => x + " killed", nextAt: x => "next at " + x,
       winsDay: "25 wins a day", tierL: "Tier", known: (a, b) => a + " of " + b + " wins left", done: "done for today", fresh: "not started today", again2: x => "tries again at " + x, boostW: x => "waits for your boosts, " + x,
@@ -4850,7 +4889,7 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
       after: "When the raids are done", upTo: "Runs a day", noLimit: "0 = no limit", ran: x => x + (x === 1 ? " run today" : " runs today"), ranOf: (a, b) => a + " of " + b + " runs today",
       five: "Every time he is back, about every 5 minutes", thirty: "Every time he is back", back: x => "back in " + x, isBack: "he is back",
       chestsL: "Chests", small: "Small only", both: "Big and small", moreB: "Big and small, then only Big Chests", bigS: "both chests, then only Big Chests", bigD: "as long as you have raid keys", runN: x => "Run " + x, team: x => "Team " + x, noRun: "none", outL: "Out at floor", outT: "At this floor the macro leaves with Forfeit and claims. The rewards go up every 10 floors: 41 is right after floor 40. 50 = play until the team loses.", bothT: "The big chest takes a raid key. Out of keys: the small one by itself.", farmTeamT: "This team goes on for the gem farm. Your Main team comes back before the next raid.", farmTeam: "Team", mainT: "Main team", pickTeam: "Pick a team for run 1", pickLater: "Its teams are picked on My plan.", ses: "This session", gemsN: x => x + " gems", raidsS: x => x + (x === 1 ? " raid" : " raids"), runs2: x => "running for " + x, teamsN: "Teams", teamsD: "The Main team fights. The Loot team opens the chests.", gFirst: "First", gThen: "Then", gAfter: "When that is done", gGems: "While farming gems", smallC: "small chest", bothC: "big and small chest", upN: x => "up to " + x + " runs a day", noMost: "no limit", other1: "Another raid",
-      defI: "0 = no limit. After that it farms gems.", defTeamT: "A team only for Defense. Off = your Main team.", dunDay: "10 with full rewards a day", dunRank: x => x + "-Rank", dunRed: "Red Gate only", dunAny: "every dungeon", dunL: "Rank", dunPlay: "Play", dunRedL: "Red Gate only (no keys)", dunAnyL: "Every dungeon (1 key each)", dunLeft: (a, b) => a + " of " + b + " left today", dunRoom: (a, b) => "area " + a + " of " + b, gateTeam: "One team for Dungeons and More dungeons. Off = your Main team.", dunTeamT: "A team only for Dungeons, also for More dungeons. Off = your Main team.", dunI: "The day's dungeons with full rewards come first, then everything below. A Red Gate dungeon uses no key. Red Gate only leaves the other dungeons right away, that costs nothing. You need at least 1 key to go in.", gateD: "only Red Gates, no keys", gateN: x => x + (x === 1 ? " Red Gate" : " Red Gates"), gateI: "When nothing else is left to do, it plays dungeons instead of the gem farm. Only Red Gates, so it never uses a key. They give 10% of the crystals once your full rewards are used up. The President and Geto still go first when they are back.", gemsLast: "only when no dungeon can be played", newS: "after the new day's work", est: "in: estimating...", estS: "(estimating...)", gBack: "In between, when they are back", gemsI2: "All the time that is left.", lootT: "Loot team", noLoot: "none", noVan: "No Vanguards", other: "Play another raid", restT: "If that raid can't be played", restI: "It isn't in the raid menu, or it says No Vanguards. Then the macro plays the next one here.",
+      defI: "0 = no limit. After that it farms gems.", defTeamT: "A team only for Defense. Off = your Main team.", dunDay: "10 with full rewards a day", dunWait: "waiting for the daily reset", dunRank: x => x + "-Rank", dunRed: "Red Gate only", dunAny: "every dungeon", dunL: "Rank", dunPlay: "Play", dunRedL: "Red Gate only (no keys)", dunAnyL: "Every dungeon (1 key each)", dunLeft: (a, b) => a + " of " + b + " left today", dunRoom: (a, b) => "area " + a + " of " + b, gateTeam: "One team for Dungeons and More dungeons. Off = your Main team.", dunTeamT: "A team only for Dungeons, also for More dungeons. Off = your Main team.", dunI: "The day's dungeons with full rewards come first, then everything below. A Red Gate dungeon uses no key. Red Gate only leaves the other dungeons right away, that costs nothing. You need at least 1 key to go in.", gateD: "only Red Gates, no keys", gateN: x => x + (x === 1 ? " Red Gate done" : " Red Gates done"), gateI: "When nothing else is left to do, it plays dungeons instead of the gem farm. Only Red Gates, so it never uses a key. They give 10% of the crystals once your full rewards are used up. The President and Geto still go first when they are back.", gemsLast: "only when no dungeon can be played", newS: "after the new day's work", est: "in: estimating...", estS: "(estimating...)", gBack: "In between, when they are back", gemsI2: "All the time that is left.", lootT: "Loot team", noLoot: "none", noVan: "No Vanguards", other: "Play another raid", restT: "If that raid can't be played", restI: "It isn't in the raid menu, or it says No Vanguards. Then the macro plays the next one here.",
       bothS: "both chests", teamL: "Team", offT: "Off", teamT: "The team this raid is played with. Off = your Main team.", teamI: "Team Off = your Main team. A raid's own team goes on before that raid, and your Main team comes back after it.",
       sameT: x => "Tier " + x + " for all", upD2: x => "Move " + x + " up", dnD2: x => "Move " + x + " down", mainTip: "The team you fight with. Team 1 to 10 are the rows of the game's Teams panel.", lootTip: "It goes on just before a chest is opened. Then your Main team comes back.", noVanT: "Some raids say No Vanguards. Then the macro plays another raid, or switches to the team you pick here (one without a Vanguard).", main1: x => "Main team " + x, loot1: x => x ? "Loot team " + x : "no Loot team", van1: x => "No Vanguards: " + (x ? "team " + x : "another raid"),
       fill: "All the time that is left", farm: "Farm", perH: x => x + " gems an hour", stay: "Waits on the results screen for new raids", gemsI: "Farm gems instead", upD: "Play it before", on: "on", off: "off", nowB: "now", dash: "Open My plan"
@@ -4866,6 +4905,10 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
       run: (a, b) => "partida " + a + (b ? " de " + b : "") + " hoje", way: "indo até ele", until: x => "até cerca de " + x, tier: x => "Tier " + x,
       wins: x => x + (x === 1 ? " vitória restante" : " vitórias restantes"), claims: x => x + (x === 1 ? " resgate restante" : " resgates restantes"), raidsN: x => x + (x === 1 ? " raid" : " raids"), runs: x => x + (x === 1 ? " partida" : " partidas"), min: x => x + " min",
       wth: a => "+ " + a.join(" e ") + (a.length > 1 ? " sempre que eles voltam" : " sempre que ele volta"), refillS: "tudo começa de novo",
+      rT: "No próximo reset", rTon: "Desde o reset", rI: "Para quando você não está no PC: suas novas raids, vitórias, resgates e partidas ficam para você.", rIon: "Clique em Continuar normal e o seu plano inteiro volta.",
+      rDo: { "": "Continuar normal", stop: "Parar", dungeon: "Farm de dungeon", gems: "Farm de gemas", gems_pres: "Farm de gemas + The President" }, rS: { "": "tudo começa de novo", stop: "o macro desliga" }, rPres: "e ele sempre que voltar",
+      rOff: n => "Como agora: " + (n ? "Time " + n : "Time principal"), rTeam: "O time a partir do reset.", rOnce: "Vale só para o próximo reset. Na próxima vez que você clicar em Start, o plano volta ao normal.", rOnceOn: "Continua até você parar. Na próxima vez que você clicar em Start, o plano volta ao normal.",
+      rGo: "continua até você parar", rFull: "As 10 primeiras do novo dia dão a recompensa completa.", rNext: "a partir do reset diário", rStop: "no reset diário", rNow: "desde o reset diário",
       in: x => "em " + x, soon: "agora", about: x => "em cerca de " + x,
       ends: x => "O evento acaba em " + x, killed: x => x + (x === 1 ? " derrotado" : " derrotados"), nextAt: x => "próximo às " + x,
       winsDay: "25 vitórias por dia", tierL: "Tier", known: (a, b) => a + " de " + b + " vitórias restantes", done: "feito por hoje", fresh: "não começou hoje", again2: x => "tenta de novo às " + x, boostW: x => "espera seus boosts, " + x,
@@ -4874,7 +4917,7 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
       after: "Quando as raids terminam", upTo: "Partidas por dia", noLimit: "0 = sem limite", ran: x => x + (x === 1 ? " partida hoje" : " partidas hoje"), ranOf: (a, b) => a + " de " + b + " partidas hoje",
       five: "Sempre que ele volta, a cada 5 minutos mais ou menos", thirty: "Sempre que ele volta", back: x => "volta em " + x, isBack: "ele voltou",
       chestsL: "Baús", small: "Só o pequeno", both: "Grande e pequeno", moreB: "Grande e pequeno, depois só os grandes", bigS: "os dois baús, depois só os grandes", bigD: "enquanto você tiver raid keys", runN: x => x + "ª partida", team: x => "Time " + x, noRun: "nenhum", outL: "Sair no andar", outT: "Neste andar o macro sai com Forfeit e resgata. As recompensas sobem a cada 10 andares: 41 é logo depois do andar 40. 50 = jogar até o time perder.", bothT: "O baú grande gasta uma raid key. Sem keys: abre só o pequeno, sozinho.", farmTeamT: "Este time entra no farm de gemas. O time principal volta antes da próxima raid.", farmTeam: "Time", mainT: "Time principal", pickTeam: "Escolha um time para a 1ª partida", pickLater: "Os times são escolhidos no My plan.", ses: "Nesta sessão", gemsN: x => x + " gemas", raidsS: x => x + (x === 1 ? " raid" : " raids"), runs2: x => "rodando há " + x, teamsN: "Times", teamsD: "O time principal luta. O time de loot abre os baús.", gFirst: "Primeiro", gThen: "Depois", gAfter: "Quando isso termina", gGems: "Durante o farm de gemas", smallC: "baú pequeno", bothC: "baú grande e pequeno", upN: x => "até " + x + " partidas por dia", noMost: "sem limite", other1: "Outra raid",
-      defI: "0 = sem limite. Depois disso ele farma gemas.", defTeamT: "Um time só para a Defense. Desligado = seu time principal.", dunDay: "10 com recompensa completa por dia", dunRank: x => "Rank " + x, dunRed: "só Red Gate", dunAny: "todas as dungeons", dunL: "Rank", dunPlay: "Jogar", dunRedL: "Só Red Gate (sem chaves)", dunAnyL: "Todas (1 chave cada)", dunLeft: (a, b) => "faltam " + a + " de " + b + " hoje", dunRoom: (a, b) => "área " + a + " de " + b, gateTeam: "Um time para Dungeons e Mais dungeons. Desligado = seu time principal.", dunTeamT: "Um time só para as Dungeons, também para Mais dungeons. Desligado = seu time principal.", dunI: "As dungeons do dia com recompensa completa vêm primeiro, depois tudo o que está abaixo. Uma dungeon com Red Gate não gasta chave. Só Red Gate sai das outras na hora, isso não custa nada. Você precisa de pelo menos 1 chave para entrar.", gateD: "só Red Gate, sem chaves", gateN: x => x + (x === 1 ? " Red Gate" : " Red Gates"), gateI: "Quando não sobra mais nada para fazer, ele joga dungeons em vez do farm de gemas. Só Red Gate, então nunca gasta chave. Elas dão 10% dos cristais depois que suas recompensas completas acabam. The President e Geto continuam indo primeiro quando voltam.", gemsLast: "só quando não dá para jogar dungeon", newS: "depois do trabalho do novo dia", est: "em: estimando...", estS: "(estimando...)", gBack: "No meio, quando eles voltam", gemsI2: "Todo o tempo que sobra.", lootT: "Time de loot", noLoot: "nenhum", noVan: "No Vanguards", other: "Jogar outra raid", restT: "Se essa raid não puder ser jogada", restI: "Ela não está no menu de raids, ou diz No Vanguards. Então o macro joga a próxima daqui.",
+      defI: "0 = sem limite. Depois disso ele farma gemas.", defTeamT: "Um time só para a Defense. Desligado = seu time principal.", dunDay: "10 com recompensa completa por dia", dunWait: "esperando o reset di\u00e1rio", dunRank: x => "Rank " + x, dunRed: "só Red Gate", dunAny: "todas as dungeons", dunL: "Rank", dunPlay: "Jogar", dunRedL: "Só Red Gate (sem chaves)", dunAnyL: "Todas (1 chave cada)", dunLeft: (a, b) => "faltam " + a + " de " + b + " hoje", dunRoom: (a, b) => "área " + a + " de " + b, gateTeam: "Um time para Dungeons e Mais dungeons. Desligado = seu time principal.", dunTeamT: "Um time só para as Dungeons, também para Mais dungeons. Desligado = seu time principal.", dunI: "As dungeons do dia com recompensa completa vêm primeiro, depois tudo o que está abaixo. Uma dungeon com Red Gate não gasta chave. Só Red Gate sai das outras na hora, isso não custa nada. Você precisa de pelo menos 1 chave para entrar.", gateD: "só Red Gate, sem chaves", gateN: x => x + (x === 1 ? " Red Gate feita" : " Red Gates feitas"), gateI: "Quando não sobra mais nada para fazer, ele joga dungeons em vez do farm de gemas. Só Red Gate, então nunca gasta chave. Elas dão 10% dos cristais depois que suas recompensas completas acabam. The President e Geto continuam indo primeiro quando voltam.", gemsLast: "só quando não dá para jogar dungeon", newS: "depois do trabalho do novo dia", est: "em: estimando...", estS: "(estimando...)", gBack: "No meio, quando eles voltam", gemsI2: "Todo o tempo que sobra.", lootT: "Time de loot", noLoot: "nenhum", noVan: "No Vanguards", other: "Jogar outra raid", restT: "Se essa raid não puder ser jogada", restI: "Ela não está no menu de raids, ou diz No Vanguards. Então o macro joga a próxima daqui.",
       bothS: "os dois baús", teamL: "Time", offT: "Desligado", teamT: "O time com que esta raid é jogada. Desligado = seu time principal.", teamI: "Time Desligado = seu time principal. O time próprio de uma raid entra antes dessa raid, e o time principal volta depois dela.",
       sameT: x => "Tier " + x + " para todas", upD2: x => "Mover " + x + " para cima", dnD2: x => "Mover " + x + " para baixo", mainTip: "O time com que você luta. Time 1 a 10 são as linhas do painel Teams do jogo.", lootTip: "Entra logo antes de abrir um baú. Depois o time principal volta.", noVanT: "Algumas raids dizem No Vanguards. Então o macro joga outra raid, ou troca para o time que você escolher aqui (um sem Vanguard).", main1: x => "Time principal " + x, loot1: x => x ? "Time de loot " + x : "sem time de loot", van1: x => "No Vanguards: " + (x ? "time " + x : "outra raid"),
       fill: "Todo o tempo que sobra", farm: "Farm", perH: x => x + " gemas por hora", stay: "Espera na tela de resultados por novas raids", gemsI: "Farmar gemas", upD: "Jogar antes de", on: "ligado", off: "desligado", nowB: "agora", dash: "Abrir Meu plano"
@@ -4896,6 +4939,36 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
   const tick = secs => { secs = Math.max(0, Math.floor(secs)); return secs >= 3600 ? Math.floor(secs / 3600) + ":" + String(Math.floor(secs % 3600 / 60)).padStart(2, "0") + ":" + String(secs % 60).padStart(2, "0") : Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0"); };
   let sigRows = "", sigDash = "", sync = 0;
 
+  ICON.stop = '<rect x="6" y="6" width="12" height="12" rx="2.500"/>';
+  ICON.clock = '<circle cx="12" cy="12" r="9"/><path d="M12 7v5.200l3.300 2"/>';
+  // v86, at the bottom: what the plan does from the next daily reset on. Only one of them.
+  let sigReset = "";
+  function paintReset(p) {
+    const l = L(), box = $("#plan-reset"), r = p.reset; if (!box || !r) return;
+    const farm = r.do && r.do !== "stop", spot = (p.rows.find(x => x.key === "gems") || {}).name || "", off = r.off[r.do === "dungeon" ? "dungeon" : "gems"] || 0;
+    const sig = JSON.stringify([lang, r.do, r.team, r.on, off, r.rank, spot]);
+    if (sig !== sigReset && !(box.contains(document.activeElement) && document.activeElement.tagName === "SELECT" && sigReset)) {
+      const had = box.contains(document.activeElement) && document.activeElement.dataset.do != null;
+      sigReset = sig; box.textContent = "";
+      const h = el("div", "pr-h"), ic = el("span", "pl-big"), w = el("div"), t = el("div", "pr-t"), o = el("div", "pr-o"), f = el("div", "pr-f"); ic.innerHTML = pic("clock");
+      w.append(el("h2", "", r.on ? l.rTon : l.rT), el("p", "", r.on ? l.rIon : l.rI)); t.append(el("b"), el("small")); h.append(ic, w, t);
+      o.setAttribute("role", "radiogroup"); o.setAttribute("aria-label", r.on ? l.rTon : l.rT);
+      const small = { dungeon: l.dunRank(r.rank) + " \u00b7 " + l.gateD, gems: spot, gems_pres: l.rPres };
+      for (const k of ["", "stop", "dungeon", "gems", "gems_pres"]) {
+        const b = el("button"), i = el("span", "plan-ic"), x = el("span"); b.type = "button"; b.dataset.do = k; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(r.do === k)); b.tabIndex = r.do === k ? 0 : -1;
+        b.disabled = k === "stop" && r.on;                    // (the reset is over: the Stop button does that)
+        i.innerHTML = pic({ "": "refill", stop: "stop", dungeon: "gates", gems: "gems", gems_pres: "president" }[k]); x.append(el("b", "", l.rDo[k]), el("small", "", l.rS[k] || small[k])); b.append(i, x);
+        b.onclick = () => { if (r.do !== k) change({ key: "reset", do: k }); };
+        b.onkeydown = e => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); const all = [...o.children].filter(q => !q.disabled), n = all[(all.indexOf(b) + d + all.length) % all.length]; n.focus(); n.click(); };
+        o.append(b);
+      }
+      if (farm) f.append(list(l.teamL, teams(l.rOff(off)), String(r.team || 0), v => change({ key: "reset", team: +v }), l.rTeam));
+      if (r.do) f.append(el("p", "", (r.do === "dungeon" && !r.on ? l.rFull + " " : "") + (r.on ? l.rOnceOn : l.rOnce)));
+      box.append(h, o, f); if (had) o.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+    }
+    setText($(".pr-t b", box), clock(r.at)); setText($(".pr-t small", box), r.on ? "" : left({ at: r.at, sure: true }, p));
+  }
+
   function nowText(p) {                       // [name, details]
     const l = L(), n = p && p.now; if (!n) return [l.idle, l.idle2];
     const until = n.until && n.until > p.t + 90 ? l.until(clock(n.until, 300)) : "";
@@ -4905,15 +4978,17 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
     if (n.key === "big") { if (n.name) d.push(n.name + (n.tier ? " " + l.tier(n.tier) : "")); d.push(l.bigD); }
     if (n.key === "raids") { if (n.name) d.push(n.name + (n.tier ? " " + l.tier(n.tier) : "")); if (n.left != null) d.push(l.chests(n.left, n.of)); }
     if (n.key === "defense" && n.n) d.push(l.run(n.n, n.of));
-    if (n.key === "dungeon" || n.key === "gates") { if (n.rank) d.push(l.dunRank(n.rank)); if (n.room) d.push(l.dunRoom(n.room[0], n.room[1])); }
+    if (n.key === "dungeon" || n.key === "gates") { if (n.wait) d.push(l.dunWait); if (n.rank) d.push(l.dunRank(n.rank)); if (n.room) d.push(l.dunRoom(n.room[0], n.room[1])); }
     if (n.key === "gems" && n.name) d.push(n.name);
     if (n.key === "president" || n.key === "geto") d.push(l.way);
     if (until && n.key !== "gems" && n.key !== "gates") d.push(until);
-    return [l.n[n.key] || "", d.join(" \u00b7 ")];
+    if (n.reset && n.key !== "rejoin") d.push(l.rNow);
+    return [n.reset && n.key === "gates" ? l.rDo.dungeon : l.n[n.key] || "", d.join(" \u00b7 ")];
   }
   function nextText(x, p) {                    // the small words behind a name in "Up next"
     const l = L();
     if (x.key === "refill") return l.refillS;
+    if (x.key === "reset") return x.do === "stop" ? l.rStop : l.rNext + (x.team ? " \u00b7 " + l.team(x.team) : "");
     if (x.new) return l.newS;
     if (x.key === "big") return l.bigD;
     if (x.key === "gems" || x.key === "gates") { const a = (x.with || []).map(k => l.n[k]); return x.min ? l.min(x.min) : a.length ? l.wth(a) : x.key === "gates" ? l.gateD : ""; }
@@ -5081,7 +5156,7 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
   function planList(rows) {
     const l = L(), out = [], cap = t => out.push(el("div", "pl-cap", t)), of = ks => rows.filter(x => ks.includes(x.key));
     const add = ks => of(ks).forEach(x => out.push(row(x, rows.indexOf(x), rows)));
-    cap(l.gFirst); add(["dungeon", "holiday", "tower"]); cap(l.gThen); add(["raids"]); cap(l.gAfter); add(["defense", "gates", "gems"]);
+    cap(l.gFirst); add(["dungeon", "holiday", "tower"]); cap(l.gThen); add(["raids", "defense"]); cap(l.gAfter); add(["gates", "gems"]);
     cap(rows.some(x => x.key === "gates" && x.on) ? l.gBack : l.gGems); const duo = el("div", "pl-duo"); duo.append(...of(["president", "geto"]).map(boss)); out.push(duo);
     return out;
   }
@@ -5099,7 +5174,7 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
     }
     const g = S && S.gems && S.gems.gained && S.gems.gained !== "-" ? S.gems.gained : "", run = S && S.runtime ? S.runtime : 0;
     setText(t.ses, S && (S.runs || g || run) ? [l.ses + ":", S.runs ? l.raidsS(S.runs) : "", g ? l.gemsN(g) : "", run > 60 ? l.runs2(span(run)) : ""].filter(Boolean).join("  \u00b7  ").replace(":  \u00b7  ", ": ") : "");
-    const items = next.slice(0, 6), sig = JSON.stringify([lang, items.map(x => [x.key, when(x), nextText(x, p), x.sure])]);
+    const items = next.slice(0, 6), sig = JSON.stringify([lang, items.map(x => [x.key, x.do, when(x), nextText(x, p), x.sure]), p.now && p.now.reset]);
     if (sig !== t.sig) {
       t.sig = sig; t.box.textContent = "";
       for (const x of items) {
@@ -5107,14 +5182,15 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
         w.append(el("b", "", l.n[x.key] || x.key)); if (d) w.append(el("small", "", d));
         r.append(el("time", "", when(x)), i, w, el("span", "in2")); t.box.append(r);
       }
-      if (!items.length) t.box.append(el("small", "note", "-"));
+      if (!items.length) t.box.append(el("small", "note", p.now && p.now.reset ? l.rGo : "-"));
     }
     items.forEach((x, n) => { const r = t.box.children[n]; if (r) setText(r.querySelector(".in2"), x.key === "again" ? "" : left(x, p)); });
   }
 
   window.paintPlan = function (s) {
     const p = s.plan; if (!p) return;
-    const l = L();
+    const l = L(), rs = (s.plan_queue || []).concat(p.next).find(x => x.key === "reset");
+    if (rs) { l.n.reset = l.rDo[rs.do]; ICON.reset = ICON[{ stop: "stop", dungeon: "dungeon", gems: "gem", gems_pres: "president" }[rs.do]] || ICON.refill; }        // (v86: "Up next" calls it by what it does)
     if (sync && --sync === 1) follow(s.cfg);
     const [a, b] = nowText(p);
     setText("plan-now-line", b); p.rows.forEach(x => setText("plan-s-" + x.key, x.on ? states(x, s)[0] : ""));
@@ -5122,7 +5198,7 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
     const nx = p.next.filter(x => x.key !== "again").slice(0, 3);
     setText("plan-line", nx.map(x => l.n[x.key] + " " + whenS(x)).join("  \u00b7  ") || "-");
     setText("plan-line-q", (p.on ? p.next : s.plan_queue || []).filter(x => x.key !== "again").slice(0, 4).map(x => l.n[x.key] + " " + whenS(x)).join("  \u00b7  ") || "-");
-    const dash = $("#dash-plan"), sd = JSON.stringify([lang, p.on, nx.map(x => [x.key, when(x)])]);
+    const dash = $("#dash-plan"), sd = JSON.stringify([lang, p.on, nx.map(x => [x.key, x.do, when(x)])]);
     if (dash) {
       if (sd !== sigDash) {
         sigDash = sd; dash.textContent = ""; dash.append(el("span", "plan-cap", p.on ? l.next : l.title));
@@ -5141,6 +5217,7 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
     }
     setText("plan-lead", l.lead.replaceAll("{S}", s.keys.autoraid || "F4").replaceAll("{P}", s.keys.pause || "F2")); setText("plan-lang", l.mon);
     topCard("plan-top", p.next, p, s.paused ? l.paused : a, p.mode === "queue" && p.on ? (b ? b + ". " : "") + l.queue : b);
+    paintReset(p);
     // the teams and the list (rebuilt only when something on them changed, never under an open field)
     const box2 = $("#plan-list"), tb = $("#plan-teams"), cur = p.now && p.mode !== "queue" ? p.now.key : "", busy = b3 => b3.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.type !== "checkbox" && sigRows;
     const ts = JSON.stringify([lang, s.cfg.main_team, s.cfg.loot_team, s.cfg.team_swap]); if (ts !== tb.dataset.sig && !(busy(tb) && tb.dataset.sig)) { tb.dataset.sig = ts; paintTeams(s); }

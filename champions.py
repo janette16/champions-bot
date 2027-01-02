@@ -5834,10 +5834,11 @@ DESERT_TARGETS = (("the middle of the marker", 0), ("the helmet", -8), ("the wor
 DESERT_CORNER = (998, 14, 1254, 158)    # (where the helmet is looked for, in a 1280x720 window)
 
 
-def desert_helmet(sct, rect):
+def desert_helmet(sct, rect, corner=None):
     """The middle of the Boss marker's helmet in the top right corner, by its colours (red, a yellow horn on each side):
-    a screen point, or None. (5,873 kept pictures: found on all 18 that show it and on 3 others, from a raid.)"""
-    x0, y0, x1, y1 = DESERT_CORNER
+    a screen point, or None. (5,873 kept pictures: found on all 18 that show it and on 3 others, from a raid.)
+    corner (v88): it is looked for there instead (in Soul City and White Desert it is in the middle)."""
+    x0, y0, x1, y1 = corner or DESERT_CORNER
     sx, sy = rect["width"] / 1280.0, rect["height"] / 720.0
     img = grab(sct, {"left": rect["left"] + int(x0 * sx), "top": rect["top"] + int(y0 * sy),
                      "width": int((x1 - x0) * sx), "height": int((y1 - y0) * sy)})[..., :3]
@@ -6987,12 +6988,58 @@ def town_travel(sct, rect, town, key, open_menu=True, who="Go to gem spot"):
     return False
 
 
+def map_label(sct, rect, name):
+    """v88: a town's name on the Travel menu's map: its middle, or None. Not in a message of the game across the top of the screen ("Something festive has
+    appeared in Soul City...", XinRosa's video of Jan 2 04:04: Pirate Town was clicked below it): there the name is a piece of a sentence."""
+    for exact in (False, True) if READER["use"] == "fast" else (False,):
+        lines = [(text, box) for text, box in lines_in(sct, rect, HOLIDAY_MAP, exact=exact)
+                 if len(logic.normalize(text).split()) <= len(name.split()) + 2 and (box[1] + box[3]) / 2 - rect["top"] > 0.185 * rect["height"]]      # (the message's height)
+        hit = logic.has_phrase(lines, name, 0.8)
+        if hit:
+            a, b, c, d = word_in_piece(hit[0], hit[1], name)
+            return (a + c) // 2, (b + d) // 2
+    return None
+
+
+# v88 (the game's Update 3.5; XinRosa's videos of Jan 2): Soul City is one island with two areas. A click on it shows two buttons side by
+# side, one for each area, where the other towns have one Travel button. The one you stand in is dark, "You are here" under it.
+# key: (the island, this area, the other one)
+AREAS = {"soul": ("Soul City", "Soul City", "White Desert"), "white": ("Soul City", "White Desert", "Soul City")}
+AREA_BUTTONS = (0.35, 0.70, 0.88, 0.92)     # (they stand at y 0.79 of the window, x 0.48-0.74)
+
+
+def area_button(sct, rect, key):
+    """v88: (the button of this area, you are in it already) in the island's panel, or None: the panel isn't there (yet). Both areas'
+    names have to be read next to each other: on the map the island's own name stands alone."""
+    _island, here, other = AREAS[key]
+    for exact in ((False, True) if READER["use"] == "fast" else (False,)):
+        lines, at = lines_in(sct, rect, AREA_BUTTONS, exact=exact), {}
+        for name in (here, other):
+            hit = logic.has_phrase(lines, name.lower(), 0.8)
+            if hit:
+                a, b, c, d = word_in_piece(hit[0], hit[1], name.lower())
+                at[name] = ((a + c) // 2, (b + d) // 2)
+        if len(at) < 2:
+            continue
+        soul, white = at["Soul City"], at["White Desert"]
+        if not (abs(soul[1] - white[1]) < 0.02 * rect["height"] and 0.09 < (white[0] - soul[0]) / rect["width"] < 0.20):
+            continue                    # (not side by side)
+        x, y = at[here]
+        stand = False
+        for text, (a, b, c, d) in lines:
+            if logic.has_phrase([(text, None)], "you are here", 0.75) and 0 < (b + d) / 2 - y < 0.07 * rect["height"]:
+                stand = abs((a + c) / 2 - x) < 0.5 * abs(white[0] - soul[0])
+        return (x, y), stand
+    return None
+
+
 def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot"):
     """Travel > town > its button, then wait for the loading screen to come and go. In the town you're
     already in, the button says "Return" (back to that town's spawn, no loading screen).
     v25 (XinRosa: "trips much faster"): the same steps and the same checks, with the quick click and shorter rests
     between them (a trip's clicking took about 9 s in his video, the game's own loading 4 s)."""
     places = {}
+    card = AREAS[key][0] if key in AREAS else town      # (v88: what the list and the map call it)
 
     def open_travel():
         chat_close(sct, rect, who)      # (an open chat window covers the Travel button)
@@ -7059,7 +7106,7 @@ def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot")
         # The town HUD can mention Champion City in a quest at the same screen location.
         if not holiday_menu_seen(sct, rect):
             return False
-        on_map = goto_find(sct, rect, [town.lower()], HOLIDAY_MAP)
+        on_map = map_label(sct, rect, card.lower())
         if not on_map:
             return False
         pt = (on_map[0], on_map[1] + int(round(HOLIDAY_PLANET_DOWN * rect["height"])))
@@ -7095,7 +7142,7 @@ def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot")
                     scroll(-10, 0.01)
                 pause(0.4)
         if not found:
-            found = goto_click(sct, rect, key, [town.lower()], region=HOLIDAY_LIST, quick=True,
+            found = goto_click(sct, rect, key, [card.lower()], region=HOLIDAY_LIST, quick=True,
                                tries=1 if key == "champion" else 6)
         if not found and key == "champion":
             found = click_planet()
@@ -7114,7 +7161,7 @@ def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot")
                 else:
                     scroll(notches, 0.01)
                 pause(0.4)
-                found = goto_click(sct, rect, key, [town.lower()], region=(0, 0.15, 0.3, 1.0), quick=True)
+                found = goto_click(sct, rect, key, [card.lower()], region=(0, 0.15, 0.3, 1.0), quick=True)
                 if found:
                     log(f"{who}: {town} found in the Travel list after scrolling it " + ("up" if notches > 0 else "down"))
                     break
@@ -7137,6 +7184,19 @@ def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot")
         places["town"] = GOTO_LAST["pt"]
         pause(0.35)                     # (the town's panel flies in; was 1.0. It is looked for up to 8 times)
         for look in range(8):
+            if key in AREAS:
+                # v88: two buttons, one for each area. A button that still flies in would be missed: seen twice at the same place.
+                was, panel = None, area_button(sct, rect, key)
+                for _ in range(6):
+                    if not panel or (was and abs(was[0][0] - panel[0][0]) + abs(was[0][1] - panel[0][1]) < 0.006 * rect["width"]):
+                        break
+                    pause(0.1)
+                    was, panel = panel, area_button(sct, rect, key)
+                ret, go = (panel[0], None) if panel and panel[1] else (None, panel and panel[0])
+                if ret or go:
+                    break
+                pause(0.2)
+                continue
             ret = goto_find(sct, rect, ["return"], region)
             go = None if ret else goto_find(sct, rect, ["travel", "teleport"], region)
             if not (ret or go) and look in (2, 7):
@@ -7184,11 +7244,13 @@ def town_travel_once(sct, rect, town, key, open_menu=True, who="Go to gem spot")
     return True
 
 
-MAP_FIRST = ("desert",)     # v70: towns clicked on the Travel menu's map first (Desert Race is below the list's end)
+# v70: towns clicked on the Travel menu's map first (Desert Race is below the list's end; v88: Soul City too)
+MAP_FIRST = ("desert", "soul", "white")
 TRAVEL_QUICK = {"on": False}    # v32: set by Auto raid's way in (enter_raid) for its two trips, see travel_fast / travel_wait
 
 
-LOADING_TOWNS = ("Champion City", "Blue Planet", "Pirate Town", "Land of Ninjas", "Curse City", "Ant Invasion", "Desert Race")
+LOADING_TOWNS = ("Champion City", "Blue Planet", "Pirate Town", "Land of Ninjas", "Curse City", "Ant Invasion", "Desert Race",
+                 "Soul City", "White Desert")
 
 
 def loading_town(sct, rect):
@@ -18684,6 +18746,740 @@ def president_now():
         STOP.clear()
 
 
+# --- Soul Captain and Hollow Prince (v88): the bosses of Soul City and White Desert, from the game's Update 3.5 ---------
+# XinRosa, Jan 2 2027 01:38, with a video and a Watch only recording (1280x720): "A boss similar to Geto :)) He is in Soul City, so you can farm him.
+# In the video, I teleported from champion city to soul city > clicked boss icon > did a w+d > pressed E > "Challenge" > Q , Q , a tiny w ... just spam E
+# when boss dies > rewards pops up > click to continue > result screen comes > return / you'll return back to soul captain, and repeat."
+# He has no timer: every Challenge opens a room for you alone, with him in it. What her run shows, in seconds: the icon's warp is dark from 0.3 to 1.4
+# after the click; the question comes right after E; the game's buttons are there in his room 14 after Challenge (no Travel among them), "GO!" 3.3 later;
+# his chest comes about 5 after his death, in the middle of the room, and opens in 2; Return takes 25 until Soul City's landing. About 65 for one of him.
+# What people want from him (XinRosa, 02:22, with two pictures of the game): "Ppl just wanan farm him for the Petal Guard item": a gear, 1% a win.
+# Hollow Prince (XinRosa, 02:47, with a video and a recording: "These two bosses are very similar anyway"): the same in White Desert. To his gate it is one
+# dash; in his room three dashes; he has a second form; his result window has only Return, in the middle. 0.5% for the gear Black Rain.
+# XinRosa, 02:38, with a video of the macro doing it (65 s for one): "can you please make it faster ;(( ... the clicking on boss, the entering, the pressing
+# challenge, dashes can be same, auto attack enabled half a second faster, preferably between the two dashes ... i want it same spoeed as the dungeons".
+# 39 of the 65 s were the game's own (loading, the countdown, his chest), 13 the fight, 13 the macro's clicks (1.1 s each) and waits. So: everything is known
+# by its look, 30 times a second, and clicked with the quickest click the moment it is there; what doesn't take is done again the slow way.
+CAP_BOSSES = {
+    # town, key: where he is, for Travel. corner: where the Boss icon's helmet is looked for after the landing (1280x720), icon: where the mouse waits for
+    # it. steps: in his room, from the moment the buttons are there, with T between the dashes. red, back: the result window's Return.
+    # on: its green button to the next town, where the other boss is (XinRosa, 03:35: "you can click White Desert instead of Return, saves some time").
+    "captain": {"name": "Soul Captain", "town": "Soul City", "key": "soul", "corner": (540, 84, 740, 262), "icon": (640, 155),
+                "steps": [[0.9, "q", 0.17], [1.25, "t", 0.1], [1.65, "q", 0.14], [2.68, "w", 0.139]], "red": (290, 556, 560, 577), "back": (375, 567), "on": {"to": "prince", "box": (900, 556, 1080, 577), "at": (850, 567)},
+                "gear": "Petal Guard", "odds": "1%", "weak": "Fire", "mark": "\U0001f338", "colour": 0xFF7AB8},
+    "prince": {"name": "Hollow Prince", "town": "White Desert", "key": "white", "corner": (540, 118, 740, 296), "icon": (640, 189),
+               "steps": [[0.72, "q", 0.13], [1.0, "t", 0.1], [1.25, "q", 0.13], [1.91, "q", 0.11]], "red": (470, 556, 600, 577), "back": (560, 567),
+               "gear": "Black Rain", "odds": "0.5%", "weak": "Light", "mark": "\U0001f5a4", "colour": 0x7B3FE4},
+}
+CAP_NOW = {"key": "captain"}            # the one it is at (as BOSS_NOW)
+CAP_WALK = 1.15                         # the longest way to a gate: D and W held (she walks 0.72 s to Soul Captain's, his prompt is up after 0.65)...
+CAP_DASH, CAP_E = 0.08, 0.2             # ...with a dash (so she goes to Hollow Prince's: the question is up 0.35 s after it. Both gates and their places are alike), E from then on
+CAP_NUDGES = ((None, 0.0), ("w", 0.15), ("d", 0.15), ("s", 0.2), ("a", 0.3), ("w", 0.25))    # no question at the gate: a small step, E again
+CAP_RETURN = (0.15, 0.72, 0.72, 0.86)   # the result window's red Return, for the reader
+CAP_TITLE = (430, 72, 530, 94)          # ...and a piece of its green title, "Boss Defeated!"
+CAP_ITEMS = 0.6                         # the rewards fly in one after the other: a look at them this long after their window came
+CAP_RESULTS = (0.0, 0.40, 0.16, 0.75)   # the button Results on the left, there once the fight is over
+CAP_FIGHT = 200.0                       # the longest fight (the game gives 3 minutes)
+CAP_CHEST = 45.0                        # his chest is tried this long
+CAP_LOSSES = 3                          # so many lost in a row: My plan leaves him out for an hour
+CAP_INFO = {k: {"kills": 0, "secs": [], "untold": 0, "told": -1e9, "gear": False, "due": False, "frame": None} for k in CAP_BOSSES}      # this session; the last rewards
+CAP_LATER = {k: {"day": None, "until": -1e9, "n": 0} for k in CAP_BOSSES}        # My plan leaves him out until then (mono), and how many tries went wrong in a row
+CAP_CLICKS = 4                          # so many quick clicks on the Boss icon, half a second apart: right after the landing the game doesn't always take one yet
+CAP_SPOT = {"at": None, "t": -1e9}      # where the Boss icon was seen a moment ago, after Return
+CAP_CUT = 28.0                          # the picture after a warp differs at least so much from the landing's (measured: 52 to 62; the landing itself moves by 11 at most)
+# the quick trip between the two towns (1280x720; they are one island on the Travel map): the map's blue title and red X, the island, and where the buttons
+# of the two towns have their left and right ends (light blue; the one you are in is dark), from y 520 to 600
+HOP_MAP, HOP_ISLAND = ((110, 86, 330, 94), (1222, 68, 1236, 74)), (678, 466)
+HOP_TOWN = {"soul": ((630, 650), (756, 774)), "white": ((796, 803), (940, 947))}      # (beside their words)
+
+
+def captain_him():
+    """The boss it is at, as CAP_BOSSES has him."""
+    return CAP_BOSSES[CAP_NOW["key"]]
+
+
+def captain_today(key):
+    """How often he was defeated since the daily refill, wherever it was started from."""
+    saved = (SHARED.get("cfg") or {}).get(key + "_daily")
+    n = saved.get("kills") if isinstance(saved, dict) and saved.get("day") == holiday_day() else 0
+    return n if type(n) is int and n >= 0 else 0
+
+
+def captain_most(key, cfg=None):
+    """My plan: his kills a day, 0 = no limit."""
+    cfg = cfg if cfg is not None else (SHARED.get("cfg") or {})
+    most = cfg.get(key + "_kills")
+    return most if type(most) is int and 0 <= most <= 999 else 20
+
+
+def captain_on(key, cfg=None):
+    """He is on My plan, and today's number isn't reached."""
+    cfg = cfg if cfg is not None else (SHARED.get("cfg") or {})
+    most = captain_most(key, cfg)
+    return bool(cfg.get("plan_" + key)) and (not most or captain_today(key) < most) and not reset_mode(cfg)
+
+
+def captain_off_now(key):
+    return CAP_LATER[key]["day"] == holiday_day() and mono() < CAP_LATER[key]["until"]
+
+
+def captain_later_off():
+    """Started or changed by hand: what went wrong earlier is forgotten, they are tried at once."""
+    for later in CAP_LATER.values():
+        later.update(day=None, n=0)
+
+
+def captain_put_off(key, why, wait=None):
+    """My plan goes on without him for a while: `wait` seconds, else 10 minutes, then 30, then an hour when tries go wrong one after the other."""
+    day, later = holiday_day(), CAP_LATER[key]
+    if later["day"] != day:
+        later.update(day=day, n=0)
+    if wait is None:
+        later["n"] += 1
+        wait = (600.0, 1800.0, 3600.0)[min(later["n"], 3) - 1]
+    later["until"] = mono() + wait
+    log(f"!! {CAP_BOSSES[key]['name']}: {why}. He is tried again in {wait / 60:g} minutes, the rest goes on.")
+
+
+def captain_total(key):
+    """Of all time, with the macro: how often he was defeated, how often his gear dropped, and the kills since the last one (or since the start)."""
+    saved = (SHARED.get("cfg") or {}).get(key + "_all")
+    saved = saved if isinstance(saved, dict) else {}
+    return {k: saved[k] if type(saved.get(k)) is int and saved[k] >= 0 else 0 for k in ("kills", "gear", "since")}
+
+
+def captain_count():
+    """One more: for today, this session, all time and the times on My plan."""
+    key, info = CAP_NOW["key"], CAP_INFO[CAP_NOW["key"]]
+    record, total, gear = {"day": holiday_day(), "kills": captain_today(key) + 1}, captain_total(key), bool(info["gear"])
+    total = {"kills": total["kills"] + 1, "gear": total["gear"] + gear, "since": 0 if gear else total["since"] + 1}
+    info["kills"] += 1
+    CAP_LATER[key]["n"] = 0
+    WEBHOOK["progress"] = mono()
+    kept = {key + "_daily": record, key + "_all": total}
+    if SHARED.get("cfg") is not None:
+        SHARED["cfg"].update(kept)
+    try:
+        save_user_config(kept)
+    except Exception as exc:
+        log(f"(today's kills couldn't be saved: {type(exc).__name__})")
+
+
+def captain_until(look, most, every=0.08, times=1):
+    """Looks again and again, for up to `most` seconds: what it saw once it was there `times` looks in a row, else None."""
+    t0, n = mono(), 0
+    while True:
+        check_stop()
+        seen = look()
+        n = n + 1 if seen else 0
+        if n >= times:
+            return seen
+        if mono() - t0 >= most:
+            return None
+        pause(every)
+
+
+def captain_icon(sct, rect, read=True):
+    """The town's Boss icon, in the middle right after the landing: where to click it, or None. By its helmet's colours, else (read) by the word under it."""
+    size = rect["height"] / 720.0
+    at = quick_try(desert_helmet, sct, rect, captain_him()["corner"])
+    if at:
+        return at[0], at[1] + int(round(9 * size))
+    for exact in () if not read else (False, True) if READER["use"] == "fast" else (False,):
+        for text, (a, b, c, d) in lines_in(sct, rect, (0.42, 0.12, 0.58, 0.36), exact=exact):
+            if logic.normalize(text) == "boss":
+                return (a + c) // 2, int((b + d) / 2 - 18 * size)
+    return None
+
+
+def captain_wait(rect, place):
+    """The mouse goes beside a place (1280x720) where a button comes up soon."""
+    _mouse_to(rect["left"] + int(place[0] * rect["width"] / 1280.0) - 12, rect["top"] + int(place[1] * rect["height"] / 720.0) + 8)
+
+
+def captain_tap(x, y):
+    """A click where the mouse waits already (see captain_wait): a small move, so that the game sees it there, and the press."""
+    check_stop()
+    if click_ok(x, y):
+        _mouse_to(x, y)
+        _mouse(2, 0, MOUSEEVENTF_MOVE)
+        time.sleep(0.02)
+        _mouse(-2, 0, MOUSEEVENTF_MOVE)
+        time.sleep(0.03)
+        _mouse(0, 0, MOUSEEVENTF_LEFTDOWN)
+        time.sleep(0.05)
+        _mouse(0, 0, MOUSEEVENTF_LEFTUP)
+
+
+def captain_scene(sct, rect):
+    """The middle of the picture, small and grey: to see whether the place has changed."""
+    box = {"left": rect["left"] + rect["width"] // 4, "top": rect["top"] + int(0.12 * rect["height"]), "width": rect["width"] // 2, "height": rect["height"] // 2}
+    return cv2.resize(cv2.cvtColor(np.ascontiguousarray(grab(sct, box)[..., :3]), cv2.COLOR_BGR2GRAY), (64, 36), interpolation=cv2.INTER_AREA).astype(np.int16)
+
+
+def captain_warp(sct, rect, who):
+    """From the town's landing to his gate: clicks on the Boss icon, from the moment it is there. True when the warp is over. Most warps go over a dark
+    screen; clicked while the landing still flies in, the game cuts straight to the gate (XinRosa's video, Jan 2 04:04): then the picture has changed."""
+    size, was, cut, before, clicks, waited = rect["height"] / 720.0, None, 0, None, 0, mono()
+    ways = ((0, captain_tap, 0.45),) * CAP_CLICKS + ((0, click_quick, 1.2), (-8, click_at, 2.5), (12, click_at, 2.5), (0, click_at, 2.5))      # (its middle, the helmet, the word: see DESERT_TARGETS)
+    spot, looks, again = (CAP_SPOT["at"] if mono() - CAP_SPOT["t"] < 0.5 else None), 0, 0.0
+    while True:
+        check_stop()
+        if clicks:
+            if warp_dark(sct, rect):
+                if captain_until(lambda: not warp_dark(sct, rect), 20.0, 0.02):
+                    break
+                log(f"!! {who}: the warp to his gate doesn't end")
+                return False
+            cut = cut + 1 if float(np.abs(captain_scene(sct, rect) - before).mean()) >= CAP_CUT else 0
+            if cut >= 2:
+                break
+        if not spot:                            # (two looks at the same place: nothing moves any more)
+            looks += 1
+            at = captain_icon(sct, rect, read=looks % 20 == 0)
+            spot = at if at and was and abs(was[0] - at[0]) + abs(was[1] - at[1]) <= 4 * size else None
+            was = at
+        if spot and mono() >= again:
+            if clicks >= len(ways):
+                log(f"!! {who}: the Boss icon didn't warp to his gate")
+                return False
+            if before is None:
+                before = captain_scene(sct, rect)
+            low, click, wait = ways[clicks]
+            click(spot[0], spot[1] + int(round(low * size)))
+            clicks, waited, again, spot, was = clicks + 1, mono(), mono() + wait, None, None
+        elif mono() - waited > (3.0 if clicks else 6.0) + (ways[clicks - 1][2] if clicks else 0.0):
+            log(f"!! {who}: can't see the Boss icon in {captain_him()['town']}")
+            return False
+        pause(0.02)
+    if clicks > 1:
+        log(f"{who}: the Boss icon took {clicks} clicks")
+    return True
+
+
+def captain_walk(sct, rect):
+    """From the warp to his gate: D and W held, one dash, and E again and again, until the question is up. Where its Challenge is, or None."""
+    front_for_keys()
+    walk, dash, e, at = [scan_code("d"), scan_code("w")], scan_code("q"), scan_code("e"), None
+    t0, next_e, down, q = mono(), CAP_E, False, 0
+    _send(*[_key_input(k, 0) for k in walk])
+    try:
+        while mono() - t0 < CAP_WALK and not at:
+            t = mono() - t0
+            if not q and t >= CAP_DASH or q == 1 and t >= CAP_DASH + 0.1:
+                _send(_key_input(dash, KEYEVENTF_KEYUP if q else 0))
+                q += 1
+            if down or t >= next_e:                     # (E: down for one look, up for the next two)
+                _send(_key_input(e, KEYEVENTF_KEYUP if down else 0))
+                down, next_e = not down, next_e if down else t + 0.11
+            at = question_look(grab(sct, rect))
+            pause(0.012)
+    finally:
+        _send(*[_key_input(k, KEYEVENTF_KEYUP) for k in walk + ([dash] if q == 1 else []) + ([e] if down else [])])
+    return captain_ask(sct, rect) if at else None
+
+
+def captain_ask(sct, rect):
+    """His question is up ("Challenge Soul Captain?"): where its green Challenge is, or None. (Known by its colours; then it is read, so no other question gets a yes.)"""
+    at = question_look(grab(sct, rect))
+    if not at:
+        return None
+    for exact in ((False, True) if READER["use"] == "fast" else (False,)):
+        if logic.has_phrase(lines_in(sct, rect, (0.38, 0.45, 0.62, 0.52), exact=exact), "challenge " + captain_him()["name"].lower(), 0.7):
+            return rect["left"] + at[0], rect["top"] + at[1]
+    return None
+
+
+def captain_enter(sct, rect, who):
+    """To his gate, E, and Challenge the moment the question is up. True once his room loads."""
+    at = captain_walk(sct, rect)
+    for key, secs in CAP_NUDGES if not at else ():
+        check_stop()
+        if key:
+            play_timed([[0.0, key, secs]])
+            pause(0.1)
+        play_timed([[0.0, "e", 0.08]])
+        at = captain_until(lambda: captain_ask(sct, rect), 1.2, 0.04)
+        if at:
+            break
+    if not at:
+        log(f"!! {who}: E at his gate: the question doesn't come")
+        return False
+    for click in (click_snap, click_quick, click_at, click_at):
+        click(*at)
+        t0, dark, asks = mono(), 0, 0
+        while mono() - t0 < 10.0 and asks < 3:
+            check_stop()
+            # (the question makes everything dark as well: only without it is a dark screen the loading screen. And the mouse over its button can hide it for some looks)
+            up = question_look(grab(sct, rect)) is not None
+            dark = 0 if up or not warp_dark(sct, rect) else dark + 1
+            if dark >= 6:
+                return True
+            asks = asks + 1 if up and mono() - t0 > 0.5 else 0
+            pause(0.04)
+        if asks < 3:
+            break
+        at = captain_ask(sct, rect) or at
+    log(f"!! {who}: Challenge was clicked, but his room doesn't load")
+    return False
+
+
+def captain_room(sct, rect, most=75.0):
+    """After Challenge: when (mono) the game's buttons were there in his room. "town": it is in a town. None: neither."""
+    t0, town, ask, whole = mono(), 0, 30.0, 6.0
+    while mono() - t0 < most:
+        check_stop()
+        now = mono()
+        there = auto_look_at(sct, rect) is not None
+        if not there and now - t0 > whole:      # (a boost's timer over the button, or fewer champions: the whole look now and then)
+            whole = now - t0 + 0.7
+            there = auto_attack_on(sct, rect)[0] is not None
+        if not there:
+            if now - t0 > ask:                  # (it takes about 13 s: after that it can be a disconnect)
+                ask += 8.0
+                if screen_disconnect(sct, rect):
+                    return None
+            pause(0.03)
+            continue
+        if not goto_find(sct, rect, ["travel"], TRAVEL_LEFT):
+            return now
+        town += 1
+        if town >= 3:
+            return "town"
+        pause(0.1)
+    return None
+
+
+def captain_share(sct, rect, box, red):
+    """How much of a box (1280x720) has the red, or the green, of the game's buttons: 0 to 1."""
+    x0, y0, x1, y1 = box
+    part = grab(sct, {"left": rect["left"] + x0, "top": rect["top"] + y0, "width": x1 - x0, "height": y1 - y0})[..., :3]
+    hsv = cv2.cvtColor(np.ascontiguousarray(part), cv2.COLOR_BGR2HSV)
+    hue, full, light = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    mine = ((hue >= 160) | (hue <= 6)) & (full >= 150) & (light >= 130) if red else (hue >= 28) & (hue <= 75) & (full >= 140) & (light >= 110)
+    return float(mine.mean())
+
+
+def captain_over(sct, rect):
+    """The result window by its colours: the red Return at its place, and the green title above. True / False; quick, 1280x720 only (else it is read)."""
+    if (rect["width"], rect["height"]) != FIXED_SIZE:
+        return bool(captain_panel(sct, rect))
+
+    return captain_share(sct, rect, captain_him()["red"], True) >= 0.6 and captain_share(sct, rect, CAP_TITLE, False) >= 0.8
+
+
+def captain_panel(sct, rect):
+    """The result window ("Boss Defeated!", Return) is up: where its red Return is, or None."""
+    return goto_find(sct, rect, ["return"], CAP_RETURN)
+
+
+def captain_fight(sct, hwnd, rect, who):
+    """Until the fight is over. "over": he is dead, or your team is; "items": his rewards are up already; "panel": the result window is. None: too long."""
+    t0 = told = mono()
+    n, gone, inside = 0, 0, False
+    while mono() - t0 < CAP_FIGHT:
+        check_stop()
+        n += 1
+        if logic.has_phrase(lines_in(sct, rect, (0.30, 0.15, 0.70, 0.32)), "boss defeated", 0.75):
+            return "over"
+        if forfeit_button(sct, rect):           # (the red Forfeit on the left goes when the fight ends, Results comes there)
+            inside, gone = True, 0
+        else:
+            gone += 1
+            if inside and gone >= 8 or gone >= 2 and goto_find(sct, rect, ["results"], CAP_RESULTS):
+                return "over"
+        if n % 3 == 0 or gone:
+            if items_band(grab(sct, rect)) is not None:
+                return "items"
+            if captain_panel(sct, rect):
+                return "panel"
+        if mono() - told > 25:
+            told = mono()
+            log(f"{who}: still fighting")
+            focus(hwnd)
+            set_auto_attack(sct, rect, True, who)
+        pause(0.2)
+    return None
+
+
+def captain_chest(sct, hwnd, rect, who):
+    """His chest (XinRosa: "just spam E when boss dies"): E until the rewards are up, a look at them, then Click to continue. True when they came."""
+    t0, last, walks, up, read_at = mono(), -1e9, 0, 0, mono() + 4.0
+    while mono() - t0 < CAP_CHEST:
+        check_stop()
+        up = up + 1 if items_band(grab(sct, rect)) is not None else 0
+        if up < 2 and mono() > read_at:         # (not known by its look: its words, now and then)
+            read_at = mono() + 2.0
+            up = 2 if rewards_continue(sct, rect) else up
+            if captain_panel(sct, rect):
+                return False                    # (the result window without rewards)
+        if up >= 2:
+            log(f"{who}: rewards {mono() - t0:.1f}s after the fight")
+            captain_items(sct, hwnd, rect)
+            return True
+        if walks < 2 and mono() - t0 > (13.0, 24.0)[walks]:
+            log(f"{who}: no rewards yet: " + ("a few small steps" if not walks else "a walk around") + ", pressing E")
+            focus(hwnd)
+            play_timed(GETO_SEARCH if walks else PRES_SEARCH)
+            walks += 1
+        elif not up and mono() - last > 0.1:
+            play_timed([[0.0, "e", 0.05]])
+            last = mono()
+        pause(0.01)
+    return False
+
+
+def captain_items(sct, hwnd, rect):
+    """The rewards window is up. Its things fly in: a picture of them ("seen", read later, while the game loads; and "frame", for Discord, when a message
+    goes out for this one), then Click to continue until it is gone."""
+    cfg, info = SHARED.get("cfg") or {}, CAP_INFO[CAP_NOW["key"]]
+    info.update(gear=False, frame=None, seen=None, why=None)
+    if cfg.get("webhook_mode", "raids") == "minutes":           # (as for raids: Discord & Webhook > When to post)
+        info["due"] = mono() - info["told"] >= max(1.0, float(cfg.get("webhook_minutes", 30) or 30)) * 60
+    else:
+        info["due"] = info["untold"] + 1 >= max(1, int(cfg.get("webhook_raids", 5) or 5))
+    photo, alone = webhook_ok(cfg.get("webhook_url", "")) and cfg.get("webhook_shot", True), None
+    x, y, t0 = rect["left"] + rect["width"] // 2, rect["top"] + int(0.657 * rect["height"]), mono()
+    _mouse_to(x - 12, y + 8)
+    while mono() - t0 < CAP_ITEMS:
+        check_stop()
+        alone = photo_watch(hwnd, rect, alone) if photo else None       # (never another window in the picture: watched all the time, see photo_rest)
+        pause(0.03)
+    before = photo_watch(hwnd, rect, alone, quick=False) if photo else None
+    info["seen"] = img = grab(sct, rect)
+    if photo:
+        after = photo_watch(hwnd, rect, before, quick=False)
+        if before is not None and after is not None and time.monotonic() - before[0] >= PHOTO_REST:
+            info["frame"] = img.copy()
+            photo_paint(info["frame"], before[2] + after[2])
+        else:
+            info["why"] = "covered"
+    for n in range(8):
+        captain_tap(x, y) if n < 4 else click_at(x, y)
+        if captain_until(lambda: items_band(grab(sct, rect)) is None and (n < 4 or not rewards_continue(sct, rect)), 0.35, 0.03, 2):
+            return
+
+
+def captain_read(who):
+    """What was in the rewards window: is his gear among it?"""
+    him, info = captain_him(), CAP_INFO[CAP_NOW["key"]]
+    img, info["seen"] = info.get("seen"), None
+    if img is None:
+        return
+    try:
+        h, w = img.shape[:2]
+        part = cv2.resize(img[int(0.40 * h):int(0.62 * h), int(0.12 * w):int(0.88 * w)], None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+        info["gear"] = bool(logic.has_phrase(exact_lines(part), him["gear"].lower(), 0.75))
+        if info["gear"]:
+            log(f"{who}: {him['mark']} {him['gear']} dropped!")
+    except Stopped:
+        raise
+    except Exception as exc:
+        log(f"(his rewards couldn't be read: {type(exc).__name__}: {exc})")
+
+
+def captain_tell():
+    """A message on Discord, after every so many of him as after raids; and always when his gear dropped."""
+    key, him, info = CAP_NOW["key"], captain_him(), CAP_INFO[CAP_NOW["key"]]
+    gear, due, frame = info["gear"], info["due"], info["frame"]
+    info.update(gear=False, due=False, frame=None)
+    url = (SHARED.get("cfg") or {}).get("webhook_url", "")
+    info["untold"] = 0 if due else info["untold"] + 1
+    if due:
+        info["told"] = mono()
+    if not (gear or due) or not webhook_ok(url):
+        return
+    total, secs = captain_total(key), info["secs"]
+    rows = [f"👹 Today: **{captain_today(key)}** · in total **{total['kills']}**",
+            f"{him['mark']} {him['gear']}: **{total['gear']}** so far ({him['odds']} each)" + (f" · **{total['since']}** kill{'s' if total['since'] != 1 else ''} since the last one" if total["gear"] and not gear else "")]
+    if secs:
+        rows.append(f"⏱️ One round: **{secs[-1]:.0f} s** · about **{3600 * len(secs) / sum(secs):.0f}** an hour")
+    embed = {"title": f"{him['mark']} {him['gear']} dropped! {him['mark']}" if gear else f"✅ {him['name']} defeated", "color": him["colour"] if gear else 0x7EE081, "description": "\n".join(rows),
+             "footer": {"text": "XinRosa Macro"}, "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    image = None
+    if frame is not None:
+        good, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 88])
+        image = buf.tobytes() if good else None
+        if image is not None:
+            embed["image"] = {"url": "attachment://raid.jpg"}
+    FRONT.why = info.pop("why", None)
+    webhook_post(url, {"embeds": [embed]}, image)
+
+
+def captain_warn(hwnd):
+    """CAP_LOSSES without rewards in a row: a message on Discord, like the one for raids (the switch Alert)."""
+    cfg = SHARED.get("cfg") or {}
+    url = cfg.get("webhook_url", "")
+    if not cfg.get("webhook_alerts", True) or not webhook_ok(url):
+        return
+    embed = {"title": f"⚠️ {captain_him()['name']}: no rewards {CAP_LOSSES} times in a row", "color": 0xFF6B6B, "description": f"Is your Main team strong enough for him? He takes double damage from {captain_him()['weak']}.",
+             "footer": {"text": "XinRosa Macro"}, "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    image = webhook_shot(hwnd)
+    if image is not None:
+        embed["image"] = {"url": "attachment://raid.jpg"}
+    webhook_post(url, {"embeds": [embed]}, image)
+
+
+def captain_leave(sct, hwnd, rect, who, to=None):
+    """Out of his room: Return on the result window the moment it is up (the button Results opens it), else Forfeit. True: the game loads, or it is in town.
+    to: this boss comes next: when the window has a green button to his town it is clicked instead, and his key comes back."""
+    him = captain_him()
+    way = him["on"] if to and him.get("on", {}).get("to") == to and (rect["width"], rect["height"]) == FIXED_SIZE else None
+
+    def place(at):
+        return rect["left"] + int(at[0] * rect["width"] / 1280.0), rect["top"] + int(at[1] * rect["height"] / 720.0)
+    t0, looked, read_at, taps, saved = mono(), mono(), mono() + 1.5, 0, wintypes.POINT()
+    user32.GetCursorPos(ctypes.byref(saved))
+    captain_wait(rect, (way or {"at": him["back"]})["at"])
+    try:
+        while mono() - t0 < 30.0:
+            check_stop()
+            up, went = (place(him["back"]) if captain_over(sct, rect) else None), True
+            if up and way and taps < 4 and captain_share(sct, rect, way["box"], False) >= 0.8:
+                up, went = place(way["at"]), to
+            if not up and mono() > read_at:     # (another look of it, as after a lost fight: by its word, now and then)
+                read_at = mono() + 1.0
+                up = captain_panel(sct, rect)
+            if up:
+                taps += 1
+                captain_tap(*up) if taps <= 5 else click_at(*up)
+                if captain_until(lambda: warp_dark(sct, rect) and not captain_over(sct, rect), 0.4 if taps <= 5 else 3.0, 0.03, 2):
+                    return went
+                continue
+            if mono() - looked > 4.0:
+                looked = mono()
+                spot = rewards_continue(sct, rect) or goto_find(sct, rect, ["results"], CAP_RESULTS)
+                if spot:
+                    click_at(*spot)
+                    captain_wait(rect, (way or {"at": him["back"]})["at"])
+            pause(0.02)
+    finally:
+        _mouse_to(saved.x, saved.y)
+    return travel_button_seen(sct, rect) or bool(focus(hwnd) and tower_forfeit(sct, rect, who))
+
+
+def captain_landed(sct, rect, most=80.0):
+    """After Return: True the moment the town's Boss icon is there (or, when that isn't seen, a town's Travel button)."""
+    t0, seen, read_at, ask, was = mono(), 0, 8.0, 35.0, None
+    captain_wait(rect, captain_him()["icon"])
+    while mono() - t0 < most:
+        check_stop()
+        at = captain_icon(sct, rect, read=False)
+        if at and was and abs(at[0] - was[0]) + abs(at[1] - was[1]) <= 6 * rect["height"] / 720.0:
+            CAP_SPOT.update(at=at, t=mono())
+            return True                         # (at the same place at two looks)
+        was = at
+        now = mono() - t0
+        if now > read_at and not warp_dark(sct, rect):
+            read_at = now + 0.5
+            seen = seen + 1 if travel_button_seen(sct, rect, max(0.0, now - 20.0)) else 0
+            if seen >= 3:
+                return True
+        if now > ask:
+            ask = now + 8.0
+            if screen_disconnect(sct, rect):
+                return False
+        pause(0.03)
+    return False
+
+
+def captain_round(sct, hwnd, rect, who, fresh, onward=None):
+    """One of him, from the town's landing. (how, where it stands now). how: True: he is dead and his rewards came; False: lost, or no rewards; None: it
+    didn't get to him. where: the boss whose town's landing it is; "town": a new trip first; None: not in a town. fresh: it has just travelled here.
+    onward: asked once he is dead: the boss that comes next, or None."""
+    marks = [("", mono())]
+
+    def mark(name):
+        marks.append((name, mono()))
+    if fresh and not on_foot_for_walk(sct, hwnd, rect, who):            # (after that it is on foot all the time)
+        return None, "town"
+    if not captain_warp(sct, rect, who) or not route_ready(hwnd, rect):
+        return None, "town"
+    mark("to his gate")
+    focus(hwnd)
+    items_off()                                 # (as before Geto's walk: an old Items window isn't waited for)
+    if not captain_enter(sct, rect, who):
+        return None, "town" if travel_button_seen(sct, rect) else None
+    mark("Challenge")
+    begun = captain_room(sct, rect)
+    if begun is None or begun == "town":
+        return None, begun
+    mark("loading")
+    WEBHOOK["progress"] = mono()
+    focus(hwnd)
+    play_timed(captain_him()["steps"], begun)
+    if auto_attack_on(sct, rect)[0]:
+        log(f"{who}: in his room, auto attack is on")
+    else:
+        set_auto_attack(sct, rect, True, who)
+    how = captain_fight(sct, hwnd, rect, who)
+    mark("fight")
+    if how is None:
+        log(f"!! {who}: still no end after {CAP_FIGHT / 60:.0f} minutes: leaving")
+    else:
+        log(f"{who}: the fight is over after {max(0.0, mono() - begun - 3.3):.0f}s" + ("" if how == "panel" else ": E until his chest opens"))      # ("GO!" comes 3.3 s after the buttons)
+    won = how in ("over", "items") and captain_chest(sct, hwnd, rect, who)
+    mark("chest")
+    left = captain_leave(sct, hwnd, rect, who, onward() if won and onward is not None else None)
+    mark("Return" if left is True else "on to the next")
+    if won:                                     # (the game loads now: time to read the rewards and to send the message)
+        captain_read(who)
+        captain_count()
+        try:
+            captain_tell()
+        except Exception as exc:
+            log(f"!! Webhook ({captain_him()['name']}): {type(exc).__name__}: {exc}")
+    if left in CAP_BOSSES:                      # (Soul Captain's window: straight to White Desert)
+        CAP_NOW["key"] = left
+    back = bool(left and captain_landed(sct, rect))
+    mark("loading back" if left is True else "loading")
+    log(f"{who}: this round: " + ", ".join(f"{name} {t - was:.1f}s" for (_, was), (name, t) in zip(marks, marks[1:])))
+    return won, CAP_NOW["key"] if back else None
+
+
+def hop_light(sct, rect, box):
+    """Which points of a box (1280x720) are the light blue of a button that can be clicked."""
+    x0, y0, x1, y1 = box
+    part = grab(sct, {"left": rect["left"] + x0, "top": rect["top"] + y0, "width": x1 - x0, "height": y1 - y0})[..., :3]
+    hsv = cv2.cvtColor(np.ascontiguousarray(part), cv2.COLOR_BGR2HSV)
+    return (hsv[..., 0] >= 86) & (hsv[..., 0] <= 110) & (hsv[..., 1] >= 85) & (hsv[..., 2] >= 170)
+
+
+def hop_map(sct, rect):
+    """The Travel map is open."""
+    return float(hop_light(sct, rect, HOP_MAP[0]).mean()) >= 0.8 and captain_share(sct, rect, HOP_MAP[1], True) >= 0.6
+
+
+def hop_button(sct, rect, town):
+    """The button of a town ("soul", "white") under the island, at its place and to be clicked: its middle (a screen point), or None."""
+    (a, b), (c, d) = HOP_TOWN[town]
+    mask = hop_light(sct, rect, (a, 520, d, 600))
+    rows = np.where((mask[:, :b - a].mean(axis=1) >= 0.8) & (mask[:, c - a:].mean(axis=1) >= 0.8))[0]
+    if not 20 <= len(rows) <= 50 or rows[-1] - rows[0] > len(rows) + 3:
+        return None
+    return rect["left"] + (a + d) // 2, rect["top"] + 520 + int(rows.mean())
+
+
+def captain_hop(sct, rect, key, who):
+    """The quick trip from one of the two landings to the other town, by the Travel map's known places: M, the island, the town's button. True when it has
+    landed there. Each step is known by its colours; anything else than expected: False, and the usual trip is made."""
+    if (rect["width"], rect["height"]) != FIXED_SIZE:
+        return False
+    town, t0, button = CAP_BOSSES[key]["key"], mono(), None
+    front_for_keys()
+    for _ in range(2):
+        hold_key("m", 0.05)
+        if captain_until(lambda: hop_map(sct, rect), 0.9, 0.03):
+            break
+    else:
+        log(f"{who}: the quick trip: the Travel map didn't open, so the usual way")
+        return False
+    for _ in range(3):
+        captain_tap(rect["left"] + HOP_ISLAND[0], rect["top"] + HOP_ISLAND[1])
+        button = captain_until(lambda: hop_button(sct, rect, town), 1.0, 0.03, 2)
+        if button:
+            break
+    else:
+        log(f"{who}: the quick trip: {CAP_BOSSES[key]['town']}'s button didn't come, so the usual way")
+        close_travel_menu(sct, rect)
+        return False
+    for _ in range(3):
+        captain_tap(*button)
+        if captain_until(lambda: not hop_map(sct, rect) and warp_dark(sct, rect), 1.0, 0.03, 2):
+            break
+    else:
+        log(f"{who}: the quick trip: no loading screen, so the usual way")
+        close_travel_menu(sct, rect)
+        return False
+    went = mono() - t0
+    CAP_NOW["key"] = key
+    if not captain_landed(sct, rect, 25.0):
+        log(f"{who}: the quick trip: it isn't seen in {CAP_BOSSES[key]['town']}, so the usual way")
+        return False
+    log(f"{who}: in {CAP_BOSSES[key]['town']} by the quick trip ({went:.1f}s, landed after {mono() - t0 - went:.1f}s)")
+    return True
+
+
+def captain_there(sct, rect):
+    """The boss whose town's landing it stands at already, as after a Return or a Stop there: the Boss icon is exactly where that landing shows it. Else None."""
+    size = rect["height"] / 720.0
+    at = captain_until(lambda: captain_icon(sct, rect, read=False), 0.3, 0.05, 2)
+    for key, him in CAP_BOSSES.items() if at else ():
+        x, y = him["icon"]
+        if abs(at[0] - rect["left"] - x * rect["width"] / 1280.0) <= 4 * size and abs(at[1] - rect["top"] - y * size) <= 4 * size:
+            return key
+    return None
+
+
+@front_while
+def captain_session(key, hwnd, rect, lead="", leave=None, most=0, turn=None, then=None):
+    """One boss, again and again: Champion City > his town > his gate, and after each Return from the landing again. True: `most` of them are done
+    (0: no end). "leave": something else comes now. "weak": CAP_LOSSES lost in a row. "stuck": the game has to be started again. False: disconnected, or it
+    didn't get to him three times. turn: they take turns: asked with the boss it was, who is next. then: the boss that comes after this session.
+    After the last two answers CAP_NOW says which one it was."""
+    def meet():
+        CAP_NOW["key"] = key
+        if turn is not None:                    # (the page and the messages show who it is now)
+            QUEUE["step"] = CAP_BOSSES[key]["name"]
+        return CAP_BOSSES[key], CAP_INFO[key], lead + CAP_BOSSES[key]["name"]
+
+    def onward():
+        return turn(key) if turn is not None else then if most and done + 1 >= most else None
+    him, info, who = meet()
+    done, lost, bad, fresh = 0, dict.fromkeys(CAP_BOSSES, 0), dict.fromkeys(CAP_BOSSES, 0), True
+    with mss.MSS() as sct:
+        if not travel_button_seen(sct, rect) and (forfeit_button(sct, rect) or captain_panel(sct, rect)):
+            log(f"{who}: still in his room: out of it first")
+            if captain_leave(sct, hwnd, rect, who):
+                captain_landed(sct, rect)
+    if not main_team_ready(hwnd, rect, who):
+        return False
+    with mss.MSS() as sct:
+        where = captain_there(sct, rect) or "town"
+        if turn is not None and not QUEUE.get("label") and where in CAP_BOSSES and where in (key, turn(key)):
+            key = where                         # (My plan: the one it stands at goes first)
+            him, info, who = meet()
+        if where == key:
+            log(f"{who}: already in {him['town']}, right at the landing: no trip needed")
+        while True:
+            check_stop()
+            if most and done >= most:
+                return True
+            if leave is not None and leave():
+                return "leave"
+            him, info, who = meet()
+            if where != key and not (where in CAP_BOSSES and captain_hop(sct, rect, key, who)):
+                fresh = True
+                if not town_travel(sct, rect, him["town"], him["key"], who=who):
+                    return False
+            t0 = mono()
+            how, where = captain_round(sct, hwnd, rect, who, fresh, onward)
+            fresh = False
+            if how:
+                done, lost[key], bad[key] = done + 1, 0, 0
+                if where:
+                    info["secs"] = (info["secs"] + [mono() - t0])[-20:]
+                log(f"{who}: defeated, number {captain_today(key)} today ({mono() - t0:.1f}s)")
+            elif how is False:
+                lost[key], bad[key] = lost[key] + 1, 0
+                log(f"!! {who}: no rewards this time ({lost[key]} in a row)")
+            else:
+                bad[key] += 1
+            if where is None:
+                return False if screen_disconnect(sct, client_rect(hwnd) or rect) else "stuck"
+            if lost[key] >= CAP_LOSSES or bad[key] >= 3:
+                CAP_NOW["key"] = key
+                if bad[key] >= 3:
+                    return False
+                try:
+                    captain_warn(hwnd)
+                except Exception as exc:
+                    log(f"!! Webhook ({him['name']}): {type(exc).__name__}: {exc}")
+                return "weak"
+            if turn is not None:
+                key = turn(key) or key
+
+
 # --- the queue (F5): Geto, raids and the gem farm in the order you set in Tune, round and round ---------------
 
 QUEUE = {"on": False, "stop": False}
@@ -18918,6 +19714,10 @@ def step_name(step):
         return "Geto"
     if t == "president":
         return "The President"
+    if t in CAP_BOSSES:                         # (v88: Soul Captain, Hollow Prince)
+        return CAP_BOSSES[t]["name"] + (f": {step['n']} kill{'s' if step['n'] != 1 else ''}" if step.get("n") else "")
+    if t == "souls":
+        return " and ".join(him["name"] for him in CAP_BOSSES.values())
     if t == "tower":
         return "Elemental Tower"
     if t == "dungeon":
@@ -24655,11 +25455,8 @@ def gates_on(cfg=None):
     return bool(cfg.get("plan_gates")) and bool(QUEUE.get("on") and QUEUE.get("auto")) and not QUEUE.get("label")
 
 
-def dungeon_resting(step, until_fn):
-    """v84: is it time for My plan's More dungeons: nothing else is left to do? Instead of the gem farm, in the same gaps as Defense."""
-    cfg = SHARED.get("cfg") or {}
-    if not gates_on(cfg) or dun_off_now():
-        return False
+def plan_gap(step, until_fn, cfg):
+    """v84, v88: nothing else of My plan is left to do right now: the time for Soul Captain and Hollow Prince, then More dungeons, in place of the gem farm."""
     if tower_due(cfg) or holiday_due(cfg) or dungeon_due(cfg) or REJOIN.get("pending") or REJOINING["on"]:
         return False
     if until_fn is not None:
@@ -24674,6 +25471,78 @@ def dungeon_resting(step, until_fn):
         return holiday_done()
     brain = SHARED.get("brain")
     return brain is not None and brain.raids_out()
+
+
+def dungeon_resting(step, until_fn):
+    """v84: is it time for My plan's More dungeons: nothing else is left to do? Instead of the gem farm, in the same gaps as Defense."""
+    cfg = SHARED.get("cfg") or {}
+    return gates_on(cfg) and not dun_off_now() and plan_gap(step, until_fn, cfg)
+
+
+def captain_due(step, until_fn, after=None):
+    """v88: is it the turn of Soul Captain or Hollow Prince on My plan (the first one who has kills left)? After the raids and Defense, before More dungeons
+    and the gem farm. His key, or None. after: they take turns: the other one goes before this one."""
+    cfg = SHARED.get("cfg") or {}
+    if not (QUEUE.get("on") and QUEUE.get("auto")) or QUEUE.get("label"):
+        return None
+    key = next((k for k in captain_order(after) if captain_on(k, cfg) and not captain_off_now(k)), None)
+    return key if key and plan_gap(step, until_fn, cfg) else None
+
+
+def captain_order(after=None):
+    """Both bosses, the one after `after` first."""
+    keys = list(CAP_BOSSES)
+    i = keys.index(after) + 1 if after in keys else 0
+    return keys[i:] + keys[:i]
+
+
+def captain_next():
+    """v88: the name of the boss My plan goes on with when it has the time, or ""."""
+    if not QUEUE.get("auto") or QUEUE.get("label"):
+        return ""
+    return next((him["name"] for k, him in CAP_BOSSES.items() if captain_on(k) and not captain_off_now(k)), "")
+
+
+def captain_first(step, until_fn):
+    """v88: as defense_first: with a number of kills the bosses of the gem farm come after him. Without one they are visited between two of him."""
+    key = captain_due(step, until_fn)
+    return bool(key and captain_most(key) and (step.get("no_defense") or not defense_resting(step, until_fn)))
+
+
+def queue_captain(hwnd, rect, step, until_fn):
+    """v88: My plan's Soul Captain and Hollow Prince: until today's number is reached, or something else is due. Both on: they take turns."""
+    key, kills = captain_due(step, until_fn), {k: captain_today(k) for k in CAP_BOSSES}
+    for k in CAP_BOSSES:
+        if captain_on(k) and not captain_off_now(k):
+            log(f"Queue: {CAP_BOSSES[k]['name']}: " + (f"{kills[k]} of {captain_most(k)} kills today" if captain_most(k) else f"{kills[k]} kills today, no limit"))
+
+    def leave():
+        now = captain_due(step, until_fn)
+        if not now or defense_again(step, until_fn):
+            return True
+        if step.get("until") == "hour" and logic.next_hour() - time.time() < GETO_MIN_LEFT:
+            return False                        # (no trip to a boss in the hour's last minute: see geto_ok)
+        return not captain_most(now) and (gem_geto_on() and geto_due() or gem_president_on() and pres_due())
+    was, QUEUE["step"] = QUEUE.get("step"), CAP_BOSSES[key]["name"]
+    GEM_STOOD["t"] = -1e9
+    try:
+        ok = captain_session(key, hwnd, rect, lead="Auto raid: ", leave=leave, turn=lambda k: captain_due(step, until_fn, after=k) or k)
+    finally:
+        QUEUE["step"] = was
+        KNOWN.update(auto=None, mount=None)
+    for k in CAP_BOSSES:
+        if captain_today(k) > kills[k] and captain_most(k) and captain_today(k) >= captain_most(k):
+            log(f"Queue: {captain_today(k)} {CAP_BOSSES[k]['name']} kills today, your number. On with your plan until the reset at 08:00 UTC.")
+    if ok == "stuck":
+        return "captain_stuck"
+    if ok == "weak":
+        captain_put_off(CAP_NOW["key"], f"no rewards {CAP_LOSSES} times in a row. Is your Main team strong enough for him?", 3600.0)
+    elif not ok:
+        with mss.MSS() as sct:
+            if screen_disconnect(sct, client_rect(find_roblox_window() or hwnd) or rect):
+                return False
+        captain_put_off(CAP_NOW["key"], "it didn't get to him")
+    return True
 
 
 def plan_dungeon_step(hwnd, rect, leave, more=False):
@@ -24772,7 +25641,7 @@ def queue_dungeons(hwnd, rect, step, until_fn):
     def leave():
         if dun_late() is not None:              # (v87: one more would take one of the new day's full rewards)
             return True
-        if not dungeon_resting(step, until_fn) or defense_again(step, until_fn):       # (v85: the boosts Defense waited for are over)
+        if not dungeon_resting(step, until_fn) or defense_again(step, until_fn) or captain_due(step, until_fn):       # (v85: the boosts Defense waited for are over; v88)
             return True
         if reset_mode() and RESET_NOW["since"] > began:         # (v86: the refill was here just now: in again with the team picked for it)
             return True
@@ -24933,7 +25802,8 @@ def queue_defense(hwnd, step, until_fn, target=None):
         ok = defense_session(None, hwnd, resume=resume,
                              still_idle=lambda: defense_resting(step, until_fn))
         if (SHARED.get("cfg") or {}).get("defense_idle") and not defense_idle_left():
-            log(f"Queue: {defense_today()} Defense runs today, your limit. {'More dungeons' if gates_on() else 'Gems'} until the reset at 08:00 UTC.")
+            log(f"Queue: {defense_today()} Defense runs today, your limit. "
+                f"{captain_next() or ('More dungeons' if gates_on() else 'Gems')} next, until the reset at 08:00 UTC.")
         return ok
     finally:
         KNOWN.update(auto=None, mount=None)     # (Defense sends its own T and G)
@@ -25020,7 +25890,7 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
         left = hour_left()
         return left is None or left >= GETO_MIN_LEFT
 
-    first = not retry and defense_first(step, until_fn)          # (v87)
+    first = not retry and (defense_first(step, until_fn) or captain_first(step, until_fn))          # (v87; v88: Soul Captain)
     if first:
         pass
     elif gem_geto_on() and not REJOINING["on"] and geto_soon() and not geto_ok():
@@ -25063,7 +25933,9 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
         ok = queue_defense(hwnd, step, until_fn)
         if ok != "boost":
             return ok
-        defense_wait_on(hwnd, "More dungeons" if dungeon_resting(step, until_fn) else "the gem farm")
+        defense_wait_on(hwnd, captain_next() if captain_due(step, until_fn) else "More dungeons" if dungeon_resting(step, until_fn) else "the gem farm")
+    if not retry and captain_due(step, until_fn):           # (v88)
+        return queue_captain(hwnd, rect, step, until_fn)
     if not retry and dungeon_resting(step, until_fn) and (dun_late() or 0) <= DUN_TOWN:       # (v87: a long time until the refill: gems meanwhile)
         ok = queue_dungeons(hwnd, rect, step, until_fn)
         return "dungeon_stuck" if ok == "stuck" else ok
@@ -25099,6 +25971,9 @@ def queue_gem(hwnd, rect, step, in_champion=False, until_fn=None):
             break
         if mono() - t_step > 20 and dungeon_resting(step, until_fn) and dun_late() is None:        # (v84: they were put off for a while)
             log("Queue: gem farm: More dungeons again: leaving the farm for them")
+            break
+        if mono() - t_step > 20 and captain_due(step, until_fn):        # (v88: he was put off for a while, or just switched on)
+            log(f"Queue: gem farm: {captain_next()} again: leaving the farm for him")
             break
         if DEF_WAIT["until"] is not None and mono() >= DEF_WAIT["look"] and FARMING and not REJOINING["on"] and not REJOIN.get("pending"):       # (v85)
             front = foreground_roblox()
@@ -25364,8 +26239,12 @@ QUEUE_PRESETS = {
     "tower_now": ("Elemental Tower", [{"type": "tower"}], False),
     # (v83: the Dungeons tab's button: one step that goes on and on)
     "dungeon_now": ("Dungeons", [{"type": "dungeon"}], False),
+    # (v88: the button on Soul Captain's tab, and on Hollow Prince's: the same)
+    "captain_now": ("Soul Captain", [{"type": "captain"}], False),
+    "prince_now": ("Hollow Prince", [{"type": "prince"}], False),
+    "souls_now": ("Soul Captain and Hollow Prince", [{"type": "souls"}], False),           # (Both bosses: in turns)
 }
-ONCE_PRESETS = ("tower_now", "dungeon_now")
+ONCE_PRESETS = ("tower_now", "dungeon_now", "captain_now", "prince_now", "souls_now")
 PRES_PRESETS = ("president_gem",)       # (presets whose Gem farm step leaves for The President whenever he is back)
 
 
@@ -25375,8 +26254,8 @@ PRES_PRESETS = ("president_gem",)       # (presets whose Gem farm step leaves fo
 # it right. Queue is a bit easier for sure cause you can see": one page with everything Auto raid (F4) does, in the order it
 # does it, each with its switch; and on top what runs now and what comes next with its time, for F4 and for the Queue.
 # Nothing here plays anything: plan_view only looks at the settings and at what is known about today.
-PLAN_SECS = {"holiday": 330, "tower": 600, "raids": 210, "defense": 600, "geto": 150, "president": 80, "dungeon": 300, "big": 1800}   # (about, each one)
-PLAN_MOST = {"holiday": 900, "tower": 960, "raids": 800, "defense": 1100, "dungeon": 1800, "big": 0}   # (longer: something else was in between)
+PLAN_SECS = {"holiday": 330, "tower": 600, "raids": 210, "defense": 600, "geto": 150, "president": 80, "dungeon": 300, "big": 1800, "captain": 60, "prince": 60}   # (about, each one)
+PLAN_MOST = {"holiday": 900, "tower": 960, "raids": 800, "defense": 1100, "dungeon": 1800, "big": 0, "captain": 300, "prince": 300}   # (longer: something else was in between)
 PLAN_PACE = {}              # how long each one really took, door to door, the last times: key -> [when the last ended, [seconds]]
 PLAN_WHAT = {}              # ... and what that was: key -> "raids fire 14" (plan_what)
 PLAN_SEEN = {}              # the Small Chests left, as each reader said them last: name -> (value, day, when)
@@ -25473,12 +26352,17 @@ def plan_sure(key, cfg=None, what=None):
     """Is it known how long one of `key` takes here? (v84: two in a row timed since the start, or kept from before.) what (v85): not the one that is
     picked: a step of the Queue with its own rank."""
     cfg = cfg if cfg is not None else (SHARED.get("cfg") or {})
+    if key in CAP_BOSSES:                       # (v88: about a minute for everyone: almost all of it is the game's own time)
+        return True
     what = what or plan_what(key, cfg)
     return PLAN_WHAT.get(key) == what and len(PLAN_PACE.get(key, (None, []))[1]) >= 2 or what in plan_kept(cfg)
 
 
 def plan_secs(key, what=None):
     """About how long one takes, door to door: the last ones, else (a raid) all of them so far, else a usual one."""
+    if key in CAP_BOSSES:                       # (v88: his own rounds; with both in turns there is the other one between two of him)
+        secs = CAP_INFO[key]["secs"]
+        return sum(secs) / len(secs) + 2 if secs else PLAN_SECS[key]
     took, what = PLAN_PACE.get(key, (None, []))[1], what or plan_what(key)
     took = took if PLAN_WHAT.get(key, what) == what else []
     kept = plan_kept(SHARED.get("cfg")).get(what)
@@ -25532,6 +26416,10 @@ def plan_rows(cfg=None):
     most, today = defense_idle_most(cfg), defense_today()
     rows.append({"key": "defense", "on": bool(cfg.get("defense_idle")), "most": most, "today": today, "team": defense_team(cfg),
                  "left": max(0, most - today) if most else None, "again": defense_waits(now)})
+    for key in CAP_BOSSES:                      # (v88)
+        most, today = captain_most(key, cfg), captain_today(key)
+        rows.append({"key": key, "on": bool(cfg.get("plan_" + key)), "most": most, "today": today, "left": max(0, most - today) if most else None,
+                     "again": int(now + CAP_LATER[key]["until"] - mono()) if captain_off_now(key) else None})
     rows.append({"key": "gates", "on": bool(cfg.get("plan_gates")), "team": dungeon_team(cfg), "rank": cfg.get("plan_gates_rank") if cfg.get("plan_gates_rank") in DUN_RANKS else dun_rank,
                  "won": DUNGEON["gates"], "left": None, "again": later})
     want = cfg.get("wins_out")
@@ -25574,6 +26462,9 @@ def plan_now(cfg=None):
             if now.get("wait"):                 # (v87)
                 return "gates", {"wait": True}
             return ("gates" if DUNGEON["more"] else "dungeon"), {"rank": now.get("rank") or dun_cfg(cfg)[0], "room": now.get("rooms")}
+        for key, him in CAP_BOSSES.items():         # (v88)
+            if step.startswith(him["name"]):
+                return key, {"n": captain_today(key) + 1, "of": captain_most(key, cfg) if QUEUE.get("auto") and not QUEUE.get("label") else 0}
         if step == "Geto":
             return "geto", {}
         if step == "The President":
@@ -25612,7 +26503,7 @@ def plan_steps(cfg, rows, cur):
         k = x["key"]
         if not x["on"] or k in ("president", "geto", "gems", "gates"):
             continue
-        if k == "defense":
+        if k == "defense" or k in CAP_BOSSES:
             if (x["left"] is None or x["left"] > 0) and not x.get("again"):         # (v85: "again": it waits for your boosts to end)
                 each = plan_secs(k)
                 if not x.get("most") and not PLAN_PACE.get(k, (None, []))[1]:         # (no limit of runs: a boss is back after every run, and visited)
@@ -25622,6 +26513,9 @@ def plan_steps(cfg, rows, cur):
             work.append((k, x["left"] * plan_secs(k), {"n": x["left"]}))
         if k == "raids" and x.get("more"):          # (v85: nobody knows how many keys there are: what comes after it says "estimating...")
             work.append(("big", PLAN_SECS["big"], {}))
+    two = [w for w in work if w[0] in CAP_BOSSES]                                  # (v88: both are on: they take turns)
+    for w in two if len(two) > 1 else ():
+        w[2]["turns"] = True
     # (a run without an end: Defense without a limit fills the day, the gem farm never gets its turn)
     if not any(sec is None for _k, sec, _d in work):
         gates = by["gates"]["on"] and not by["gates"]["again"] and not by["gems"]["stay"]       # (v84: More dungeons instead)
@@ -25634,7 +26528,7 @@ def plan_steps(cfg, rows, cur):
 def plan_fresh(rows):
     """The rows of My plan as they are right after the daily refill."""
     full = {"tower": lambda x: min(TOWER_RUNS, len(x["teams"])), "holiday": lambda x: max(0, HOLIDAY_WINS - x["keep"]), "dungeon": lambda x: x["of"],
-            "raids": lambda x: max(0, x["of"] - logic.CHESTS_KEEP), "defense": lambda x: x["most"] or None}
+            "raids": lambda x: max(0, x["of"] - logic.CHESTS_KEEP), "defense": lambda x: x["most"] or None, **{k: lambda x: x["most"] or None for k in CAP_BOSSES}}
     return [dict(x, again=None, left=full[x["key"]](x), **({"more": x["big"] and x["chests"] == "both" and not x["game"]} if x["key"] == "raids" else {}))
             if x["key"] in full else dict(x, again=None) for x in rows]
 
@@ -25669,6 +26563,9 @@ def plan_queue(cfg, rows, cur, steps, i):
         elif k == "defense":
             left = max(0, int(step.get("n") or 1) - (defense_today() if step.get("until") == "today" else 0))
             much, secs = {"n": left}, left * plan_secs(k)
+        elif k in CAP_BOSSES or k == "souls":       # (v88; the buttons on their tabs: no number, no end)
+            k, left = k if k in CAP_BOSSES else cur if cur in CAP_BOSSES else "captain", int(step.get("n") or 0)
+            much, secs = {"n": left or None}, left * plan_secs(k) if left else None
         elif k == "gems":
             mins = float(step.get("minutes") or 0)
             secs = mins * 60 if mins > 0 else None
@@ -25722,11 +26619,18 @@ def plan_view(cfg=None, queue=False):
 
     def add(k, much, new=False):
         coming.append(dict({x: v for x, v in much.items() if x not in ("day", "what")}, key=k, at=int(t) if known else None, est=not known, sure=False, t=t, new=new))
+    pair = [w for w in work if w[2].get("turns")]                                  # (v88)
     for n, (k, secs, much) in enumerate(work):
+        if pair and k == pair[1][0]:
+            continue                            # (it stands with the first one)
         if not (n == 0 and k == key):
             if known and not crossed and (k == "gems" or k in ("defense", "gates") and mode == "plan") and t - now < 900:    # (a boss who is back by then goes first)
                 coming += [{"key": b, "at": int(t), "sure": False} for b in bosses if b != key and (by[b]["back"] or 0) <= t]
             add(k, much, crossed)
+        if pair and k == pair[0][0]:            # (in turns: the second one comes a minute after the first)
+            was, t = t, t + plan_secs(k)
+            add(pair[1][0], pair[1][2], crossed)
+            t, secs = was, None if secs is None or pair[1][1] is None else secs + pair[1][1]
         if secs is None:
             t = None
             break
@@ -25743,7 +26647,7 @@ def plan_view(cfg=None, queue=False):
                 t = None
                 break
             if mode == "plan":                      # the new day's own work first, then what didn't get its turn
-                later = {w[0] for w in work[n + 1:]}
+                later = {w[0] for w in work[n + 1:] if w not in pair}
                 t = end
                 for k2, secs2, much2 in plan_steps(cfg, plan_fresh(rows), None):
                     if k2 in later:
@@ -25761,13 +26665,13 @@ def plan_view(cfg=None, queue=False):
     for x in rows:
         if x.get("again") and x["on"] and mode != "alone":
             coming.append({"key": x["key"], "at": x["again"], "sure": False, "n": x["left"]})
-    farming = key == "gems" or key in bosses or (key in ("defense", "gates") and mode == "plan")
+    farming = key == "gems" or key in bosses or (key in ("defense", "gates") and mode == "plan") or key in CAP_BOSSES and mode == "plan" and not captain_most(key, cfg)
     for k in bosses:
         if farming and mode != "alone" and k != key and by[k]["back"] and not any(x["key"] == k for x in coming):
             coming.append({"key": k, "at": max(int(now), by[k]["back"]), "sure": True})
     if other:
         coming = [x for x in coming if x.get("est") or (x["at"] or 0) < end] + [{"key": "reset", "do": pick["do"], "team": reset_pick(cfg)[2], "at": int(pick["at"]), "sure": True}]
-    elif not since and mode != "alone" and (any(by[k]["on"] for k in ("dungeon", "tower", "holiday", "raids", "defense")) or own):
+    elif not since and mode != "alone" and (any(by[k]["on"] for k in ("dungeon", "tower", "holiday", "raids", "defense", *CAP_BOSSES)) or own):
         coming.append({"key": "refill", "at": int(end), "sure": True})
     coming.sort(key=lambda x: x["t"] if x.get("t") is not None else x["at"] if x["at"] is not None else 9e18)
     stop = next((n for n, x in enumerate(coming) if x["key"] in ("refill", "reset")), None)
@@ -25810,7 +26714,7 @@ def now_card(cfg=None):
     return None
 
 
-PLAN_NAMES = {"tower": "Elemental Tower", "holiday": "Holiday Raid", "raids": "Raids", "defense": "Defense Mode",
+PLAN_NAMES = {"tower": "Elemental Tower", "holiday": "Holiday Raid", "raids": "Raids", "defense": "Defense Mode", "captain": "Soul Captain", "prince": "Hollow Prince",
               "president": "The President", "geto": "Geto", "gems": "Gem farm", "big": "Big Chests", "dungeon": "Dungeons", "gates": "More dungeons", "refill": "New day: everything refills",
               "again": "from the top again"}
 
@@ -25835,6 +26739,9 @@ def plan_text(cfg=None):
             name = f"raids: {x['name']} Tier {x['tier']}" + (" with the game's Auto Raid" if x["game"] else ", then Big Chests as long as there are raid keys" if x["more"] else "")
         elif k == "defense":
             name += f" ({x['most']} runs a day)" if x["most"] else ""
+        elif k in CAP_BOSSES:
+            turns = ", in turns" if k != next(iter(CAP_BOSSES)) and all(y["on"] for y in plan_rows(cfg) if y["key"] in CAP_BOSSES) else ""
+            name += f" ({x['most']} kills a day{turns})" if x["most"] else f" (no limit{turns})"
         elif k == "gems":
             bosses = [PLAN_NAMES[b["key"]] for b in plan_rows(cfg) if b["key"] in ("president", "geto") and b["on"]]
             name = "waiting on the results screen" if x["stay"] else f"gem farm ({x['name']})" + (" with " + " and ".join(bosses) if bosses else "")
@@ -25894,7 +26801,7 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
     raid_blocks_forget()        # (v46: a new start tries every raid again: your team may have been changed)
     QUEUE["client"] = foreground_roblox() or find_roblox_window()
     start_window(QUEUE["client"])      # (v32: the one window size; v43: side by side)
-    if once and preset == "dungeon_now":
+    if once and preset != "tower_now":
         log(f"{label} is ON (F5 or Stop ends it, F2 pauses it).")
     elif once:
         log(f"{label} is ON (F5 or Stop ends it): its runs for your teams, then the macro is off.")
@@ -25933,11 +26840,14 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
     defense_visits = {}
     defense_later = {}
     dungeon_visits, dungeon_later = {}, {}      # (v85: a Dungeons step that isn't done yet, and one that is put off)
+    captain_visits, captain_later = {}, {}      # (v88: the same for Soul Captain and Hollow Prince: how many of a step are done)
     def idle_reason(index, step):
         if step.get("type")=="defense" and defense_later.get(index,0)>mono():
             return "Defense entry postponed"
         if step.get("type") == "dungeon" and dungeon_later.get(index, (0, ""))[0] > mono():
             return "Dungeons: " + dungeon_later[index][1]
+        if step.get("type") in CAP_BOSSES and captain_later.get(index, 0) > mono():
+            return CAP_BOSSES[step["type"]]["name"] + ": no rewards several times in a row, tried again later"
         return step_idle(step)
     def priority_missing():
         nonlocal fails, prev, skipped
@@ -26081,6 +26991,7 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                     # he is dead): the gem farm fills the time until something can
                     no_defense = any(s.get("type")=="defense" for s in steps)
                     filler = ("Defense Mode" if defense_idle_left(cfg) and not preset and not no_defense else
+                              captain_next() if captain_next() else
                               "More dungeons" if gates_on(cfg) and not dun_off_now() else "gem farm")
                     log(f"Queue: nothing to do right now ({idle}): {filler} until then")
                     hwnd = find_roblox_window()
@@ -26094,9 +27005,9 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                             gap["no_defense"] = True
                         ok = queue_gem(hwnd, rect, gap,
                                        until_fn=lambda: any(not idle_reason(k,x) for k,x in enumerate(steps)))
-                    if ok in ("farm_disconnect", "dungeon_stuck", "farm_nogems"):
+                    if ok in ("farm_disconnect", "dungeon_stuck", "farm_nogems", "captain_stuck"):
                         recovery.rejoin("Dungeons got stuck" if ok == "dungeon_stuck" else "The gem farm got no gems" if ok == "farm_nogems"
-                                        else "Disconnected during gem farming")
+                                        else captain_him()["name"] + " got stuck" if ok == "captain_stuck" else "Disconnected during gem farming")
                         fails, prev, skipped = 0, None, 0
                         continue
                     if ok is None:
@@ -26217,10 +27128,40 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                             recovery.rejoin("Dungeons got stuck")
                             fails, prev, skipped = 0, None, 0
                             continue
+                    elif kind in CAP_BOSSES or kind == "souls":
+                        # v88: this many of him, then on; what isn't done when something goes first is done after it. The buttons on their tabs: no end
+                        slot, both, was = i % len(steps), kind == "souls", sum(x["kills"] for x in CAP_INFO.values())
+                        goal, had, after = int(step.get("n") or 0), captain_visits.get(slot, 0), steps[(i + 1) % len(steps)].get("type")
+                        GEM_STOOD["t"] = -1e9
+                        ok = captain_session(next((x for x in sorted(CAP_BOSSES, key=lambda x: x != CAP_NOW.get("first")) if not captain_off_now(x)), "captain") if both else kind, hwnd, rect, lead="" if once else "Queue: ", most=max(1, goal - had) if goal else 0,
+                                             leave=None if once else lambda: bool(holiday_due(cfg) or tower_due(cfg) or dungeon_due(cfg)),
+                                             turn=(lambda k: next((x for x in captain_order(k) if not captain_off_now(x)), k)) if both else None,
+                                             then=after if after in CAP_BOSSES and after != kind else None)
+                        KNOWN.update(auto=None, mount=None)
+                        won = sum(x["kills"] for x in CAP_INFO.values()) - was
+                        captain_visits[slot] = had + won
+                        if won:
+                            fails = 0
+                        if ok == "stuck":
+                            recovery.rejoin(captain_him()["name"] + " got stuck")
+                            fails, prev, skipped = 0, None, 0
+                            continue
+                        if ok == "leave":
+                            fails, prev = 0, "raid"
+                            recovery.streak = 0
+                            continue
+                        if ok == "weak":
+                            why = f"no rewards {CAP_LOSSES} times in a row. Is your Main team strong enough for him?"
+                            captain_put_off(CAP_NOW["key"], why, 1800.0) if both else log(f"!! {captain_him()['name']}: {why}")
+                            if not once:
+                                captain_later[slot] = mono() + 1800.0
+                            ok = True
+                        if ok:
+                            captain_visits.pop(slot, None)
                     elif kind == "geto":
                         after = steps[(i + 1) % len(steps)]
                         GETO_INFO["next"] = {"raid": "Raids", "gem": "Gem Farm", "geto": "Geto", "defense":"Defense", "dungeon": "Dungeons",
-                                             "president": "The President"}.get(after.get("type"), "the queue")
+                                             "president": "The President", "captain": "Soul Captain", "prince": "Hollow Prince"}.get(after.get("type"), "the queue")
                         # (in the queue always straight to Curse City: from a raid's Return, from the gem farm in
                         # Ant Invasion, from anywhere)
                         ok = geto_run(hwnd, rect, who="Queue: Geto", in_champion=True,
@@ -26231,7 +27172,7 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                         # (v78: always through Champion City, unless a rejoin just put you there)
                         after = steps[(i + 1) % len(steps)]
                         PRES_INFO["next"] = {"raid": "Raids", "gem": "Gem Farm", "geto": "Geto", "defense": "Defense", "dungeon": "Dungeons",
-                                             "president": "The President"}.get(after.get("type"), "the queue")
+                                             "president": "The President", "captain": "Soul Captain", "prince": "Hollow Prince"}.get(after.get("type"), "the queue")
                         GEM_STOOD["t"] = -1e9
                         ok = president_run(hwnd, rect, who="Queue: The President", in_champion=ok == "landed",
                                            timed_from=t_step if prev == "gem" and ok is True else None)
@@ -26239,8 +27180,8 @@ def queue_run(auto=False, preset=None, played=None, after_raid=False, once=False
                             ok = True
                     elif kind == "gem":
                         ok = queue_gem(hwnd, rect, step, in_champion=ok == "landed")
-                        if ok == "dungeon_stuck":
-                            recovery.rejoin("Dungeons got stuck")
+                        if ok in ("dungeon_stuck", "captain_stuck"):
+                            recovery.rejoin("Dungeons got stuck" if ok == "dungeon_stuck" else captain_him()["name"] + " got stuck")
                             fails, prev, skipped = 0, None, 0
                             continue
                         if ok in ("farm_disconnect", "farm_nogems"):
@@ -26456,6 +27397,7 @@ def start_auto_raid_test(played=None, by_hand=True):
     if by_hand:
         reset_again(panel=by_hand == "panel")               # (v86)
         manual_client()
+        captain_later_off()                                 # (v88: Soul Captain and Hollow Prince too)
     if by_hand and HOLIDAY_SKIP["day"] is not None and (HOLIDAY_SKIP["fails"] or HOLIDAY_SKIP["until"]):
         # v51 (XinRosa, Dec 13: after three losses in a row she lowered the tier and pressed F4 again, and it went to
         # Curse City: "Why doesnt it check?"; asked, "Yes if you press it yourself"): what went wrong with the
@@ -26504,6 +27446,15 @@ def start_tower_now():
             today["tired"].clear()
             tower_keep()
     start_preset("tower_now")
+
+
+def start_captain_now(key, first=None):
+    """v88, the buttons on Soul Captain's tab, and on Hollow Prince's: one of him after the other, or (souls) both in turns, until you stop it.
+    first: the boss on whose tab it was pressed: he is the first of the two."""
+    if DEFENSE["on"]:
+        return
+    CAP_NOW["first"] = first if first in CAP_BOSSES else None
+    start_preset(key + "_now")
 
 
 def start_dungeon_now():

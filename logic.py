@@ -480,6 +480,10 @@ DEFAULT_CONFIG["dungeon_redgate"] = True     # v84: Dungeons, Red Gate only: on 
 DEFAULT_CONFIG["plan_dungeons"] = False      # v84, My plan: today's dungeons with full rewards, before anything else
 DEFAULT_CONFIG["plan_gates"] = False         # v84, My plan: more dungeons when nothing else is left to do: only Red Gates, never a key
 DEFAULT_CONFIG["plan_gates_rank"] = ""       # ...and their own rank ("": the Dungeons page's)
+DEFAULT_CONFIG["plan_captain"] = False       # v88, My plan: Soul Captain, Soul City's boss, after the raids and Defense
+DEFAULT_CONFIG["captain_kills"] = 20         # ...so many a day, 0 = no limit
+DEFAULT_CONFIG["plan_prince"] = False        # v88: Hollow Prince, White Desert's boss, the same
+DEFAULT_CONFIG["prince_kills"] = 20
 DEFAULT_CONFIG["plan_pace"] = {}             # ...how long each thing took here, for the times in Up next: {"raids fire 14": 205}
 DEFAULT_CONFIG["holiday_game"] = None         # v85: who plays the Holiday Raid: the game's Auto Raid (True) or the macro (False); None: as "auto_raid_game"
 DEFAULT_CONFIG["reset_do"] = ""              # v86: what My plan does from the daily refill on that is kept in reset_at: "" as usual, "stop", "dungeon", "gems", "gems_pres"

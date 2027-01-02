@@ -30,7 +30,9 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what Auto gem farm (F6) and the queue's gem
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {87: ["My plan has a new box at the bottom: At the next reset. Pick what happens when the new day starts while you are away: go on as normal, stop, dungeon farm, gem farm, or gem farm + The President. You can pick a team for it too.",
+NOTES = {88: ["New: Soul Captain (Soul City) and Hollow Prince (White Desert). Switch them on in My plan and pick how often a day (0 = no limit), add them to the Queue, or start one or both on their own tabs. Both: they take turns. The macro fights, opens the chest and goes again, for the gear Petal Guard (1%) or Black Rain (0.5%). When it drops, you get an extra message on Discord.",
+              "Travel: when the game shows a message across the top of the screen with a town's name in it, the macro doesn't go to the wrong town any more."],
+         87: ["My plan has a new box at the bottom: At the next reset. Pick what happens when the new day starts while you are away: go on as normal, stop, dungeon farm, gem farm, or gem farm + The President. You can pick a team for it too.",
               "It shows the reset in your own time. It counts for the next reset only. After that, Start plays your plan as normal again.",
               "My plan: Defense Mode plays all its runs of the day first. The President and Geto come after that, together with More dungeons and the gem farm. Before, the macro went to them between two Defense runs.",
               "Defense Mode: the macro finds the Gem Chests faster and misses fewer of them.",
@@ -479,7 +481,9 @@ NOTES = {87: ["My plan has a new box at the bottom: At the next reset. Pick what
     "The window's Stop button now ends a Reset Character too, and the bar at the top says so while it is on its way to Champion City. Stop pressed while it still waits for the macro to let go cancels it.",
 ]}
 # (the same in Portuguese, for the versions somebody can still be told about)
-NOTES_PT = {87: ["Meu plano tem uma caixa nova embaixo: No próximo reset. Escolha o que acontece quando o novo dia começa e você não está no PC: continuar normal, parar, farm de dungeon, farm de gemas, ou farm de gemas + The President. Dá para escolher um time também.",
+NOTES_PT = {88: ["Novo: Soul Captain (Soul City) e Hollow Prince (White Desert). Ligue os dois no My plan e escolha quantas vezes por dia (0 = sem limite), adicione à Queue, ou comece um ou os dois na aba de cada um. Os dois: eles se revezam. O macro luta, abre o baú e começa de novo, pelo gear Petal Guard (1%) ou Black Rain (0.5%). Quando ele cai, você recebe uma mensagem extra no Discord.",
+                 "Travel: quando o jogo mostra uma mensagem no topo da tela com o nome de uma cidade, o macro não vai mais para a cidade errada."],
+            87: ["Meu plano tem uma caixa nova embaixo: No próximo reset. Escolha o que acontece quando o novo dia começa e você não está no PC: continuar normal, parar, farm de dungeon, farm de gemas, ou farm de gemas + The President. Dá para escolher um time também.",
                  "Ela mostra o reset no seu horário. Vale só para o próximo reset. Depois disso, o Start joga o seu plano normal de novo.",
                  "Meu plano: o Defense Mode joga primeiro todas as partidas do dia. The President e Geto vêm depois, junto com More dungeons e o farm de gemas. Antes, o macro ia até eles entre duas partidas de Defense.",
                  "Defense Mode: o macro encontra os Gem Chests mais rápido e perde menos deles.",
@@ -676,6 +680,7 @@ def clean_cfg(cfg):
         "gem_spot": C.gem_spot(),
         "gem_geto": bool(cfg.get("gem_geto")),
         "gem_president": bool(cfg.get("gem_president")),
+        **{"plan_" + k: bool(cfg.get("plan_" + k)) for k in C.CAP_BOSSES}, **{k + "_kills": C.captain_most(k, cfg) for k in C.CAP_BOSSES},        # v88
         "wins_out": C.wins_out(cfg),
         "team_swap": C.team_swap_no(cfg),
         "loot_team": loot_num(cfg, "loot_team"), "main_team": loot_num(cfg, "main_team") or 1,      # (v46 Loot team)
@@ -733,7 +738,7 @@ def path_key(cfg):
 
 # A profile = one whole setup (queue, tier, path, farm, rejoin choices, report timing, cards...). Things that belong
 # to the PC or the person stay shared by all profiles: keys, links, passwords, tokens, camp spots, paths, the look.
-PROFILE_KEYS = (*C.logic.RAID_TEAM_KEYS.values(), "farm_team", "defense_team", "plan_raids", "plan_dungeons", "plan_gates", "plan_gates_rank", "gem_president", "segment_pick", "defense_path", "defense_priority_on", "defense_card_order", "defense_idle", "defense_idle_max", "queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "dungeon_rank", "dungeon_runs", "dungeon_redgate", "dungeon_team", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "deadman_tier", "holiday_tier", "holiday_first", "auto_raid_game", "holiday_game", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "deadman_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "keep_big", "big_chest_raids", "farm_mode", "gem_spot", "gem_spot_picked", "gem_spot_v71", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
+PROFILE_KEYS = (*C.logic.RAID_TEAM_KEYS.values(), "farm_team", "defense_team", "plan_raids", "plan_dungeons", "plan_gates", "plan_gates_rank", "plan_captain", "captain_kills", "plan_prince", "prince_kills", "gem_president", "segment_pick", "defense_path", "defense_priority_on", "defense_card_order", "defense_idle", "defense_idle_max", "queue", "queue_private", "tower_on", "tower_teams", "tower_floor", "tower_order", "tower_after", "dungeon_rank", "dungeon_runs", "dungeon_redgate", "dungeon_team", "auto_tier", "auto_raid", "fire_tier", "ant_tier", "marines_tier", "deadman_tier", "holiday_tier", "holiday_first", "auto_raid_game", "holiday_game", "holiday_coin", "holiday_path", "holiday_after", "raid_priority", "ant_path", "fire_path", "marines_path", "deadman_path", "fast_cards", "revive_first", "path", "chests", "keys_small", "keep_big", "big_chest_raids", "farm_mode", "gem_spot", "gem_spot_picked", "gem_spot_v71", "gem_geto", "wins_out", "team_swap", "loot_team", "main_team", "ability_off",
                 "camp_set", "street_reset_kills", "rejoin_on", "rejoin_wait", "rejoin_then", "rejoin_every_min",
                 "rejoin_via", "watchdog_min", "webhook_mode", "webhook_raids", "webhook_minutes", "webhook_shot",
                 "webhook_alerts", "cards", "autoclick_ms", "autoclick_times")
@@ -760,6 +765,9 @@ def profile_values(saved):
     vals.setdefault("defense_idle", False)
     vals.setdefault("defense_idle_max", 0 if vals["defense_idle"] else 20)
     vals.setdefault("gem_president", False)  # (v79: a profile saved before v78 kept the last profile's switch)
+    for key in C.CAP_BOSSES:                 # (v88)
+        vals.setdefault("plan_" + key, False)
+        vals.setdefault(key + "_kills", 20)
     vals.setdefault("plan_raids", True)     # (v81: My plan's raids: on in a profile from before)
     for key, was in (("plan_dungeons", False), ("plan_gates", False), ("plan_gates_rank", ""), ("dungeon_redgate", True)):
         vals.setdefault(key, was)           # (v84: no dungeons on My plan there; Red Gate only is on for everybody)
@@ -917,8 +925,8 @@ def first_look():
         # always said "What's new in version N").
         thanks = next((THANKS[ver] for ver in sorted(THANKS, reverse=True) if seen < ver <= v), None)
         join = JOIN_EVERY_UPDATE or next((JOIN[ver] for ver in sorted(JOIN, reverse=True) if seen < ver <= v), None)
-        # v82 to v87: V81 to V86 were out for a day or two at most: who never saw their notes gets them under these
-        vers = [v] + [n for n in (86, 85, 84, 83, 82, 81) if v == 87 and seen < n]
+        # v82 to v88: V81 to V87 were out for a day or two at most: who never saw their notes gets them under these
+        vers = [v] + [n for n in (87, 86, 85, 84, 83, 82, 81) if v == 88 and seen < n]
         return {"kind": "new", "v": v, "thanks": thanks, "join": join, "notes": [x for n in vers for x in NOTES[n]],
                 "notes_pt": [x for n in vers for x in NOTES_PT.get(n, NOTES[n])]}
     return None
@@ -1067,6 +1075,10 @@ def snapshot(since):
             STATE["plan_told"] = True
             C.log(f"!! My plan can't be shown ({type(exc).__name__}: {exc})")
     out["president"] = {"kills": C.PRES_INFO.get("kills", 0), "back_in": max(0, int(due - C.mono())) if due else None}
+    out["souls"] = {}                               # (v88: Soul Captain, Hollow Prince)
+    for key in C.CAP_BOSSES:
+        secs = C.CAP_INFO[key]["secs"]
+        out["souls"][key] = dict(C.captain_total(key), today=C.captain_today(key), avg=round(sum(secs) / len(secs)) if secs else None)
     st = C.tower_today()        # (v64: the Elemental Tower tab's line: today's claims and tired teams)
     out["tower"] = {"left": st["left"], "tired": list(st["tired"]), "off": C.tower_off_now()}
     out["dungeon"] = C.dun_state()
@@ -1233,6 +1245,17 @@ def save_group(name, v):
             C.OWN_TEAM.pop(int(team), None)     # (picked by hand: tried at once)
             say("Defense: " + (f"team {int(team)}, your Main team comes back after it" if int(team) else "your Main team"))
         cfg_set({"defense_idle": v.get("defense_idle") is True, "defense_idle_max": int(most), "defense_team": int(team)})
+        return
+    if name in C.CAP_BOSSES:            # v88: Soul Captain, Hollow Prince on My plan
+        most = str(v.get(name + "_kills", C.captain_most(name, cfg))).strip()
+        if not most.isdecimal() or int(most) > 999:
+            raise ValueError("Kills a day: a number from 0 to 999.")
+        on = v.get("plan_" + name) is True
+        cfg_set({"plan_" + name: on, name + "_kills": int(most)})
+        if on:
+            C.captain_later_off()                   # (switched by hand: tried at once, whatever went wrong before)
+            if cfg.get("wins_out") == "stay":       # (waiting on the results screen would leave no time for him)
+                save_group("wins_out", {"wins_out": "gems"})
         return
     if name == "tier":
         raid = v.get("auto_raid", cfg.get("auto_raid", "curse"))
@@ -1761,6 +1784,12 @@ def plan_set(req):
         if on is not None or "n" in req:
             say("My plan: Defense Mode is " + ("on" + (f", up to {C.defense_idle_most()} runs a day" if C.defense_idle_most() else ", without a limit")
                                            if (C.SHARED.get("cfg") or {}).get("defense_idle") else "off"))
+    elif key in C.CAP_BOSSES:           # (v88)
+        save_group(key, {"plan_" + key: bool(cfg.get("plan_" + key)) if on is None else on, key + "_kills": req.get("n", C.captain_most(key, cfg))})
+        if on is not None or "n" in req:
+            most = C.captain_most(key)
+            say(f"My plan: {C.CAP_BOSSES[key]['name']} is " + ("on" + (f", {most} kills a day" if most else ", without a limit")
+                                                              if (C.SHARED.get("cfg") or {}).get("plan_" + key) else "off"))
     elif key == "dungeon":              # (v84: its rank and Red Gate only stay the Dungeons page's own settings)
         if "rank" in req or "team" in req or isinstance(req.get("red"), bool):
             save_group("dungeon", {"dungeon_rank": req.get("rank", cfg.get("dungeon_rank") or "E"), "dungeon_runs": C.dun_cfg(cfg)[1],
@@ -1888,6 +1917,10 @@ def queue_save(steps):
             clean.append({"type": "geto"})
         elif t == "president":                  # (v78: The President, Desert Race's boss)
             clean.append({"type": "president"})
+        elif t in C.CAP_BOSSES:                 # (v88: Soul Captain, Hollow Prince)
+            if type(s.get("n")) is not int or not 1 <= s["n"] <= 999:
+                raise ValueError("Choose 1 to 999 kills.")
+            clean.append({"type": t, "n": s["n"]})
         elif t == "tower":                      # (v64: the Elemental Tower)
             clean.append({"type": "tower"})
         elif t == "dungeon":                    # (v85: Dungeons: how many, or until the day's full rewards are used; the rank, "" is the Dungeons page's)
@@ -2208,6 +2241,14 @@ def do(req):
         if C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"] or C.AUTORAID["on"] or C.GOTO["on"] or C.ENABLED or C.FARMING:
             raise ValueError("something is running: press Stop first")
         later(C.start_dungeon_now)
+        roblox_front()
+    elif a in ("captain_now", "prince_now", "souls_now"):       # v88: Soul Captain's and Hollow Prince's tab, "Only ...", "Both bosses"
+        if not C.SHARED.get("ready"):
+            raise ValueError("still loading the screen reader")
+        if (C.REJOINING["on"] or C.GETO["on"] or C.QUEUE["on"] or C.AUTORAID["on"] or C.GOTO["on"] or C.ENABLED or C.FARMING
+                or C.DEFENSE["on"]):
+            raise ValueError("something is running: press Stop first")
+        later(lambda: C.start_captain_now(a[:-4], req.get("first")))
         roblox_front()
     elif a == "president_now":          # v78: The President's tab, "Go to him now"
         if not C.SHARED.get("ready"):

@@ -6500,6 +6500,7 @@ def wait_champion(sct, rect, most=45):
 def land_after_return(sct, rect, click_pt, who):
     """Click Return on a results screen, then wait for Champion City to land. True when landed."""
     KNOWN["mount"] = False                      # (v81: a raid's Return puts you there on foot)
+    auto_town()                                 # (v89)
     click_at(*click_pt)
     return wait_champion(sct, rect)
 
@@ -8123,10 +8124,16 @@ def _shape_match(a, b):
     return best
 
 
+def ability_x(slot):
+    """v89: the middle of this slot's card. The bar stands in the middle of the window: what the Auto button at its right end is further right, its first card
+    is further left (411 with five champions, 359 with six slots)."""
+    return ABILITY_AT["slots"][slot - 1] - (AUTO_SPOT["x"] - AUTO_AT[0])
+
+
 def ability_slot_number(sct, rect, slot):
-    """The number written on the card that sits at `slot`'s place on a five-champion bar (1 to 5), or None when no
+    """The number written on the card that sits at `slot`'s place on the bar (1 to 5), or None when no
     number is readable there. Read by the number's shape, with nothing selected and the mouse away from the bar."""
-    cx = ABILITY_AT["slots"][slot - 1]
+    cx = ability_x(slot)
     x0, y0 = cx + 14, 612
     img = grab(sct, {"left": rect["left"] + x0, "top": rect["top"] + y0, "width": 40, "height": 34})
     white = (img[:, :, :3].min(axis=2) >= 220).astype(np.uint8)
@@ -8226,7 +8233,7 @@ def ability_off(sct, hwnd, rect, slots, who="Auto raid"):
 
     def near(slot):
         """This slot's own arrows button, if its info card is open: (state, x, y), else None."""
-        want = at["slots"][slot - 1] + at["dx"]
+        want = ability_x(slot) + at["dx"]
         return next((b for b in ability_buttons(sct, rect)
                      if abs(b[1] - want) <= at["near"] and abs(b[2] - at["btn_y"]) <= at["near"]), None)
 
@@ -8258,7 +8265,7 @@ def ability_off(sct, hwnd, rect, slots, who="Auto raid"):
     def refresh(slot):
         """The mouse onto this slot's card for a moment and away again, without a click. (In her video the card the
         game had gone on showing went away the moment the mouse came back to that slot.)"""
-        _mouse_to(L0 + at["slots"][slot - 1] - 30, T0 + at["y"] + 20)
+        _mouse_to(L0 + ability_x(slot) - 30, T0 + at["y"] + 20)
         pause(0.2)
         park()
         pause(0.2)
@@ -8273,7 +8280,7 @@ def ability_off(sct, hwnd, rect, slots, who="Auto raid"):
         if rested(slot, 0.0):
             return True
         for _attempt in (1, 2):
-            right_click_at(L0 + at["slots"][slot - 1], T0 + at["y"])
+            right_click_at(L0 + ability_x(slot), T0 + at["y"])
             if rested(slot, 2.0):
                 return True
             refresh(slot)
@@ -8290,7 +8297,7 @@ def ability_off(sct, hwnd, rect, slots, who="Auto raid"):
     opened = ability_buttons(sct, rect)
     if opened:
         mine = [n for n in range(1, ABILITY_SLOTS + 1)
-                if abs(opened[0][1] - at["slots"][n - 1] - at["dx"]) <= at["near"] and abs(opened[0][2] - at["btn_y"]) <= at["near"]]
+                if abs(opened[0][1] - ability_x(n) - at["dx"]) <= at["near"] and abs(opened[0][2] - at["btn_y"]) <= at["near"]]
         if len(opened) != 1 or not mine:
             log(f"!! {who}: auto ability: a champion's card is open at a place the macro doesn't know (the unit bar "
                 "isn't laid out as five champions?): nothing changed")
@@ -8298,7 +8305,7 @@ def ability_off(sct, hwnd, rect, slots, who="Auto raid"):
         refresh(mine[0])                          # (a card the game only still shows goes away without a click)
         pause(0.4)
         if ability_buttons(sct, rect):            # (still there: that champion is selected)
-            right_click_at(L0 + at["slots"][mine[0] - 1], T0 + at["y"])
+            right_click_at(L0 + ability_x(mine[0]), T0 + at["y"])
             t0 = mono()
             while ability_buttons(sct, rect) and mono() - t0 < 2.0:
                 park()
@@ -8332,7 +8339,7 @@ def ability_off(sct, hwnd, rect, slots, who="Auto raid"):
     slots = [n for n in slots if numbers[n] == n]
 
     for slot in slots:
-        sx, sy = L0 + at["slots"][slot - 1], T0 + at["y"]
+        sx, sy = L0 + ability_x(slot), T0 + at["y"]
         btn = None
         for _attempt in (1, 2):
             right_click_at(sx, sy)
@@ -10983,6 +10990,7 @@ class CurseLastRoom:
         hold_key(self.direction, .35)
         if self.track:
             set_auto_attack(sct, rect, True, who)       # (v86: a team that doesn't attack stands still just the same)
+            auto_unseen(sct, rect, who, self.progress, dun_dps(sct, rect))      # (v89)
         self.after = mono()
 
 
@@ -17244,6 +17252,10 @@ def raid_in(sct, hwnd, rect, who, again=False, walked=False):
     walked (v81): the macro went in itself. Such a raid, and one after Retry, starts on foot; in one that was started by hand
     you may be on your mount already."""
     KNOWN["mount"] = False if again or walked else None
+    if walked and not again:
+        auto_fresh()                    # (v89)
+    elif not again:
+        auto_town()                     # (v89: started by hand: nothing is known)
     brain_ = SHARED.get("brain")
     if brain_ is not None:
         brain_.entered_at = mono()      # (v43: the macro walked in itself: stage 1 plays from the spawn, see start_stage)
@@ -17270,6 +17282,7 @@ def raid_in(sct, hwnd, rect, who, again=False, walked=False):
         # here, the button is looked at again after part 1 (as it always was after the T on a grey button), and T
         # is pressed if auto attack is off. This T is pressed without knowing what the button shows.
         play_timed([[0.0, "t", 0.12]])          # (button not read: T, as before)
+        KNOWN["auto"] = True                    # (v89)
         log(f"{who}: in the raid, auto attack on (T) (the Auto button couldn't be read: looked at again after part 1)")
         AUTO_VERIFY.update(at=mono() + 1.0, who=who, blue=AUTO_OFF_USUAL, tries=AUTO_VERIFY_TRIES, gate=False)
     elif on:                                    # (after Geto it's already on: no T)
@@ -17627,14 +17640,83 @@ def auto_word_quick(sct, rect):
 # old way is asked, as before). The look needs the place to within 2 px: the button's place with five champion
 # slots, and around the word "Auto" where that was read.
 AUTO_AT = (956, 657)          # the middle of the Auto button's disc in the 1280x720 window
+# v89 (a member's picture, Jan 2: six champion slots): the bar of cards stands in the middle of the window, so every further slot pushes the Auto button
+# half a card (57 px) to the right, and an empty slot, which is drawn 9 px narrower, takes 4.5 px of that back: 956 with five champions, 1008 with five in six
+# slots, 1012 with six. Its y stays. Where it was seen last is asked first; when it isn't there it is looked for by the small blue T at its corner.
+AUTO_SPOT = {"x": AUTO_AT[0], "slots": 5}
+AUTO_RANGE = (836, 1080)      # (three slots to seven)
 AUTO_LOOK_ON, AUTO_LOOK_OFF = 0.20, 0.02      # what a button told by its look counts as on the old scale (for the log
 #                                               and for the rules that compare two readings)
 
 
+def auto_tees(img):
+    """v89: where an Auto button can stand in a picture of the whole 1280x720 window: the middles (x) that go with each small blue "T" there, the
+    nearest to its last place first."""
+    y, (lo, hi) = AUTO_AT[1], AUTO_RANGE
+    part = img[y - 21:y - 14, lo - 24:hi, :3].astype(np.float32)
+    col, top = part.mean(axis=0), part[:6].mean(axis=0)
+    i = np.arange(24, col.shape[0])                 # (every possible middle)
+    left = (col[i - 22] + col[i - 21] + col[i - 20]) / 3
+    right = (col[i - 13] + col[i - 12] + col[i - 11]) / 3
+    letter = ((top[i - 17] + top[i - 16]) / 2).min(axis=1)
+    ok = ((left[:, 0] >= 104) & (left[:, 0] - left[:, 2] >= 30) & (left[:, 1] - left[:, 2] >= 8)            # (the blue left and right of the letter)
+          & (right[:, 0] >= 116) & (right[:, 0] - right[:, 2] >= 40) & (right[:, 1] - right[:, 2] >= 26) & (right[:, 2] <= 80)
+          & (letter >= 90) & (letter - np.maximum(left[:, 2], right[:, 2]) >= 24))
+    found, run = [], []
+    for k in list(np.nonzero(ok)[0]) + [None]:
+        if run and (k is None or k != run[-1] + 1):
+            found.append(lo + int(run[len(run) // 2]))
+            run = []
+        run.append(k)
+    return sorted(found, key=lambda x: abs(x - AUTO_SPOT["x"]))
+
+
+def auto_moved(x):
+    """v89: the Auto button was seen at x: there it is looked for first from now on."""
+    if abs(x - AUTO_SPOT["x"]) < 3:
+        return
+    AUTO_SPOT["x"], slots = x, int(round((x - 670.5) / 57.1))
+    if slots != AUTO_SPOT["slots"]:
+        AUTO_SPOT["slots"] = slots
+        log(f"({slots} champion slots: the Auto button stands further {'right' if slots > 5 else 'left'}. It is looked for there from now on)"
+            if slots != 5 else "(5 champion slots: the Auto button stands at its usual place again)")
+
+
+def auto_top(img, cx):
+    """v89: an event's box can lie over the lower half of the button, and its glow colours the rows above it: told by its top eleven rows alone. Only asked where
+    its T stands. (4,351 pictures: the blade's green 228 and more on, 136 at most off; right of it green minus red 90 and more on, 20 at most off.)"""
+    y, part = AUTO_AT[1], img[..., :3]
+    b, g, r = np.median(part[y - 13:y - 5, cx - 2:cx + 3].reshape(-1, 3), axis=0)
+    _b, side_g, side_r = np.median(part[y - 12:y - 5, cx + 9:cx + 15].reshape(-1, 3), axis=0)
+    edge = max(float(np.median(part[y - 13:y - 5, a:a + 2].max(axis=2))) for a in (cx - 6, cx + 5))
+    if edge > 90:                               # (the dark rim on both sides of the blade)
+        return None
+    if g >= 205 and r >= 170 and side_g - side_r >= 45:
+        return True
+    if 100 <= g <= 165 and 90 <= r <= 155 and abs(side_g - side_r) <= 32 and 55 <= side_g <= 125:
+        return False
+    return None
+
+
 def auto_look(img, cx=None, cy=None):
-    """The Auto button in a picture of the 1280x720 window, by its look at (cx, cy): True on, False off, None: it
-    isn't there (or not exactly there)."""
-    cx, cy, r = AUTO_AT[0] if cx is None else int(cx), AUTO_AT[1] if cy is None else int(cy), 17
+    """The Auto button in a picture of the 1280x720 window: True on, False off, None: it isn't there (or can't be told). At (cx, cy), or (v89) without a
+    place: where it was seen last, else where its T stands."""
+    if cx is not None or cy is not None:
+        return auto_look_one(img, AUTO_AT[0] if cx is None else int(cx), AUTO_AT[1] if cy is None else int(cy))
+    seen = auto_look_one(img, AUTO_SPOT["x"], AUTO_AT[1])
+    if seen is None and (img.shape[1], img.shape[0]) == FIXED_SIZE:
+        for x in auto_tees(img):
+            seen = auto_look_one(img, x, AUTO_AT[1])
+            seen = auto_top(img, x) if seen is None else seen
+            if seen is not None:
+                auto_moved(x)
+                break
+    return seen
+
+
+def auto_look_one(img, cx, cy):
+    """The Auto button by its look at exactly (cx, cy): True on, False off, None: it isn't there (or not exactly there)."""
+    r = 17
     if cy - r < 0 or cx - r < 0 or cy + r + 1 > img.shape[0] or cx + r + 1 > img.shape[1]:
         return None
     blade = int(np.median(img[cy - 13:cy + 1, cx - 2:cx + 3, :3].reshape(-1, 3).max(axis=1)))
@@ -17674,6 +17756,8 @@ def auto_look_at(sct, rect, hit=None):
         for dx, dy in sorted(((dx, dy) for dx in range(-4, 5) for dy in range(-4, 5)), key=lambda q: abs(q[0]) + abs(q[1])):
             seen = auto_look(img, cx + dx, cy + dy)
             if seen is not None:
+                if abs(cy + dy - AUTO_AT[1]) <= 2:
+                    auto_moved(cx + dx)         # (v89: more or fewer champion slots)
                 return seen
     except Stopped:
         raise
@@ -17696,6 +17780,42 @@ def boost_over(part):
             and float(line[28:38].mean(axis=1).max()) > 0.85)
 
 
+def auto_edge(img, cx):
+    """v89: the left edge of the button's blue T shows at its place: it stands at cx, and that part of it is free. (Not the purple of a sixth card.)"""
+    b, g, r = img[636:642, cx - 22:cx - 19, :3].astype(np.float32).mean(axis=(0, 1))
+    return bool(b >= 100 and b - r >= 20 and g - r >= 8)
+
+
+def auto_boxed(img):
+    """v89: an event's box ("Starstruck Summon", "Lucky", "Treasure Hunt") lies over the Auto button: the blue lines at its top (y 662 to 664) and
+    at its bottom (702, 703) with the dark rim outside them, right where the button's right half is and beyond it."""
+    if (img.shape[1], img.shape[0]) != FIXED_SIZE:
+        return False
+    for cx in {AUTO_SPOT["x"], AUTO_AT[0], AUTO_AT[0] + 52}:
+        part = img[657:709, cx + 10:cx + 60, :3].astype(np.int16)
+        b, g, r = part[..., 0], part[..., 1], part[..., 2]
+        line = ((b >= 112) & (b - r >= 55) & (b - g >= 18) & (r <= 120)).mean(axis=1) >= 0.8
+        dark = (part.max(axis=2) <= 105).mean(axis=1) >= 0.8
+        if (any(line[k] and (dark[k - 1] or dark[k - 2]) for k in range(4, 9))
+                and any(line[k] and (dark[k + 1] or dark[k + 2]) for k in range(43, 48))):
+            return True
+    return False
+
+
+def auto_hidden(sct, rect, boost=True):
+    """v89: something of the game lies over the Auto button right now: an event's box, or (boost) a boost's timer that moved one there."""
+    try:
+        if (rect["width"], rect["height"]) != FIXED_SIZE:
+            return False
+        img = grab(sct, rect)
+        x0, y0, x1, y1 = BOOST_BOX
+        return auto_boxed(img) or boost and boost_over(img[y0:y1, x0:x1])
+    except Stopped:
+        raise
+    except Exception:
+        return False
+
+
 def auto_half(img):
     """With ONE boost the event's boxes end at the middle of the Auto button (x 956): its left half still shows. True on
     (dark teal), False off (grey), None: not told. With two boosts their timer is wider (it reaches x 1067, one: 1093) and
@@ -17711,7 +17831,9 @@ def auto_half(img):
     line = (b >= 112) & (b - r >= 55) & (b - g >= 18) & (r <= 120)
     if float(line[3:12].mean(axis=1).max()) > 0.6 and float(line[28:38].mean(axis=1).max()) > 0.6:
         return None                             # (two boosts)
-    (cx, cy), r = AUTO_AT, 17
+    cx, cy, r = AUTO_SPOT["x"], AUTO_AT[1], 17
+    if not auto_edge(img, cx):                  # (v89: with another number of champion slots it stands elsewhere)
+        return None
     yy, xx = np.mgrid[cy - r:cy + r + 1, cx - r:cx + r + 1]
     left = ((xx - cx) ** 2 + (yy - cy) ** 2 <= r * r) & (xx <= cx - 5)
     hsv = cv2.cvtColor(np.ascontiguousarray(img[cy - r:cy + r + 1, cx - r:cx + r + 1, :3]), cv2.COLOR_BGR2HSV)[left]
@@ -17728,13 +17850,26 @@ def auto_strip(img):
     """v85 (XinRosa's pictures, Dec 27 19:14): with one boost the event's boxes begin at x 958 (on the mount at 952), with a longer time on the timer up
     to 17 further left. The strip of the Auto button's disc left of them has one plain colour: True on (dark blue), False off (dark grey), None: not told
     (covered, or dimmed behind a menu). 4,530 pictures of the button: on blue 64 to 87, red 0 to 14; off blue 45 to 56, red 28 to 45."""
-    if (img.shape[1], img.shape[0]) != FIXED_SIZE or float(img[636:642, 934:937, 0].mean()) < 100:
+    if (img.shape[1], img.shape[0]) != FIXED_SIZE:
         return None
-    mid = np.median(img[646:669, 937:948, :3].astype(np.int16), axis=0)
+    cx = AUTO_SPOT["x"]
+    if not auto_edge(img, cx):
+        cx = next(iter(auto_tees(img)), None)   # (v89: another number of champion slots)
+        if cx is None:
+            return None
+    mid = np.median(img[646:669, cx - 19:cx - 8, :3].astype(np.int16), axis=0)
     b, g, r = mid[:, 0], mid[:, 1], mid[:, 2]
     on = (b >= 58) & (b <= 96) & (g >= 34) & (g <= 60) & (r <= 22) & (b - r >= 44)
     off = (b >= 38) & (b <= 62) & (g >= 36) & (g <= 60) & (r >= 24) & (r <= 52) & (np.abs(b - r) <= 26)
     return True if on[:3].all() else False if off[:3].all() else None
+
+
+def auto_beside(img):
+    """v89: the button beside or above the boxes that lie over it: the strip of its disc left of them, else its top: True on, False off, None: not told."""
+    on = auto_strip(img)
+    if on is None and (img.shape[1], img.shape[0]) == FIXED_SIZE:
+        on = next((seen for seen in (auto_top(img, x) for x in auto_tees(img)) if seen is not None), None)
+    return on
 
 
 def boost_covers(sct, rect):
@@ -17754,19 +17889,91 @@ def boost_covers(sct, rect):
 def known_now(sct, rect, what):
     """What the Auto button ("auto") or Mount ("mount") said last, while a boost's timer hides it now. None: not hidden, or
     never seen."""
-    if KNOWN[what] is None or not boost_covers(sct, rect):
+    if KNOWN[what] is None or not (auto_hidden if what == "auto" else boost_covers)(sct, rect):
         return None
     if mono() - KNOWN["told"] > 600:
         KNOWN["told"] = mono()
-        log("(your boost's timer lies over the game's Mount and Auto buttons: going by what they said last)")
+        log("(your boost's timer or an event's box lies over the game's " + ("Auto button" if what == "auto" else "Mount button")
+            + ": going by what is known of it)")
     return KNOWN[what]
+
+
+AUTO_UNSEEN = {"look": -1e9, "hit": -1e9, "t": -1e9, "sure": False}     # v89: see auto_unseen. hit: when the team last did damage; sure: it did some since the last T
+AUTO_UNSEEN_WAIT = 20.0
+
+
+def auto_fresh():
+    """v89: into a new dungeon, raid, Tower run or boss room, or the game was started again: auto attack is always off there at first (XinRosa's whole log:
+    319 of 319). After Retry it stays as it was. Counted on from here (KNOWN) while something lies over the button."""
+    KNOWN["auto"], AUTO_UNSEEN["sure"] = False, False
+
+
+def auto_town():
+    """v89: back in a town: auto attack is on or off there, nobody knows (her log: on in 3 of 4)."""
+    KNOWN["auto"], AUTO_UNSEEN["sure"] = None, False
+
+
+def auto_blind(sct, rect, who):
+    """v89: auto attack has to be on, something lies over its button, and nothing is known of it. If the team does damage it is on. If not: T. Wrong? Then no
+    damage comes, and auto_unseen presses it again."""
+    t0 = mono()
+    while mono() - t0 < 4.0:
+        if dun_dps(sct, rect):
+            KNOWN["auto"], AUTO_UNSEEN["sure"] = True, True
+            log(f"{who}: something lies over the Auto button, but your team does damage: auto attack is on")
+            return True
+        pause(0.5)
+    log(f"{who}: something lies over the Auto button, and your team does no damage: T")
+    play_timed([[0.0, "t", 0.12]])
+    KNOWN["auto"] = True
+    AUTO_UNSEEN.update(t=mono(), hit=mono(), look=mono(), sure=False)
+    return True
+
+
+def auto_unseen(sct, rect, who, since=None, dps=-1.0, calm=3):
+    """v89, for every loop that stands in a fight: while something lies over the Auto button, is auto attack really on? The team's damage says it (the game shows it
+    at the top left). None for 20 seconds: T, once; still none 20 seconds later: T again. After a hit it waits a minute (a whole team can be down for
+    half of one; calm: so many times 20 seconds). Nothing is done when the button shows. since: when the last damage was, if the loop knows it; dps: what it read
+    just now. True: T was pressed."""
+    now, a = mono(), AUTO_UNSEEN
+    if dps == -1.0 and now - a["look"] < 4.0:
+        return False
+    try:
+        if (rect["width"], rect["height"]) != FIXED_SIZE:
+            return False
+        img, gap, a["look"] = grab(sct, rect), now - a["look"], now
+        if auto_look(img) is not None or auto_half(img) is not None or auto_strip(img) is not None or not auto_hidden(sct, rect):
+            a["hit"] = now
+            return False
+        if since is not None:
+            a["hit"] = since
+        elif gap > 15.0:                        # (this fight has only just begun)
+            a["hit"] = now
+        dps = dun_dps(sct, rect) if dps == -1.0 else dps
+    except Stopped:
+        raise
+    except Exception:
+        return False
+    if dps:
+        a.update(hit=now, sure=True)
+        KNOWN["auto"] = True
+        return False
+    if dps is None or now - max(a["hit"], a["t"]) < AUTO_UNSEEN_WAIT * (calm if a["sure"] else 1):
+        return False
+    log(f"{who}: no damage for {now - a['hit']:.0f}s, and something lies over the Auto button: T")
+    play_timed([[0.0, "t", 0.12]])
+    KNOWN["auto"] = True
+    a.update(t=mono(), sure=False)
+    return True
 
 
 def auto_attack_on(sct, rect):
     """auto_attack_look, and while a boost's timer hides the button: its left half, else what is known of it (v80)."""
     on, blue = auto_attack_look(sct, rect)
     if on is None and (rect["width"], rect["height"]) == FIXED_SIZE:
-        on = auto_half(grab(sct, rect))
+        img = grab(sct, rect)
+        on = auto_half(img)
+        on = auto_strip(img) if on is None else on      # (v89)
         blue = blue if on is None else AUTO_LOOK_ON if on else AUTO_LOOK_OFF
     if on is not None:
         KNOWN["auto"] = on
@@ -17778,9 +17985,11 @@ def auto_attack_on(sct, rect):
 def auto_attack_look(sct, rect):
     """The round Auto button (bottom right, next to your units, "Auto" under it): True = on (blue), False = off
     (grey), None = not found. Returns (state, how blue) for the log."""
-    seen = auto_look_at(sct, rect)          # (v48: by its own look, where it stands with five champion slots)
+    seen = auto_look_at(sct, rect)          # (v48: by its own look, where it stands with five champion slots; v89: with any number of them)
     if seen is not None:
         return seen, (AUTO_LOOK_ON if seen else AUTO_LOOK_OFF)
+    if auto_hidden(sct, rect, boost=False):
+        return None, 0.0                    # (v89: an event's box lies over it and over its word: nothing to read there)
     # (v38: by the Standard reader whatever reader is in use: the Fast one mostly doesn't read the small word "Auto"
     #  ("can't see the Auto button", XinRosa's log, Dec 9 01:09), and where it does its box for the word is another,
     #  so the blue it measures above it is another (0.42 where this check knows 0.11 to 0.29 as "on"))
@@ -17855,6 +18064,11 @@ def set_auto_attack(sct, rect, want, who, was=None):
                 keep_shot("auto_button_on" if on else "auto_button_off", grab(sct, rect))
             except Exception:
                 pass
+        if on is None and auto_hidden(sct, rect):       # (v89: and nothing is known of it)
+            if want:
+                return auto_blind(sct, rect, who)
+            log(f"{who}: something lies over the Auto button: it isn't known whether auto attack is on")
+            return False
         if on is None:
             log(f"!! {who}: can't see the Auto button (bottom right)")
             return False
@@ -18314,6 +18528,7 @@ def geto_run(hwnd, rect, who="Geto", in_champion=False, give_up_at=None, timed_f
                     b2 = geto_bar(sct, rect)
                     log(f"{who}: still fighting" + ((f" (about {b2[0]}% of his health left)" if b2[1] == 100
                                                      else f" ({b2[0]:,}/{b2[1]:,})") if b2 else ""))
+                auto_unseen(sct, rect, who)     # (v89)
                 pause(0.7)              # (v34: no gem reading during the fight: before it, while waiting for him, and
                 #                          after it by whatever runs next: the gem farm, a raid's stage 1, the next wait)
         if just_died is None:
@@ -18582,6 +18797,7 @@ def pres_fight(sct, hwnd, rect, who):
             log(f"{who}: still fighting" + (f" (about {round(100 * bar[0] / bar[1])}% of his health left)" if bar else ""))
             focus(hwnd)
             set_auto_attack(sct, rect, True, who)
+        auto_unseen(sct, rect, who)             # (v89)
         pause(0.4)
     PRES_INFO["due"] = mono() + PRES_RESPAWN            # (his timer, read below, is more exact)
     log(f"{who}: dead after {mono() - t1:.0f}s")
@@ -19098,6 +19314,8 @@ def captain_fight(sct, hwnd, rect, who):
             log(f"{who}: still fighting")
             focus(hwnd)
             set_auto_attack(sct, rect, True, who)
+        if inside:
+            auto_unseen(sct, rect, who)         # (v89)
         pause(0.2)
     return None
 
@@ -19301,6 +19519,7 @@ def captain_round(sct, hwnd, rect, who, fresh, onward=None):
     if not captain_enter(sct, rect, who):
         return None, "town" if travel_button_seen(sct, rect) else None
     mark("Challenge")
+    auto_fresh()                                # (v89)
     begun = captain_room(sct, rect)
     if begun is None or begun == "town":
         return None, begun
@@ -21434,6 +21653,8 @@ def tower_fight(sct, rect, who, floor_out):
         if t_go is not None and not pressed_t and mono() - t_go >= TOWER_T_AFTER:
             pressed_t = True
             set_auto_attack(sct, rect, True, who)
+        elif pressed_t and left is None and not said_lost:
+            auto_unseen(sct, rect, who)         # (v89)
         if floor is not None or banner:
             whole = lines_in(sct, rect, (0.1, 0.05, 0.9, 0.35))
             # (v64b, her test of 07:54: DEFEAT was read, then its Run Over window stayed a minute unseen: its other
@@ -21570,6 +21791,7 @@ def tower_leave(sct, hwnd, rect, who):
             continue
         log(f"{who}: out of the Run Over window: Return" + (f" (try {attempt + 1})" if attempt else ""))
         KNOWN["mount"] = False
+        auto_town()                             # (v89)
         click_at(*ret)
         if wait_champion(sct, rect, most=25):
             pause(1.5)
@@ -21745,6 +21967,7 @@ def tower_session(hwnd, rect, who="Elemental Tower", step=False):
                         continue
                 TOWER["reward"] = dict(day=holiday_day(), team=team, before=tower_today()["left"])
                 TOWER["floor"] = None
+                auto_fresh()                    # (v89)
                 how, floor = tower_fight(sct, rect, who, floor_out)
                 TOWER["reward"]["floor"] = floor
                 if how != "over":
@@ -22955,7 +23178,8 @@ def dun_whole(sct, rect):
 def dun_auto(img):
     """The Auto button by its colours: on (True), off (False), or None: it isn't there, or can't be told."""
     on = auto_look(img)
-    return auto_half(img) if on is None else on
+    on = auto_half(img) if on is None else on
+    return auto_strip(img) if on is None else on        # (v89)
 
 
 def dun_town(img):
@@ -23431,6 +23655,7 @@ def dun_enter(sct, hwnd, rect, who, leave=None):
         quick = pics and not n
         (click_snap if quick else click_at)(*start)
         KNOWN["mount"] = False                  # (you come in on foot)
+        auto_fresh()                            # (v89)
         if quick:
             if not dun_until(sct, rect, lambda what, _more: what == "loading", 1.5):
                 again = dun_party(sct, rect)
@@ -24129,6 +24354,7 @@ class DunRun:
             self.dps_at = now + 4.0
             dps = dun_dps(self.sct, self.rect)
             self.dps_seen = self.dps_seen or dps is not None
+            auto_unseen(self.sct, self.rect, self.who, self.hit_at, dps)        # (v89)
             if dps:
                 self.hit_at = self.moved = now
                 if self.stir:                   # (reached them: it stays where it is until this fight is over)
@@ -24506,6 +24732,7 @@ class DunRun:
                 back, seen = now, now
             if back is not None and here in ("small", "big") and now >= look:
                 look = now + 3.0
+                auto_unseen(self.sct, self.rect, self.who)      # (v89)
                 up, said = self.boss_bar()
                 if said and said != life:           # (his life goes down: it gets on)
                     life, self.moved = said, now
@@ -24755,6 +24982,7 @@ class DunRun:
                 self.due = True
                 if self.rooms:
                     self.rooms = max(self.rooms[0], min(len(self.been), self.rooms[1])), self.rooms[1]
+                AUTO_UNSEEN["sure"] = True              # (v89: somebody was hit)
                 log(f"{self.who}: room {self.room} cleared" + (f" in {took:.0f}s" if took else "") + (f", {self.rooms[0]} of {self.rooms[1]} rooms" if self.rooms else "")
                     + (f", chests {self.chests[0]} of {self.chests[1]}" if self.chests else ""))
                 for n in range(5):                  # (its doors show now; each counts from the second look on)
@@ -24839,6 +25067,7 @@ def dun_give_up(sct, hwnd, rect, who, why="giving this run up", done=False):
         dun_pic(sct, rect, "no forfeit")
         return bool(travel_button_seen(sct, rect))
     KNOWN["mount"] = False
+    auto_town()                                 # (v89)
     return dun_landed(sct, hwnd, rect, who, done)
 
 
@@ -24953,6 +25182,8 @@ def dun_next(sct, hwnd, rect, who, rank, how, done=False, rest=None):
             again = False
         log(f"{who}: {'Retry' if again else 'Return'}" + (f" (try {n % 4 + 1})" if n % 4 else ""))
         KNOWN["mount"] = False
+        if not again:
+            auto_town()                                 # (v89)
         quick = not n and rest is not None              # (v84: the first click a quick one; it is looked at sooner, too)
         (click_snap if quick else click_at)(*(end[1] if again else end[2]))
         _mouse_to(rect["left"] + rect["width"] // 2, rect["top"] + int(0.66 * rect["height"]))
@@ -25676,7 +25907,7 @@ def defense_sees(hwnd, seconds=1.6):
                 return False
             img = grab(sct, rect)
             looks += 1
-            seen += mount_shadow([img]) is not None and auto_strip(img) is not None
+            seen += mount_shadow([img]) is not None and auto_beside(img) is not None
             if looks >= 4 and seen * 2 < looks:
                 return False
             pause(0.12)
@@ -25733,7 +25964,7 @@ def defense_look(img):
         return
     x0, y0, x1, y1 = BOOST_BOX
     if boost_over(img[y0:y1, x0:x1]):
-        DEF_WAIT["free"] = (DEF_WAIT["free"] + 1 if not DEF_WAIT["blind"] and mount_shadow([img]) is not None and auto_strip(img) is not None else 0)
+        DEF_WAIT["free"] = (DEF_WAIT["free"] + 1 if not DEF_WAIT["blind"] and mount_shadow([img]) is not None and auto_beside(img) is not None else 0)
     elif mount_ink(img) is not None:
         DEF_WAIT["free"] += 1
 
@@ -33040,7 +33271,7 @@ def webhook_send(cfg, title, colour, hwnd=None, text=None, force_shot=False, ima
     rows.append(f"✅ **{wins}** W · ❌ **{losses}** L · **{pct}**")
     chests = getattr(brain, "chests_now", lambda: None)() if brain is not None else None   # (v70: "57/60 left today")
     if chests is None and AUTO_GAME.get("left") is not None:
-        chests = (AUTO_GAME["left"], 60)
+        chests = chests_today() or (AUTO_GAME["left"], 60)      # (v89: today's, when it is known)
     left = None if chests or brain is None or getattr(brain, "daily_mode", False) else brain.wins_now()
     if chests:
         rows.append(f"🎟 **{chests[0]}/{chests[1]}** Small Chests left today")
@@ -33535,6 +33766,7 @@ def rejoin_open(cfg, way=None):
     """Open your server: the way chosen on the Rejoin page, or (Automatic) the `way` given: "app" / "browser".
     Raises OSError with a plain reason."""
     KNOWN.update(auto=None, mount=False)        # (v80: a new game; v81: you come in on foot, 7 of 7 in a log)
+    auto_fresh()                                # (v89)
     link = (cfg.get("rejoin_link") or "").strip()
     way = way if way in REJOIN_WAYS and rejoin_via(cfg) != "ram" else rejoin_way(cfg)
     if way == "ram":
@@ -42309,13 +42541,25 @@ def _defense_runtime():
             # it show the moving world and can obscure a perfectly clear Off.
             if self.timer():                    # (v85: the event's boxes lie over the sword then)
                 if not hasattr(self, "_strip"):
-                    self._strip = auto_strip(self.pic)
+                    self._strip = auto_beside(self.pic)
                     DEF_EYES["ask"] += 1
                     DEF_EYES["told"] += self._strip is not None
                 if self._strip is not None:
                     return self._strip
+            # v89 (a member's picture, Jan 2): with six champion slots it stands 52 px further right. Where it was seen last, else where its T is.
+            seen=self.sword_at(AUTO_SPOT["x"]-AUTO_AT[0])
+            if seen is None:
+                for x in auto_tees(self.pic):
+                    seen=self.sword_at(x-AUTO_AT[0]) if abs(x-AUTO_SPOT["x"])>1 else None
+                    seen=auto_top(self.pic,x) if seen is None else seen
+                    if seen is not None:
+                        auto_moved(x)
+                        break
+            return seen
+
+        def sword_at(self, off):
             blade=self.refs["sword"][6:47,16:38]
-            scores=cv.matchTemplate(self.gray[630:677,941:969],blade,cv.TM_CCOEFF_NORMED)
+            scores=cv.matchTemplate(self.gray[630:677,941+off:969+off],blade,cv.TM_CCOEFF_NORMED)
             _,score,_,(dx,dy)=cv.minMaxLoc(scores)
             if score<.86:
                 # Check blade edges against a changing background. The lit T,
@@ -42323,11 +42567,11 @@ def _defense_runtime():
                 if not self.game():
                     return None
                 inner=self.strokes(self.refs["sword"])[8:45,18:36]
-                zone=self.strokes(self.gray[625:682,937:975])[7:50,6:30]
+                zone=self.strokes(self.gray[625:682,937+off:975+off])[7:50,6:30]
                 _,edges,_,(dx,dy)=cv.minMaxLoc(cv.matchTemplate(zone,inner,cv.TM_CCOEFF_NORMED))
                 if edges<.87:
                     return None
-            x,y=941+dx,630+dy
+            x,y=941+off+dx,630+dy
             # The blue T badge stays lit in both states. Reject a dimmed menu.
             if self.pic[y:y+6,x-5:x,0].mean()<112:
                 return None
@@ -47886,6 +48130,7 @@ def main():
                 on, _blue = auto_attack_on(s5, rect)
                 if on is False and focus(hwnd):
                     set_auto_attack(s5, rect, True, farm_name())
+            auto_unseen(s5, rect, farm_name(), calm=6)          # (v89)
             # the jump, so Roblox doesn't kick you for 20 minutes without a key press: after every 9 minutes of
             # standing. Raids and Geto trips in between are input enough, and they start this count again.
             if now - farm.get("afk_jump", now) > AFK_JUMP:

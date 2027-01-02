@@ -1727,7 +1727,7 @@ A{--hot:#ff135c;--ed-line:#45454d;--ed-copy:#f4f1f2;--ed-sub:#c8c6ce;--ed-card:#
       </div>
       <div class="card" data-search="auto raid game afk small chest solo tier cleared f4">
         <h2>Auto Raid <small>the game's</small></h2>
-        <div class="row" data-search="auto raid game afk small chest solo tier cleared marines ant fire clan holiday coin loot vanguard f4"><label for="auto_raid_game">Use the game's Auto Raid for your raids<br><small class="unit">With <span data-key="autoraid">F4</span> or the Queue, the game runs your selected tier and opens Small Chests. The macro leaves one Small Chest. If a solo clear is needed, the macro plays the tier, clicks Return and checks again. Solo paths are available for Curse City, Marines, Ant Hive, Fire Clan and Dead Man's Run. Turn this off to use the macro’s normal paths and Retry.</small></label><span class="sw"><input type="checkbox" id="auto_raid_game" data-g="tier" data-k="auto_raid_game"><span></span></span></div>
+        <div class="row" data-search="auto raid game afk small chest solo tier cleared marines ant fire clan holiday coin loot vanguard f4"><label for="auto_raid_game">Use the game's Auto Raid for your raids<br><small class="unit">With <span data-key="autoraid">F4</span> or the Queue, the game runs your selected tier and opens Small Chests until none are left today. If a solo clear is needed, the macro plays the tier, clicks Return and checks again. Solo paths are available for Curse City, Marines, Ant Hive, Fire Clan and Dead Man's Run. Turn this off to use the macro’s normal paths and Retry.</small></label><span class="sw"><input type="checkbox" id="auto_raid_game" data-g="tier" data-k="auto_raid_game"><span></span></span></div>
         <div class="row" data-search="holiday auto raid game played by coin farm loot team one win f4"><label for="holiday_game">Use the game's Auto Raid for the Holiday Raid<br><small class="unit">The game runs your Holiday tier and opens Small Chests. One win is kept (24 of 25). Loot team and Coin Farm are off for the Holiday Raid then. A locked button gets a solo attempt on the same tier before the next check. The same switch is on My plan: Holiday Raid, Played by.</small></label><span class="sw"><input type="checkbox" id="holiday_game" data-g="tier" data-k="holiday_game"><span></span></span></div>
       </div>
       <div class="card">
@@ -5164,7 +5164,7 @@ function addLog(lines) {       // (replaces the first one: every line gets a dot
     if (x.key === "gates") return l.dunRank(x.rank) + " · " + l.gateD + own;
     if (x.key === "gems" && !x.stay && S.plan.rows.some(q => q.key === "gates" && q.on)) return l.gemsLast;
     return x.key === "holiday" ? l.tier(x.tier) + own + " · " + (x.game ? own ? "Auto Raid" : l.game : ch) : x.key === "tower" ? (x.teams.length ? l.teams(x.teams) + " · " + l.out(x.floor) : l.noTeams)
-      : x.key === "raids" ? x.name + " · " + l.tier(x.tier) + (own || " · " + (x.game ? l.game : ch)) : x.key === "defense" ? (x.most ? l.upN(x.most) : l.noMost) + own
+      : x.key === "raids" ? x.name + " · " + l.tier(x.tier) + own + " · " + (x.game ? own ? "Auto Raid" : l.game : ch) : x.key === "defense" ? (x.most ? l.upN(x.most) : l.noMost) + own
       : x.key === "gems" ? (x.stay ? l.stay : x.name + " · " + (x.team ? l.team(x.team) : l.mainT)) : "";
   }
 

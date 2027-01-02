@@ -1974,8 +1974,10 @@ class Brain:
         return self.raids_back is not None
 
     def chests_now(self):
-        """v70: "Small Chests left today" as last read on a results window: (left, of), or None."""
-        return getattr(self, "daily_left", None)
+        """v70: "Small Chests left today" as last read on a results window: (left, of), or None. v89: after the daily refill (08:00 UTC) all of them
+        again: the number read before it isn't today's (XinRosa's messages of Jan 2 said 27/60 for an hour)."""
+        seen, known = getattr(self, "daily_left", None), getattr(self, "daily_known", None)
+        return (seen[1], seen[1]) if seen and known and known[1] != chest_day(self.clock()) else seen
 
     def chests_set(self, left, of=60):
         """v83: a sure number of Small Chests left today, wherever it was read."""

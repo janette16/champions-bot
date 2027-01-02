@@ -30,7 +30,10 @@ GEM_SPOTS = C.GEM_SPOT_NAMES       # what Auto gem farm (F6) and the queue's gem
 FARM_NAMES = {"sway": "the sway farm", "points": "Camp points (your own 2 to 6 camps)"}
 
 # What's new, shown once after an update (short: the full notes are on Discord).
-NOTES = {88: ["New: Soul Captain (Soul City) and Hollow Prince (White Desert). Switch them on in My plan and pick how often a day (0 = no limit), add them to the Queue, or start one or both on their own tabs. Both: they take turns. The macro fights, opens the chest and goes again, for the gear Petal Guard (1%) or Black Rain (0.5%). When it drops, you get an extra message on Discord.",
+NOTES = {89: ["6 champion slots: Defense works with them now. (The sixth card pushes the Auto button to the right, and Defense looked for it at the old place: it reset again and again.) Dungeons, raids, the Tower and the bosses find the button too, with any number of slots.",
+              "Two boosts at once: an event's box can lie over the Auto button then. The macro still knows whether auto attack is on, and presses T when your team does no damage. (A dungeon could stand still until it rejoined.)",
+              "Discord: the Small Chests in the messages are back at 60/60 after the daily reset. (They kept the old number until the next raid.)"],
+         88: ["New: Soul Captain (Soul City) and Hollow Prince (White Desert). Switch them on in My plan and pick how often a day (0 = no limit), add them to the Queue, or start one or both on their own tabs. Both: they take turns. The macro fights, opens the chest and goes again, for the gear Petal Guard (1%) or Black Rain (0.5%). When it drops, you get an extra message on Discord.",
               "Travel: when the game shows a message across the top of the screen with a town's name in it, the macro doesn't go to the wrong town any more."],
          87: ["My plan has a new box at the bottom: At the next reset. Pick what happens when the new day starts while you are away: go on as normal, stop, dungeon farm, gem farm, or gem farm + The President. You can pick a team for it too.",
               "It shows the reset in your own time. It counts for the next reset only. After that, Start plays your plan as normal again.",
@@ -481,7 +484,10 @@ NOTES = {88: ["New: Soul Captain (Soul City) and Hollow Prince (White Desert). S
     "The window's Stop button now ends a Reset Character too, and the bar at the top says so while it is on its way to Champion City. Stop pressed while it still waits for the macro to let go cancels it.",
 ]}
 # (the same in Portuguese, for the versions somebody can still be told about)
-NOTES_PT = {88: ["Novo: Soul Captain (Soul City) e Hollow Prince (White Desert). Ligue os dois no My plan e escolha quantas vezes por dia (0 = sem limite), adicione à Queue, ou comece um ou os dois na aba de cada um. Os dois: eles se revezam. O macro luta, abre o baú e começa de novo, pelo gear Petal Guard (1%) ou Black Rain (0.5%). Quando ele cai, você recebe uma mensagem extra no Discord.",
+NOTES_PT = {89: ["6 slots de campeões: o Defense funciona com eles agora. (A sexta carta empurra o botão Auto para a direita, e o Defense procurava no lugar antigo: ele reiniciava sem parar.) Dungeons, raids, a Tower e os bosses também acham o botão, com qualquer número de slots.",
+                 "Dois boosts ao mesmo tempo: a caixa de um evento pode ficar em cima do botão Auto. O macro continua sabendo se o auto attack está ligado, e aperta T quando seu time não causa dano. (Um dungeon podia ficar parado até reconectar.)",
+                 "Discord: os Small Chests nas mensagens voltam para 60/60 depois do reset diário. (Eles ficavam no número antigo até a próxima raid.)"],
+            88: ["Novo: Soul Captain (Soul City) e Hollow Prince (White Desert). Ligue os dois no My plan e escolha quantas vezes por dia (0 = sem limite), adicione à Queue, ou comece um ou os dois na aba de cada um. Os dois: eles se revezam. O macro luta, abre o baú e começa de novo, pelo gear Petal Guard (1%) ou Black Rain (0.5%). Quando ele cai, você recebe uma mensagem extra no Discord.",
                  "Travel: quando o jogo mostra uma mensagem no topo da tela com o nome de uma cidade, o macro não vai mais para a cidade errada."],
             87: ["Meu plano tem uma caixa nova embaixo: No próximo reset. Escolha o que acontece quando o novo dia começa e você não está no PC: continuar normal, parar, farm de dungeon, farm de gemas, ou farm de gemas + The President. Dá para escolher um time também.",
                  "Ela mostra o reset no seu horário. Vale só para o próximo reset. Depois disso, o Start joga o seu plano normal de novo.",
@@ -925,8 +931,8 @@ def first_look():
         # always said "What's new in version N").
         thanks = next((THANKS[ver] for ver in sorted(THANKS, reverse=True) if seen < ver <= v), None)
         join = JOIN_EVERY_UPDATE or next((JOIN[ver] for ver in sorted(JOIN, reverse=True) if seen < ver <= v), None)
-        # v82 to v88: V81 to V87 were out for a day or two at most: who never saw their notes gets them under these
-        vers = [v] + [n for n in (87, 86, 85, 84, 83, 82, 81) if v == 88 and seen < n]
+        # v82 to v89: V81 to V88 were out for a day or two at most: who never saw their notes gets them under these
+        vers = [v] + [n for n in (88, 87, 86, 85, 84, 83, 82, 81) if v == 89 and seen < n]
         return {"kind": "new", "v": v, "thanks": thanks, "join": join, "notes": [x for n in vers for x in NOTES[n]],
                 "notes_pt": [x for n in vers for x in NOTES_PT.get(n, NOTES[n])]}
     return None
